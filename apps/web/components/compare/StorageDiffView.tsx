@@ -1,13 +1,26 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useStorageDiff, StorageDurability, StorageDiffEntry, StorageDiffChange } from "../../hooks/useStorageDiff";
+import {
+  useStorageDiff,
+  formatStorageValue,
+  type StorageDurability,
+  type StorageDiffEntry,
+  type StorageDiffChange,
+} from "../../hooks/useStorageDiff";
+
+function csvCell(value: string | number | undefined): string {
+  if (value === undefined || value === "") return "";
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
 
 interface StorageDiffViewProps {
   contractId: string;
   initialFrom?: number;
   initialTo?: number;
+  initialPrefix?: string;
+  initialDurability?: StorageDurability | "";
 }
 
 type GroupTab = "all" | "created" | "changed" | "removed" | "expired";
@@ -16,19 +29,18 @@ export function StorageDiffView({
   contractId,
   initialFrom = 1,
   initialTo = 100,
+  initialPrefix = "",
+  initialDurability = "",
 }: StorageDiffViewProps) {
   const [fromLedger, setFromLedger] = useState<number>(initialFrom);
   const [toLedger, setToLedger] = useState<number>(initialTo);
-  const [prefixFilter, setPrefixFilter] = useState<string>("");
-  const [durabilityFilter, setDurabilityFilter] = useState<StorageDurability | "">("");
+  const [prefixFilter, setPrefixFilter] = useState<string>(initialPrefix);
+  const [durabilityFilter, setDurabilityFilter] = useState<
+    StorageDurability | ""
+  >(initialDurability);
   const [activeTab, setActiveTab] = useState<GroupTab>("all");
 
-  const {
-    data,
-    loading,
-    error,
-    refetch,
-  } = useStorageDiff({
+  const { data, loading, error, refetch } = useStorageDiff({
     contractId,
     from: fromLedger,
     to: toLedger,
@@ -36,22 +48,39 @@ export function StorageDiffView({
     durability: durabilityFilter,
   });
 
+  // Keep the URL in sync so the current view can be shared as a deep link
+  // (?from=&to=&prefix=&durability=).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("from", String(fromLedger));
+    url.searchParams.set("to", String(toLedger));
+    if (prefixFilter) url.searchParams.set("prefix", prefixFilter);
+    else url.searchParams.delete("prefix");
+    if (durabilityFilter) url.searchParams.set("durability", durabilityFilter);
+    else url.searchParams.delete("durability");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [fromLedger, toLedger, prefixFilter, durabilityFilter]);
+
   // Flatten rows for virtualization based on active tab and filters
   const rows = useMemo(() => {
     if (!data) return [];
-    const items: Array<{ type: "created" | "changed" | "removed" | "expired"; item: StorageDiffEntry | StorageDiffChange }> = [];
+    const items: Array<{
+      type: "created" | "changed" | "removed" | "expired";
+      item: StorageDiffEntry | StorageDiffChange;
+    }> = [];
 
     if (activeTab === "all" || activeTab === "created") {
-      data.created.forEach(i => items.push({ type: "created", item: i }));
+      data.created.forEach((i) => items.push({ type: "created", item: i }));
     }
     if (activeTab === "all" || activeTab === "changed") {
-      data.changed.forEach(i => items.push({ type: "changed", item: i }));
+      data.changed.forEach((i) => items.push({ type: "changed", item: i }));
     }
     if (activeTab === "all" || activeTab === "removed") {
-      data.removed.forEach(i => items.push({ type: "removed", item: i }));
+      data.removed.forEach((i) => items.push({ type: "removed", item: i }));
     }
     if (activeTab === "all" || activeTab === "expired") {
-      data.expired.forEach(i => items.push({ type: "expired", item: i }));
+      data.expired.forEach((i) => items.push({ type: "expired", item: i }));
     }
     return items;
   }, [data, activeTab]);
@@ -67,25 +96,47 @@ export function StorageDiffView({
 
   const handleExportCSV = () => {
     if (!data) return;
-    let csv = "Type,Key,Durability,Old Value,New Value,Old TTL,New TTL\n";
-    data.created.forEach(i => {
-      csv += `created,"${i.key}",${i.durability},,"${i.val_decoded?.human || i.val || ""}",,${i.live_until_ledger || ""}\n`;
+    const lines = ["Type,Key,Durability,Old Value,New Value,Old TTL,New TTL"];
+    const entryLine = (type: string, i: StorageDiffEntry, isNew: boolean) => {
+      const value = formatStorageValue(i.value_decoded, i.value);
+      lines.push(
+        [
+          type,
+          csvCell(i.key),
+          i.durability,
+          isNew ? "" : csvCell(value),
+          isNew ? csvCell(value) : "",
+          isNew ? "" : (i.live_until_ledger ?? ""),
+          isNew ? (i.live_until_ledger ?? "") : "",
+        ].join(",")
+      );
+    };
+    data.created.forEach((i) => entryLine("created", i, true));
+    data.changed.forEach((i) => {
+      lines.push(
+        [
+          "changed",
+          csvCell(i.key),
+          i.durability,
+          csvCell(formatStorageValue(i.old_value_decoded, i.old_value)),
+          csvCell(formatStorageValue(i.new_value_decoded, i.new_value)),
+          i.old_live_until ?? "",
+          i.new_live_until ?? "",
+        ].join(",")
+      );
     });
-    data.changed.forEach(i => {
-      csv += `changed,"${i.key}",${i.durability},"${i.old_val_decoded?.human || i.old_val || ""}","${i.new_val_decoded?.human || i.new_val || ""}",${i.old_live_until || ""},${i.new_live_until || ""}\n`;
-    });
-    data.removed.forEach(i => {
-      csv += `removed,"${i.key}",${i.durability},"${i.val_decoded?.human || i.val || ""}",,,${i.live_until_ledger || ""}\n`;
-    });
-    data.expired.forEach(i => {
-      csv += `expired,"${i.key}",${i.durability},"${i.val_decoded?.human || i.val || ""}",,,${i.live_until_ledger || ""}\n`;
-    });
+    data.removed.forEach((i) => entryLine("removed", i, false));
+    data.expired.forEach((i) => entryLine("expired", i, false));
+    const csv = lines.join("\n") + "\n";
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `storage-diff-${contractId}-${fromLedger}-${toLedger}.csv`);
+    link.setAttribute(
+      "download",
+      `storage-diff-${contractId}-${fromLedger}-${toLedger}.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -93,11 +144,16 @@ export function StorageDiffView({
 
   const handleExportJSON = () => {
     if (!data) return;
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8;" });
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+      type: "application/json;charset=utf-8;",
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `storage-diff-${contractId}-${fromLedger}-${toLedger}.json`);
+    link.setAttribute(
+      "download",
+      `storage-diff-${contractId}-${fromLedger}-${toLedger}.json`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -109,20 +165,32 @@ export function StorageDiffView({
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">From Ledger:</label>
+            <label
+              htmlFor="storage-diff-from"
+              className="text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              From Ledger:
+            </label>
             <input
+              id="storage-diff-from"
               type="number"
               value={fromLedger}
-              onChange={e => setFromLedger(Number(e.target.value))}
+              onChange={(e) => setFromLedger(Number(e.target.value))}
               className="w-28 rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             />
           </div>
           <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">To Ledger:</label>
+            <label
+              htmlFor="storage-diff-to"
+              className="text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              To Ledger:
+            </label>
             <input
+              id="storage-diff-to"
               type="number"
               value={toLedger}
-              onChange={e => setToLedger(Number(e.target.value))}
+              onChange={(e) => setToLedger(Number(e.target.value))}
               className="w-28 rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             />
           </div>
@@ -130,15 +198,19 @@ export function StorageDiffView({
             <input
               type="text"
               placeholder="Key prefix..."
+              aria-label="Key prefix"
               value={prefixFilter}
-              onChange={e => setPrefixFilter(e.target.value)}
+              onChange={(e) => setPrefixFilter(e.target.value)}
               className="w-36 rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             />
           </div>
           <div className="flex items-center gap-2">
             <select
+              aria-label="Durability"
               value={durabilityFilter}
-              onChange={e => setDurabilityFilter(e.target.value as StorageDurability | "")}
+              onChange={(e) =>
+                setDurabilityFilter(e.target.value as StorageDurability | "")
+              }
               className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             >
               <option value="">All Durabilities</option>
@@ -178,7 +250,12 @@ export function StorageDiffView({
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
             }`}
           >
-            All ({(data.created.length + data.changed.length + data.removed.length + data.expired.length)})
+            All (
+            {data.created.length +
+              data.changed.length +
+              data.removed.length +
+              data.expired.length}
+            )
           </button>
           <button
             onClick={() => setActiveTab("created")}
@@ -233,7 +310,9 @@ export function StorageDiffView({
 
         {error && (
           <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-            <p className="text-sm font-medium text-red-600 dark:text-red-400">{error}</p>
+            <p className="text-sm font-medium text-red-600 dark:text-red-400">
+              {error}
+            </p>
             <button
               onClick={() => refetch()}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
@@ -245,15 +324,26 @@ export function StorageDiffView({
 
         {!loading && !error && data && rows.length === 0 && (
           <div className="flex h-48 items-center justify-center text-sm text-gray-500">
-            No storage entry changes found between ledger {fromLedger} and {toLedger}.
+            No storage entry changes found between ledger {fromLedger} and{" "}
+            {toLedger}.
           </div>
         )}
 
         {!loading && !error && data && rows.length > 0 && (
           <>
+            {data.truncated && (
+              <div
+                role="status"
+                className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+              >
+                This diff was truncated by the server. Narrow the ledger range
+                or filter by key prefix or durability to see every entry.
+              </div>
+            )}
             {rows.length > 500 && (
               <div className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                Notice: Large diff detected ({rows.length} entries). Rendering is virtualized for optimal performance.
+                Notice: Large diff detected ({rows.length} entries). Rendering
+                is virtualized for optimal performance.
               </div>
             )}
             <div
@@ -267,7 +357,7 @@ export function StorageDiffView({
                   position: "relative",
                 }}
               >
-                {virtualizer.getVirtualItems().map(virtualRow => {
+                {virtualizer.getVirtualItems().map((virtualRow) => {
                   const row = rows[virtualRow.index];
                   const isChange = row.type === "changed";
                   const entry = row.item as StorageDiffEntry;
@@ -293,10 +383,10 @@ export function StorageDiffView({
                               row.type === "created"
                                 ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
                                 : row.type === "changed"
-                                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400"
-                                : row.type === "removed"
-                                ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
-                                : "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400"
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400"
+                                  : row.type === "removed"
+                                    ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+                                    : "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400"
                             }`}
                           >
                             {row.type}
@@ -314,16 +404,28 @@ export function StorageDiffView({
                           {isChange ? (
                             <div className="flex items-center gap-2">
                               <span className="text-red-600 dark:text-red-400">
-                                Old: {change.old_val_decoded?.human || change.old_val || "(none)"}
+                                Old:{" "}
+                                {formatStorageValue(
+                                  change.old_value_decoded,
+                                  change.old_value
+                                ) || "(none)"}
                               </span>
                               <span>→</span>
                               <span className="text-green-600 dark:text-green-400">
-                                New: {change.new_val_decoded?.human || change.new_val || "(none)"}
+                                New:{" "}
+                                {formatStorageValue(
+                                  change.new_value_decoded,
+                                  change.new_value
+                                ) || "(none)"}
                               </span>
                             </div>
                           ) : (
                             <span className="text-gray-600 dark:text-gray-300">
-                              Value: {entry.val_decoded?.human || entry.val || "(none)"}
+                              Value:{" "}
+                              {formatStorageValue(
+                                entry.value_decoded,
+                                entry.value
+                              ) || "(none)"}
                             </span>
                           )}
                         </div>
@@ -331,7 +433,10 @@ export function StorageDiffView({
 
                       <div className="flex shrink-0 flex-col items-end gap-0.5 text-xs text-gray-500 dark:text-gray-400">
                         {isChange ? (
-                          <span>TTL: {change.old_live_until ?? "-"} → {change.new_live_until ?? "-"}</span>
+                          <span>
+                            TTL: {change.old_live_until ?? "-"} →{" "}
+                            {change.new_live_until ?? "-"}
+                          </span>
                         ) : (
                           <span>TTL: {entry.live_until_ledger ?? "-"}</span>
                         )}

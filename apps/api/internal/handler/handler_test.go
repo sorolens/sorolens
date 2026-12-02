@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sorolens/sorolens/apps/api/internal/config"
@@ -95,6 +96,36 @@ func TestReadyzUnhealthy(t *testing.T) {
 			srv.ServeHTTP(w, req)
 			if w.Code != http.StatusServiceUnavailable {
 				t.Fatalf("want 503, got %d", w.Code)
+			}
+			// Issue #775: the body uses the error envelope and never echoes
+			// dependency error text.
+			if strings.Contains(w.Body.String(), store.ErrPing.Error()) {
+				t.Errorf("readyz leaked dependency error: %s", w.Body.String())
+			}
+			var body struct {
+				Error struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+				Status string            `json:"status"`
+				Checks map[string]string `json:"checks"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Error.Code != "SERVICE_UNAVAILABLE" || body.Status != "unavailable" {
+				t.Errorf("unexpected body: %s", w.Body.String())
+			}
+			for dep, reason := range body.Checks {
+				if reason != "unreachable" {
+					t.Errorf("check %s = %q, want generic reason", dep, reason)
+				}
+			}
+			if !tc.dbHealthy && body.Checks["postgres"] == "" {
+				t.Error("postgres check missing")
+			}
+			if !tc.redisHealthy && body.Checks["redis"] == "" {
+				t.Error("redis check missing")
 			}
 		})
 	}

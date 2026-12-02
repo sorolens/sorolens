@@ -34,6 +34,15 @@ type Store interface {
 	// CommitBackfillWindow atomically writes one scanned window together with
 	// its new position, and activates the contract on the final window.
 	CommitBackfillWindow(ctx context.Context, w BackfillWindow) ([]FailedEvent, error)
+	// InsertParkedTransaction records a transaction whose getTransaction call
+	// kept failing, so it can be inspected and requeued later.
+	InsertParkedTransaction(ctx context.Context, network, contractID, txHash, errMsg string) error
+	// ListRequeuedParkedTransactions returns the parked transactions of a
+	// contract that an operator asked to retry.
+	ListRequeuedParkedTransactions(ctx context.Context, contractID string, limit int) ([]ParkedTransaction, error)
+	// ResolveParkedTransaction removes a parked transaction once its
+	// invocation has been stored.
+	ResolveParkedTransaction(ctx context.Context, network, txHash string) error
 	GetSyncState(ctx context.Context, contractID string) (SyncState, error)
 	UpsertSyncState(ctx context.Context, s SyncState) error
 	CreateNextMonthPartition(ctx context.Context) error
@@ -396,3 +405,13 @@ var ErrVersionNotFound = errorString("poller: contract version not found")
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
+
+// ParkedTransaction is a transaction whose getTransaction call kept failing
+// (issue #780). It stays parked until an operator requeues it and the indexer
+// fetches it successfully.
+type ParkedTransaction struct {
+	Network      string
+	ContractID   string
+	TxHash       string
+	ErrorMessage string
+}

@@ -11,6 +11,7 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.readyz_response_503_checks import ReadyzResponse503Checks
+    from ..models.readyz_response_503_error import ReadyzResponse503Error
 
 
 T = TypeVar("T", bound="ReadyzResponse503")
@@ -20,15 +21,21 @@ T = TypeVar("T", bound="ReadyzResponse503")
 class ReadyzResponse503:
     """
     Attributes:
+        error (ReadyzResponse503Error | Unset):
         status (str | Unset):  Example: unavailable.
         checks (ReadyzResponse503Checks | Unset):
     """
 
+    error: ReadyzResponse503Error | Unset = UNSET
     status: str | Unset = UNSET
     checks: ReadyzResponse503Checks | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        error: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.error, Unset):
+            error = self.error.to_dict()
+
         status = self.status
 
         checks: dict[str, Any] | Unset = UNSET
@@ -38,6 +45,8 @@ class ReadyzResponse503:
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
+        if error is not UNSET:
+            field_dict["error"] = error
         if status is not UNSET:
             field_dict["status"] = status
         if checks is not UNSET:
@@ -47,9 +56,21 @@ class ReadyzResponse503:
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        from ..models.readyz_response_503_checks import ReadyzResponse503Checks
+        from ..models.readyz_response_503_checks import (
+            ReadyzResponse503Checks,
+        )
+        from ..models.readyz_response_503_error import (
+            ReadyzResponse503Error,
+        )
 
         d = dict(src_dict)
+        _error = d.pop("error", UNSET)
+        error: ReadyzResponse503Error | Unset
+        if isinstance(_error, Unset):
+            error = UNSET
+        else:
+            error = ReadyzResponse503Error.from_dict(_error)
+
         status = d.pop("status", UNSET)
 
         _checks = d.pop("checks", UNSET)
@@ -60,6 +81,7 @@ class ReadyzResponse503:
             checks = ReadyzResponse503Checks.from_dict(_checks)
 
         readyz_response_503 = cls(
+            error=error,
             status=status,
             checks=checks,
         )

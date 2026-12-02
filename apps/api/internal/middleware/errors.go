@@ -3,34 +3,34 @@ package middleware
 import (
 	"encoding/json"
 	"net/http"
-
-	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 )
 
-type errorEnvelope struct {
-	Error struct {
-		Code      int    `json:"code"`
-		Message   string `json:"message"`
-		RequestID string `json:"request_id"`
-	} `json:"error"`
+// Error codes shared with handler/errors.go so middleware rejections use the
+// same envelope as handler errors (issue #775).
+const (
+	codeUnauthorized = "UNAUTHORIZED"
+	codeForbidden    = "FORBIDDEN"
+)
+
+type errorBody struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id"`
 }
 
-func writeError(w http.ResponseWriter, r *http.Request, status int, _, message string) {
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+// writeError writes the documented {"error":{code,message,request_id}}
+// envelope. It mirrors handler.writeError; the handler package imports this
+// one, so the helper cannot be shared without an import cycle.
+func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	reqID := ""
 	if r != nil {
-		reqID = chiMiddleware.GetReqID(r.Context())
+		reqID = GetRequestID(r.Context())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorEnvelope{
-		Error: struct {
-			Code      int    `json:"code"`
-			Message   string `json:"message"`
-			RequestID string `json:"request_id"`
-		}{
-			Code:      status,
-			Message:   message,
-			RequestID: reqID,
-		},
-	})
+	_ = json.NewEncoder(w).Encode(errorEnvelope{Error: errorBody{Code: code, Message: message, RequestID: reqID}})
 }

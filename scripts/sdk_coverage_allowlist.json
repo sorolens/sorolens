@@ -302,6 +302,14 @@
           "retryWebhookDelivery",
           "searchEventValues"
         ]
+      },
+      {
+        "reason": "Parked-transaction requeue (issue #780), the storage diff (issue #783) and the dry-run invocation simulation (issue #782) are new operator and debugging endpoints; they are exposed by the generated Go client and not yet by the hand-written SDKs.",
+        "operations": [
+          "getContractStorageDiff",
+          "requeueParkedTransactions",
+          "simulateContractInvocation"
+        ]
       }
     ],
     "python": [
@@ -590,6 +598,14 @@
           "retryWebhookDelivery",
           "searchEventValues"
         ]
+      },
+      {
+        "reason": "Parked-transaction requeue (issue #780), the storage diff (issue #783) and the dry-run invocation simulation (issue #782) are new operator and debugging endpoints; they are exposed by the generated Go client and not yet by the hand-written SDKs.",
+        "operations": [
+          "getContractStorageDiff",
+          "requeueParkedTransactions",
+          "simulateContractInvocation"
+        ]
       }
     ],
     "go": [
@@ -857,6 +873,14 @@
           "retryWebhookDelivery",
           "searchEventValues"
         ]
+      },
+      {
+        "reason": "Parked-transaction requeue (issue #780), the storage diff (issue #783) and the dry-run invocation simulation (issue #782) are new operator and debugging endpoints; they are exposed by the generated Go client and not yet by the hand-written SDKs.",
+        "operations": [
+          "getContractStorageDiff",
+          "requeueParkedTransactions",
+          "simulateContractInvocation"
+        ]
       }
     ],
     "typescript": [
@@ -1115,6 +1139,14 @@
           "listWebhookDeliveries",
           "retryWebhookDelivery",
           "searchEventValues"
+        ]
+      },
+      {
+        "reason": "Parked-transaction requeue (issue #780), the storage diff (issue #783) and the dry-run invocation simulation (issue #782) are new operator and debugging endpoints; they are exposed by the generated Go client and not yet by the hand-written SDKs.",
+        "operations": [
+          "getContractStorageDiff",
+          "requeueParkedTransactions",
+          "simulateContractInvocation"
         ]
       }
     ]

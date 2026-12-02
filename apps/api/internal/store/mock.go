@@ -64,6 +64,9 @@ type MockStore struct {
 
 	// auditMu guards auditEvents: the audit middleware writes asynchronously.
 	auditMu      sync.Mutex
+
+	parkedMu  sync.Mutex
+	parkedTxs []MockParkedTransaction
 	auditEvents  []AuditEvent
 	usageRecords []APIKeyUsageRecord
 

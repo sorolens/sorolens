@@ -13,7 +13,7 @@ import (
 // scopeError mirrors the JSON envelope RequireScopes writes on a rejection.
 type scopeError struct {
 	Error struct {
-		Code      int    `json:"code"`
+		Code      string `json:"code"`
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
 	} `json:"error"`
@@ -158,8 +158,12 @@ func TestRequireScopes(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 					t.Fatalf("decode rejection body %q: %v", rec.Body.String(), err)
 				}
-				if body.Error.Message != tt.wantError {
-					t.Errorf("error message = %q, want %q", body.Error.Message, tt.wantError)
+				wantMsg := tt.wantError
+				if tt.wantRequired != "" {
+					wantMsg += ": " + tt.wantRequired
+				}
+				if body.Error.Message != wantMsg {
+					t.Errorf("error message = %q, want %q", body.Error.Message, wantMsg)
 				}
 			} else if rec.Body.Len() != 0 {
 				t.Errorf("allowed request wrote a body: %q", rec.Body.String())

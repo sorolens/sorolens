@@ -11,7 +11,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/sorolens/sorolens/services/indexer/internal/anomaly"
@@ -616,6 +618,16 @@ func (p *Poller) indexContract(ctx, stop context.Context, contract Contract) err
 		return fmt.Errorf("get sync state: %w", err)
 	}
 
+	// Retry transactions an operator requeued after they were parked
+	// (issue #780). Best-effort: a failure here leaves them parked and must
+	// not block forward indexing.
+	if err := p.retryRequeuedTransactions(ctx, rpc, contract); err != nil {
+		p.log.Warn("requeued transaction retry failed (continuing)",
+			"contract_id", contractID,
+			"err", err,
+		)
+	}
+
 	if !needsBackfill(contract, syncState) {
 		return p.indexForward(ctx, rpc, contract, latest.Sequence, syncState)
 	}
@@ -964,38 +976,32 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 		}
 	}
 
-	// Fetch one transaction record per unique tx hash with retry and parking support.
+	// Fetch one transaction record per unique tx hash. Transient failures
+	// are retried with backoff; a transaction that still cannot be fetched is
+	// parked (issue #780) so it is never silently dropped. If parking itself
+	// fails the window errors out and the cursor does not advance.
 	var invocations []Invocation
 	for txHash := range seenTx {
 		tx, err := p.fetchTransactionWithRetry(ctx, rpc, txHash)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil, ctx.Err()
+			}
 			p.log.Error("transaction fetch failed after retries, parking",
 				"tx_hash", txHash,
 				"contract_id", contractID,
 				"err", err,
 			)
-			if p.metrics != nil {
-				p.metrics.AddParkedTransaction(network)
+			if perr := p.store.InsertParkedTransaction(ctx, network, contractID, txHash, err.Error()); perr != nil {
+				return nil, nil, fmt.Errorf("park transaction %s: %w", txHash, perr)
 			}
-			_ = p.store.InsertParkedTransaction(ctx, network, contractID, txHash, err.Error())
+			p.metrics.AddParkedTransaction(network)
 			continue
 		}
 		if tx == nil {
 			continue
 		}
-		inv := Invocation{
-			TxHash:           txHash,
-			ContractID:       contractID,
-			Network:          network,
-			Ledger:           tx.Ledger,
-			LedgerClosedAt:   tx.LedgerClosedAt,
-			Status:           tx.Status,
-			ResultXDR:        tx.ResultXDR,
-			ApplicationOrder: tx.ApplicationOrder,
-		}
-		p.applyDiagnostics(&inv, tx.DiagnosticEventsXDR, fnCallTopics[txHash])
-		applyFailure(&inv, tx.DiagnosticEventsXDR)
-		invocations = append(invocations, inv)
+		invocations = append(invocations, p.invocationFromTx(txHash, contractID, network, tx, fnCallTopics[txHash]))
 	}
 
 	return events, invocations, nil
@@ -1073,36 +1079,96 @@ func min32(a, b uint32) uint32 {
 	return b
 }
 
-// isPermanentError classifies RPC errors. 404 Not Found or malformed requests are permanent.
+// invocationFromTx builds the invocation row for a fetched transaction.
+func (p *Poller) invocationFromTx(txHash, contractID, network string, tx *TransactionResult, fnCallTopics [][]string) Invocation {
+	inv := Invocation{
+		TxHash:           txHash,
+		ContractID:       contractID,
+		Network:          network,
+		Ledger:           tx.Ledger,
+		LedgerClosedAt:   tx.LedgerClosedAt,
+		Status:           tx.Status,
+		ResultXDR:        tx.ResultXDR,
+		ApplicationOrder: tx.ApplicationOrder,
+	}
+	p.applyDiagnostics(&inv, tx.DiagnosticEventsXDR, fnCallTopics)
+	applyFailure(&inv, tx.DiagnosticEventsXDR)
+	return inv
+}
+
+// retryRequeuedTransactions fetches the parked transactions of a contract
+// that an operator requeued (POST /api/v1/indexer/parked/requeue). A fetched
+// transaction is stored as an invocation and then removed from the parked
+// table; one that still fails is parked again with the new error, which also
+// clears its requeue flag.
+func (p *Poller) retryRequeuedTransactions(ctx context.Context, rpc RPCClient, contract Contract) error {
+	parked, err := p.store.ListRequeuedParkedTransactions(ctx, contract.ID, maxRequeuedPerPass)
+	if err != nil {
+		return fmt.Errorf("list requeued transactions: %w", err)
+	}
+	for _, pt := range parked {
+		network := pt.Network
+		if network == "" {
+			network = contract.Network
+		}
+		tx, err := p.fetchTransactionWithRetry(ctx, rpc, pt.TxHash)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if perr := p.store.InsertParkedTransaction(ctx, network, contract.ID, pt.TxHash, err.Error()); perr != nil {
+				return fmt.Errorf("re-park transaction %s: %w", pt.TxHash, perr)
+			}
+			p.metrics.AddParkedTransaction(network)
+			continue
+		}
+		if tx != nil {
+			inv := p.invocationFromTx(pt.TxHash, contract.ID, network, tx, nil)
+			if err := p.store.BatchInsertInvocations(ctx, []Invocation{inv}); err != nil {
+				return fmt.Errorf("store requeued invocation %s: %w", pt.TxHash, err)
+			}
+		}
+		if err := p.store.ResolveParkedTransaction(ctx, network, pt.TxHash); err != nil {
+			return fmt.Errorf("resolve parked transaction %s: %w", pt.TxHash, err)
+		}
+		p.log.Info("requeued transaction indexed", "tx_hash", pt.TxHash, "contract_id", contract.ID)
+	}
+	return nil
+}
+
+// maxRequeuedPerPass bounds how many requeued transactions one pass retries
+// per contract, so a large requeue cannot stall forward indexing.
+const maxRequeuedPerPass = 50
+
+// Transaction fetch retry policy (issue #780).
+const (
+	txFetchMaxAttempts = 5
+	txFetchBaseDelay   = 100 * time.Millisecond
+	txFetchMaxDelay    = 5 * time.Second
+)
+
+// isPermanentError reports whether a getTransaction error will not go away on
+// retry: the node does not know the hash, or rejected the request as
+// malformed. Everything else (timeouts, resets, 5xx, rate limits) is treated
+// as transient.
 func isPermanentError(err error) bool {
 	if err == nil {
 		return false
 	}
-	s := err.Error()
-	return contains(s, "404") || contains(s, "not found") || contains(s, "invalid") || contains(s, "malformed")
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(substr) == 0 || searchString(s, substr))
-}
-
-func searchString(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{"404", "not found", "malformed", "invalid hash", "invalid params", "-32602"} {
+		if strings.Contains(s, marker) {
 			return true
 		}
 	}
 	return false
 }
 
-// fetchTransactionWithRetry fetches a transaction with bounded exponential backoff, jitter, and error classification.
+// fetchTransactionWithRetry fetches a transaction with bounded exponential
+// backoff and jitter. Permanent errors are returned at once.
 func (p *Poller) fetchTransactionWithRetry(ctx context.Context, rpc RPCClient, txHash string) (*TransactionResult, error) {
-	maxRetries := 5
-	baseDelay := 100 * time.Millisecond
-	maxDelay := 5 * time.Second
-
 	var lastErr error
-	for attempt := 1; attempt <= maxRetries; attempt++ {
+	for attempt := 1; attempt <= txFetchMaxAttempts; attempt++ {
 		tx, err := rpc.GetTransaction(ctx, txHash)
 		if err == nil {
 			return tx, nil
@@ -1111,22 +1177,19 @@ func (p *Poller) fetchTransactionWithRetry(ctx context.Context, rpc RPCClient, t
 		if isPermanentError(err) {
 			return nil, fmt.Errorf("permanent error fetching transaction %s: %w", txHash, err)
 		}
-		if attempt == maxRetries {
+		if attempt == txFetchMaxAttempts {
 			break
 		}
-
-		delay := baseDelay * time.Duration(1<<(attempt-1))
-		if delay > maxDelay {
-			delay = maxDelay
+		delay := txFetchBaseDelay << (attempt - 1)
+		if delay > txFetchMaxDelay {
+			delay = txFetchMaxDelay
 		}
-		// Add simple pseudo-random jitter based on nano time
-		jitter := time.Duration(time.Now().UnixNano() % int64(delay/2+1))
-		sleepTime := delay/2 + jitter
-
+		// Full jitter in [delay/2, delay].
+		sleep := delay/2 + time.Duration(rand.Int64N(int64(delay/2)+1))
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(sleepTime):
+		case <-time.After(sleep):
 		}
 	}
 	return nil, fmt.Errorf("exhausted retries for transaction %s: %w", txHash, lastErr)

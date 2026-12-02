@@ -150,16 +150,6 @@ paths:
       responses:
         '200':
           description: New secret returned
-  /api/v1/indexer/parked/requeue:
-    post:
-      tags: [Operations]
-      summary: Requeue parked indexer transactions
-      operationId: requeueParkedTransactions
-      security:
-        - RoleAuth: [admin]
-      responses:
-        '200':
-          description: Parked transactions requeued
   /health:
     get:
       tags: [Health]
@@ -200,7 +190,35 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          $ref: "#/components/responses/InternalError"
+          description: |
+            A dependency is unavailable. The body carries the standard error
+            envelope plus a generic reason per dependency (`unreachable`); the
+            underlying error text is only logged with the request ID, never
+            returned (issue #775).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        example: SERVICE_UNAVAILABLE
+                      message:
+                        type: string
+                        example: service unavailable
+                      request_id:
+                        type: string
+                  status:
+                    type: string
+                    example: unavailable
+                  checks:
+                    type: object
+                    additionalProperties:
+                      type: string
+                      example: unreachable
 
   /graphql:
     post:
@@ -1123,90 +1141,6 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/v1/contracts/{id}/invocations/simulate:
-    post:
-      tags: [Invocations]
-      summary: Dry-run contract invocation against indexed state
-      description: |
-        Executes a simulated invocation against a local Soroban runtime seeded with indexed storage entries
-        without touching the network. Returns simulation results, events, resource usage, and footprint.
-
-        ### Documented Limitations
-        - **State Freshness**: Simulation relies on the latest indexed storage entries from Sorolens DB and may lag behind live network state if indexer catching-up is delayed.
-        - **Unsupported Host Functions**: Certain advanced host functions or host-specific syscalls outside standard Soroban SDK bindings may not be fully emulated in local simulation runtime.
-        - **Resource Bounds**: Execution time is hard-bounded (max 5 seconds) and memory is capped per invocation.
-      operationId: simulateContractInvocation
-      security:
-        - ApiKeyAuth: [write:contracts]
-        - RoleAuth: [contributor]
-      parameters:
-        - $ref: "#/components/parameters/ContractID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [function]
-              properties:
-                function:
-                  type: string
-                  description: Name of the contract function to invoke.
-                args:
-                  type: array
-                  items:
-                    type: object
-                    additionalProperties: true
-                  description: Function arguments as ScVal JSON objects.
-                ledger:
-                  type: integer
-                  format: int32
-                  minimum: 1
-                  description: Optional historical ledger sequence to seed storage state from.
-      responses:
-        "200":
-          description: Successful simulation result
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [simulation, result, resource_fee, cpu_instructions, memory_bytes, events]
-                properties:
-                  simulation:
-                    type: boolean
-                    example: true
-                  result:
-                    type: object
-                    additionalProperties: true
-                  resource_fee:
-                    type: string
-                    example: "10000"
-                  cpu_instructions:
-                    type: integer
-                    format: int64
-                    example: 150000
-                  memory_bytes:
-                    type: integer
-                    format: int64
-                    example: 40960
-                  events:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Event"
-                  footprint:
-                    type: object
-                    additionalProperties: true
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/ForbiddenRole"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/InvalidInput"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
   /api/v1/contracts/{id}/invocations:
     get:
       tags: [Invocations]
@@ -1326,8 +1260,10 @@ paths:
         zero buckets, so the dashboard chart loads this series in a single
         request instead of paging through raw invocations (issue #600).
       operationId: getContractResourceTrend
+      security:
+        - ApiKeyAuth: [read:contracts]
       parameters:
-        - $ref: "#/components/parameters/ContractId"
+        - $ref: "#/components/parameters/ContractID"
         - name: days
           in: query
           required: false
@@ -1369,89 +1305,6 @@ paths:
                         count:
                           type: integer
                           format: int64
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
-  /api/v1/contracts/{id}/storage/diff:
-    get:
-      tags: [Storage]
-      summary: Storage entry diff between two ledgers
-      description: Render a diff of every storage entry that was created, changed, removed, or expired between two ledgers.
-      operationId: getContractStorageDiff
-      parameters:
-        - $ref: "#/components/parameters/ContractId"
-        - name: from
-          in: query
-          required: true
-          schema:
-            type: integer
-            format: int32
-            minimum: 1
-          description: Starting ledger sequence number.
-        - name: to
-          in: query
-          required: true
-          schema:
-            type: integer
-            format: int32
-            minimum: 1
-          description: Ending ledger sequence number (must be greater than or equal to from).
-        - name: prefix
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Optional key prefix filter.
-        - name: durability
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [temporary, persistent, instance]
-          description: Optional durability filter.
-      responses:
-        "200":
-          description: Storage diff groups returned successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [contract_id, from_ledger, to_ledger, created, changed, removed, expired]
-                properties:
-                  contract_id:
-                    type: string
-                  from_ledger:
-                    type: integer
-                    format: int32
-                  to_ledger:
-                    type: integer
-                    format: int32
-                  created:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/StorageDiffEntry"
-                  changed:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/StorageDiffChange"
-                  removed:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/StorageDiffEntry"
-                  expired:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/StorageDiffEntry"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
         "422":
           $ref: "#/components/responses/InvalidInput"
         "500":
@@ -1572,6 +1425,157 @@ paths:
                 $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/storage/diff:
+    get:
+      tags: [Storage]
+      summary: Storage entry diff between two ledgers
+      description: |
+        Compares the storage snapshot live at `from` with the one live at `to`
+        (issue #783). Entries are grouped as created, changed (value or TTL),
+        removed, or expired (TTL ran out inside the range). Diffs larger than
+        5000 rows are cut and flagged with `truncated: true`.
+      operationId: getContractStorageDiff
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Starting ledger sequence.
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Ending ledger sequence, greater than or equal to from.
+        - name: prefix
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only include keys whose decoded form or XDR starts with this prefix.
+        - name: durability
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [temporary, persistent, instance]
+          description: Only include entries of this durability.
+      responses:
+        "200":
+          description: Storage diff grouped by change kind
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageDiff"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/invocations/simulate:
+    post:
+      tags: [Invocations]
+      summary: Dry-run an invocation against indexed state
+      description: |
+        Simulates an invocation of the contract using the storage Sorolens has
+        indexed, without touching the network (issue #782). The response is
+        always labelled `simulation: true` and is deterministic for the same
+        contract state and request.
+
+        ### Limitations
+        - **State freshness**: storage is seeded from the latest indexed
+          entries (or the snapshot at `ledger`) and can lag the network while
+          the indexer catches up.
+        - **Unsupported host functions**: cross-contract calls and host
+          functions outside the standard Soroban SDK are not executed.
+        - **Archived entries**: archived or deleted entries are reported in
+          `archived_entries` and fail the simulation until restored.
+        - **Resource usage** is an estimate derived from the indexed footprint
+          and the request size, not a metered execution.
+        - **Bounds**: execution is capped at 5 seconds, the request body at
+          64 KiB and 64 arguments, and the CPU and memory budgets at the server
+          maximums (lower them with `max_cpu_instructions` and
+          `max_memory_bytes`). An exceeded budget returns `result.status:
+          failed`. The endpoint requires authentication and is rate limited.
+      operationId: simulateContractInvocation
+      security:
+        - ApiKeyAuth: [write:contracts]
+          RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [function]
+              properties:
+                function:
+                  type: string
+                  description: Name of the contract function to invoke.
+                args:
+                  type: array
+                  maxItems: 64
+                  items:
+                    type: object
+                    additionalProperties: true
+                  description: Function arguments as ScVal JSON objects.
+                ledger:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: Seed storage from the snapshot at this ledger instead of the latest indexed state.
+                max_cpu_instructions:
+                  type: integer
+                  format: int64
+                  description: Lower CPU instruction budget for this simulation.
+                max_memory_bytes:
+                  type: integer
+                  format: int64
+                  description: Lower memory budget for this simulation.
+      responses:
+        "200":
+          description: Simulation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvocationSimulation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: The simulation exceeded its time budget
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/v1/contracts/{id}/snapshot:
     get:
@@ -4433,6 +4437,54 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/indexer/parked/requeue:
+    post:
+      tags: [DLQ]
+      summary: Requeue parked indexer transactions
+      description: |
+        Transactions whose `getTransaction` call kept failing are parked by the
+        indexer instead of being dropped (issue #780). This flags them for a
+        retry on the indexer's next pass; a transaction that is fetched is
+        stored as an invocation and removed from the parked table, one that
+        fails again stays parked. The parked count is also exported as the
+        indexer metric `sorolens_indexer_parked_transactions_total`.
+      operationId: requeueParkedTransactions
+      security:
+        - ApiKeyAuth: [admin:*]
+          RoleAuth: [admin]
+      parameters:
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only requeue transactions of this network.
+      responses:
+        "200":
+          description: Parked transactions flagged for retry
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requeued, parked]
+                properties:
+                  network:
+                    type: string
+                  requeued:
+                    type: integer
+                    format: int64
+                    description: Rows newly flagged for retry.
+                  parked:
+                    type: integer
+                    format: int64
+                    description: Rows currently parked (flagged or not).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/labels:
     get:
       summary: Search visible account labels
@@ -4667,6 +4719,12 @@ paths:
         `sorolens_api_cache_requests_total{namespace,result}` (result is `hit`
         or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
         runtime and process metrics.
+
+        Gated by default (issue #775): the caller must be an admin (admin
+        user or `admin:*` API key) or present `Authorization: Bearer
+        <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+        caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+        authentication, or `METRICS_PORT` to expose it on a private listener.
       responses:
         "200":
           description: Metrics in Prometheus text format
@@ -4674,6 +4732,12 @@ paths:
             text/plain:
               schema:
                 type: string
+        "403":
+          description: Caller is neither an admin nor presenting the scrape token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -7650,25 +7714,179 @@ components:
                 error:
                   type: string
 
+    StorageDiffEntry:
+      type: object
+      required: [key, key_xdr, durability, value, live_until_ledger]
+      properties:
+        key:
+          type: string
+          description: Decoded key, or the key XDR when it could not be decoded.
+        key_xdr:
+          type: string
+        durability:
+          type: string
+          enum: [temporary, persistent, instance]
+        value:
+          type: string
+          description: Value XDR.
+        value_decoded:
+          description: Decoded ScVal value.
+        live_until_ledger:
+          type: integer
+          format: int64
+
+    StorageDiffChange:
+      type: object
+      required: [key, key_xdr, durability, old_value, new_value, old_live_until, new_live_until]
+      properties:
+        key:
+          type: string
+        key_xdr:
+          type: string
+        durability:
+          type: string
+          enum: [temporary, persistent, instance]
+        old_value:
+          type: string
+        old_value_decoded:
+          description: Decoded ScVal value at from.
+        new_value:
+          type: string
+        new_value_decoded:
+          description: Decoded ScVal value at to.
+        old_live_until:
+          type: integer
+          format: int64
+        new_live_until:
+          type: integer
+          format: int64
+
+    StorageDiff:
+      type: object
+      required: [contract_id, from_ledger, to_ledger, truncated, created, changed, removed, expired]
+      properties:
+        contract_id:
+          type: string
+        from_ledger:
+          type: integer
+          format: int64
+        to_ledger:
+          type: integer
+          format: int64
+        truncated:
+          type: boolean
+          description: True when the diff was cut at 5000 rows.
+        created:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageDiffEntry"
+        changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageDiffChange"
+        removed:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageDiffEntry"
+        expired:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageDiffEntry"
+
+    SimulationFootprintEntry:
+      type: object
+      required: [key, durability]
+      properties:
+        key:
+          type: string
+        durability:
+          type: string
+
+    InvocationSimulation:
+      type: object
+      required: [simulation, contract_id, function, result, resource_fee, cpu_instructions, memory_bytes, events, footprint, archived_entries, limitations]
+      properties:
+        simulation:
+          type: boolean
+          description: Always true; the response is never a network result.
+        contract_id:
+          type: string
+        function:
+          type: string
+        ledger:
+          type: integer
+          format: int64
+          nullable: true
+        result:
+          type: object
+          additionalProperties: true
+          description: "`status` is `success` or `failed`; a failed result carries `error`."
+        resource_fee:
+          type: string
+          example: "3750"
+        cpu_instructions:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        footprint:
+          type: object
+          required: [read_only, read_write]
+          properties:
+            read_only:
+              type: array
+              items:
+                $ref: "#/components/schemas/SimulationFootprintEntry"
+            read_write:
+              type: array
+              items:
+                $ref: "#/components/schemas/SimulationFootprintEntry"
+        archived_entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/SimulationFootprintEntry"
+        limitations:
+          type: array
+          items:
+            type: string
+
     ScopeError:
       type: object
-      required: [error, required]
+      description: "Missing-scope rejection (issue #775), in the standard error envelope with code FORBIDDEN; the message names the required scope."
+      required: [error]
       properties:
         error:
-          type: string
-        required:
-          type: string
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
 
     RoleError:
       type: object
-      required: [error, required, role]
+      description: "Role rejection (issue #775), in the standard error envelope with code FORBIDDEN, or UNAUTHORIZED when no identity was presented."
+      required: [error]
       properties:
         error:
-          type: string
-        required:
-          type: string
-        role:
-          type: string
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
 
     Contract:
       type: object

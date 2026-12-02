@@ -4,8 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-
-	"github.com/sorolens/sorolens/apps/api/internal/handler"
 )
 
 // isHealthEndpoint reports whether the path is a health check endpoint
@@ -24,7 +22,9 @@ func RequireAuthMode(enabled bool, logger *slog.Logger) func(http.Handler) http.
 				next.ServeHTTP(w, r)
 				return
 			}
-			if r.Method == http.MethodOptions || isHealthEndpoint(r.URL.Path) {
+			// /metrics is skipped because MetricsAuth gates it on its own and
+			// accepts a scrape token that is not an API key.
+			if r.Method == http.MethodOptions || isHealthEndpoint(r.URL.Path) || r.URL.Path == "/metrics" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -34,13 +34,13 @@ func RequireAuthMode(enabled bool, logger *slog.Logger) func(http.Handler) http.
 					if logger != nil {
 						logger.Debug("require-auth mode: invalid credential", "path", r.URL.Path)
 					}
-					writeError(w, r, http.StatusUnauthorized, "", "invalid API key")
+					writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "invalid API key")
 					return
 				}
 				if logger != nil {
 					logger.Debug("require-auth mode: unauthenticated request rejected", "path", r.URL.Path)
 				}
-				writeError(w, r, http.StatusUnauthorized, "", "authentication required")
+				writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "authentication required")
 				return
 			}
 			next.ServeHTTP(w, r)

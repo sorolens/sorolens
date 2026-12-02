@@ -24,11 +24,22 @@ how to scrape them.
 
 | Service            | Endpoint                          | Auth | Default address                  |
 | ------------------ | --------------------------------- | ---- | -------------------------------- |
-| API                | `GET /metrics`                    | none | `PORT` (8080)                    |
+| API                | `GET /metrics`                    | admin or `METRICS_TOKEN` | `PORT` (8080)                    |
 | API admin listener | `GET /metrics`                    | none | `METRICS_PORT` (only if set)     |
 | Indexer            | `GET /metrics`                    | none | `INDEXER_METRICS_ADDR` (`:9100`) |
 | Indexer            | `GET /healthz`                    | none | `INDEXER_METRICS_ADDR` (`:9100`) |
 | Indexer            | `GET /readyz`                     | none | `INDEXER_METRICS_ADDR` (`:9100`) |
+
+On the public API port `/metrics` is gated (issue #775): the caller must be an
+admin (an admin user or an `admin:*` API key) or send
+`Authorization: Bearer $METRICS_TOKEN` when `METRICS_TOKEN` is set. Every other
+caller gets 403. Set `METRICS_PUBLIC=true` to restore the unauthenticated
+endpoint, or use `METRICS_PORT` to scrape a private listener without
+credentials.
+
+The indexer also exports `sorolens_indexer_parked_transactions_total{network}`,
+the number of transactions parked after `getTransaction` kept failing (issue
+#780). Requeue them with `POST /api/v1/indexer/parked/requeue` (admin).
 
 Both services return the Prometheus text exposition format
 (`Content-Type: text/plain; version=0.0.4`).
