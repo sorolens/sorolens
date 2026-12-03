@@ -64,9 +64,6 @@ type MockStore struct {
 
 	// auditMu guards auditEvents: the audit middleware writes asynchronously.
 	auditMu      sync.Mutex
-
-	parkedMu  sync.Mutex
-	parkedTxs []MockParkedTransaction
 	auditEvents  []AuditEvent
 	usageRecords []APIKeyUsageRecord
 
@@ -117,6 +114,10 @@ type MockStore struct {
 	ContractMetricSamplesErr error
 
 	InsertAuditErr error
+
+	// parkedMu guards parkedTxs, the parked indexer transactions (issue #780).
+	parkedMu  sync.Mutex
+	parkedTxs []MockParkedTransaction
 }
 
 func (m *MockStore) UpsertLabel(_ context.Context, label Label) error {
