@@ -119,12 +119,17 @@ type fakeStore struct {
 	storageEntries []StorageEntry // issue #503
 	syncErr        error
 	listErr        error
-	hourly       map[string][]HourlyActivity // contractID -> buckets
-	alerts       []Alert
-	insertErr    error
-	healthInputs map[string]HealthInputs // contractID -> inputs
-	healthScores []ContractHealthScore
-	failedEvents []FailedEvent
+	hourly         map[string][]HourlyActivity // contractID -> buckets
+	alerts         []Alert
+	insertErr      error
+	healthInputs   map[string]HealthInputs // contractID -> inputs
+	healthScores   []ContractHealthScore
+	failedEvents   []FailedEvent
+	parkedTxs      []string // tx hashes passed to InsertParkedTransaction
+	// parked is the current parked-transaction table keyed by tx hash, and
+	// requeued marks the rows an operator asked to retry.
+	parked   map[string]ParkedTransaction
+	requeued map[string]bool
 	// indexerCursors maps network -> last committed ledger (the indexer
 	// cursor) shared by Get/SetIndexerCursor and BatchInsertWithCursor.
 	indexerCursors map[string]uint32
@@ -199,6 +204,56 @@ func (f *fakeStore) BatchInsertInvocations(_ context.Context, invs []Invocation)
 	defer f.mu.Unlock()
 	f.invocations = append(f.invocations, invs...)
 	return nil
+}
+
+func (f *fakeStore) InsertParkedTransaction(_ context.Context, network, contractID, txHash, errMsg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.parkedTxs = append(f.parkedTxs, txHash)
+	if f.parked == nil {
+		f.parked = make(map[string]ParkedTransaction)
+	}
+	f.parked[txHash] = ParkedTransaction{Network: network, ContractID: contractID, TxHash: txHash, ErrorMessage: errMsg}
+	delete(f.requeued, txHash)
+	return nil
+}
+
+func (f *fakeStore) ListRequeuedParkedTransactions(_ context.Context, contractID string, limit int) ([]ParkedTransaction, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []ParkedTransaction
+	for hash := range f.requeued {
+		pt, ok := f.parked[hash]
+		if !ok || pt.ContractID != contractID {
+			continue
+		}
+		out = append(out, pt)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) ResolveParkedTransaction(_ context.Context, _, txHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.parked, txHash)
+	delete(f.requeued, txHash)
+	return nil
+}
+
+// requeueAll marks every parked transaction for retry, as the
+// POST /api/v1/indexer/parked/requeue endpoint does.
+func (f *fakeStore) requeueAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.requeued == nil {
+		f.requeued = make(map[string]bool)
+	}
+	for hash := range f.parked {
+		f.requeued[hash] = true
+	}
 }
 
 func (f *fakeStore) GetSyncState(_ context.Context, contractID string) (SyncState, error) {

@@ -3,6 +3,8 @@ package handler
 import (
 	"net/http"
 	"time"
+
+	"github.com/sorolens/sorolens/apps/api/internal/middleware"
 )
 
 // Health handles GET /health - always returns 200.
@@ -50,18 +52,40 @@ func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	redisErr := h.Redis.Ping(ctx)
 
 	if dbErr != nil || redisErr != nil {
-		details := map[string]string{}
+		checks := map[string]string{}
 		if dbErr != nil {
-			details["postgres"] = dbErr.Error()
+			checks["postgres"] = "unreachable"
+			if h.Logger != nil {
+				h.Logger.Error("readyz check failed", "dependency", "postgres", "error", dbErr, "request_id", middleware.GetRequestID(ctx))
+			}
 		}
 		if redisErr != nil {
-			details["redis"] = redisErr.Error()
+			checks["redis"] = "unreachable"
+			if h.Logger != nil {
+				h.Logger.Error("readyz check failed", "dependency", "redis", "error", redisErr, "request_id", middleware.GetRequestID(ctx))
+			}
 		}
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-			"status": "unavailable",
-			"checks": details,
+		// The body carries the standard error envelope plus generic per
+		// dependency reasons. Raw dependency errors (hostnames, DSN
+		// fragments) are only logged with the request ID (issue #775).
+		writeJSON(w, http.StatusServiceUnavailable, readyzUnavailable{
+			Error: errorBody{
+				Code:      CodeServiceUnavailable,
+				Message:   "service unavailable",
+				RequestID: middleware.GetRequestID(ctx),
+			},
+			Status: "unavailable",
+			Checks: checks,
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// readyzUnavailable is the /readyz 503 body: the error envelope plus the
+// sanitized dependency checks.
+type readyzUnavailable struct {
+	Error  errorBody         `json:"error"`
+	Status string            `json:"status"`
+	Checks map[string]string `json:"checks"`
 }

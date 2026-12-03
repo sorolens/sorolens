@@ -1,0 +1,116 @@
+DELETE /api/v1/admin/keys/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/admin/keys/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/admin/keys/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/api-keys/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/api-keys/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/contracts/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/contracts/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/contracts/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/contracts/{id}/notes/{noteID} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/contracts/{id}/notes/{noteID} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/contracts/{id}/notes/{noteID} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/contracts/{id}/tags/{tag} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/contracts/{id}/tags/{tag} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/contracts/{id}/tags/{tag} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/escalation-policies/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/escalation-policies/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/escalation-policies/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/maintenance-windows/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/maintenance-windows/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/maintenance-windows/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/watchdog/subscriptions/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/watchdog/subscriptions/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/watchdog/subscriptions/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v1/watched-accounts/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v1/watched-accounts/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v1/watched-accounts/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+DELETE /api/v2/contracts/{id} removed the required property `required` from the response with the `403` status
+DELETE /api/v2/contracts/{id} removed the required property `role` from the response with the `403` status
+DELETE /api/v2/contracts/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /admin/audit removed the required property `required` from the response with the `403` status
+GET /admin/audit removed the required property `role` from the response with the `403` status
+GET /admin/audit the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/admin/audit removed the required property `required` from the response with the `403` status
+GET /api/v1/admin/audit removed the required property `role` from the response with the `403` status
+GET /api/v1/admin/audit the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/admin/keys removed the required property `required` from the response with the `403` status
+GET /api/v1/admin/keys removed the required property `role` from the response with the `403` status
+GET /api/v1/admin/keys the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/admin/keys/{id} removed the required property `required` from the response with the `403` status
+GET /api/v1/admin/keys/{id} removed the required property `role` from the response with the `403` status
+GET /api/v1/admin/keys/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/api-keys removed the required property `required` from the response with the `403` status
+GET /api/v1/api-keys the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/api-keys/{id} removed the required property `required` from the response with the `403` status
+GET /api/v1/api-keys/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/usage removed the required property `required` from the response with the `403` status
+GET /api/v1/usage the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/watchdog/subscriptions removed the required property `required` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions removed the required property `role` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/watchdog/subscriptions/{id}/deliveries removed the required property `required` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions/{id}/deliveries removed the required property `role` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions/{id}/deliveries the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID} removed the required property `required` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID} removed the required property `role` from the response with the `403` status
+GET /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID} the `error` response's property `type` changed from `string` to `object` for status `403`
+GET /api/v2/usage removed the required property `required` from the response with the `403` status
+GET /api/v2/usage the `error` response's property `type` changed from `string` to `object` for status `403`
+PATCH /api/v1/contracts/{id}/notes/{noteID} removed the required property `required` from the response with the `403` status
+PATCH /api/v1/contracts/{id}/notes/{noteID} removed the required property `role` from the response with the `403` status
+PATCH /api/v1/contracts/{id}/notes/{noteID} the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/admin/keys removed the required property `required` from the response with the `403` status
+POST /api/v1/admin/keys removed the required property `role` from the response with the `403` status
+POST /api/v1/admin/keys the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/admin/keys/{id}/rotate removed the required property `required` from the response with the `403` status
+POST /api/v1/admin/keys/{id}/rotate removed the required property `role` from the response with the `403` status
+POST /api/v1/admin/keys/{id}/rotate the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/alerts/{id}/ack removed the required property `required` from the response with the `403` status
+POST /api/v1/alerts/{id}/ack removed the required property `role` from the response with the `403` status
+POST /api/v1/alerts/{id}/ack the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/alerts/{id}/resolve removed the required property `required` from the response with the `403` status
+POST /api/v1/alerts/{id}/resolve removed the required property `role` from the response with the `403` status
+POST /api/v1/alerts/{id}/resolve the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/alerts/{id}/snooze removed the required property `required` from the response with the `403` status
+POST /api/v1/alerts/{id}/snooze removed the required property `role` from the response with the `403` status
+POST /api/v1/alerts/{id}/snooze the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/api-keys removed the required property `required` from the response with the `403` status
+POST /api/v1/api-keys the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/api-keys/{id}/rotate removed the required property `required` from the response with the `403` status
+POST /api/v1/api-keys/{id}/rotate the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/contracts removed the required property `required` from the response with the `403` status
+POST /api/v1/contracts removed the required property `role` from the response with the `403` status
+POST /api/v1/contracts the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/contracts/batch removed the required property `required` from the response with the `403` status
+POST /api/v1/contracts/batch removed the required property `role` from the response with the `403` status
+POST /api/v1/contracts/batch the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/contracts/{id}/notes removed the required property `required` from the response with the `403` status
+POST /api/v1/contracts/{id}/notes removed the required property `role` from the response with the `403` status
+POST /api/v1/contracts/{id}/notes the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/contracts/{id}/tags removed the required property `required` from the response with the `403` status
+POST /api/v1/contracts/{id}/tags removed the required property `role` from the response with the `403` status
+POST /api/v1/contracts/{id}/tags the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/escalation-policies removed the required property `required` from the response with the `403` status
+POST /api/v1/escalation-policies removed the required property `role` from the response with the `403` status
+POST /api/v1/escalation-policies the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/maintenance-windows removed the required property `required` from the response with the `403` status
+POST /api/v1/maintenance-windows removed the required property `role` from the response with the `403` status
+POST /api/v1/maintenance-windows the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/watchdog/subscriptions removed the required property `required` from the response with the `403` status
+POST /api/v1/watchdog/subscriptions removed the required property `role` from the response with the `403` status
+POST /api/v1/watchdog/subscriptions the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}/retry removed the required property `required` from the response with the `403` status
+POST /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}/retry removed the required property `role` from the response with the `403` status
+POST /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}/retry the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /api/v1/watched-accounts removed the required property `required` from the response with the `403` status
+POST /api/v1/watched-accounts removed the required property `role` from the response with the `403` status
+POST /api/v1/watched-accounts the `error` response's property `type` changed from `string` to `object` for status `403`
+POST /graphql removed the required property `required` from the response with the `403` status
+POST /graphql removed the required property `role` from the response with the `403` status
+POST /graphql the `error` response's property `type` changed from `string` to `object` for status `403`
+PUT /api/v1/escalation-policies/{id} removed the required property `required` from the response with the `403` status
+PUT /api/v1/escalation-policies/{id} removed the required property `role` from the response with the `403` status
+PUT /api/v1/escalation-policies/{id} the `error` response's property `type` changed from `string` to `object` for status `403`
+PUT /api/v1/maintenance-windows/{id} removed the required property `required` from the response with the `403` status
+PUT /api/v1/maintenance-windows/{id} removed the required property `role` from the response with the `403` status
+PUT /api/v1/maintenance-windows/{id} the `error` response's property `type` changed from `string` to `object` for status `403`

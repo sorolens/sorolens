@@ -848,6 +848,71 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
         ],
       },
     },
+    "/api/v1/contracts/{id}/storage/diff": {
+      get: {
+        operationId: "getContractStorageDiff",
+        summary: "Storage entry diff between two ledgers",
+        tags: ["Storage"],
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            description: "Contract ID (starts with C).",
+            type: "string",
+          },
+          {
+            name: "from",
+            in: "query",
+            required: true,
+            description: "Starting ledger sequence.",
+            type: "integer",
+          },
+          {
+            name: "to",
+            in: "query",
+            required: true,
+            description:
+              "Ending ledger sequence, greater than or equal to from.",
+            type: "integer",
+          },
+          {
+            name: "prefix",
+            in: "query",
+            required: false,
+            description:
+              "Only include keys whose decoded form or XDR starts with this prefix.",
+            type: "string",
+          },
+          {
+            name: "durability",
+            in: "query",
+            required: false,
+            description: "Only include entries of this durability.",
+            type: "string",
+          },
+        ],
+      },
+    },
+    "/api/v1/contracts/{id}/invocations/simulate": {
+      post: {
+        operationId: "simulateContractInvocation",
+        summary: "Dry-run an invocation against indexed state",
+        tags: ["Invocations"],
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            description: "Contract ID (starts with C).",
+            type: "string",
+          },
+        ],
+        requestBody: {
+          example: "{}",
+        },
+      },
+    },
     "/api/v1/contracts/{id}/snapshot": {
       get: {
         operationId: "getContractSnapshot",
@@ -2541,6 +2606,22 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "The DLQ row's surrogate id.",
             type: "integer",
+          },
+        ],
+      },
+    },
+    "/api/v1/indexer/parked/requeue": {
+      post: {
+        operationId: "requeueParkedTransactions",
+        summary: "Requeue parked indexer transactions",
+        tags: ["DLQ"],
+        parameters: [
+          {
+            name: "network",
+            in: "query",
+            required: false,
+            description: "Only requeue transactions of this network.",
+            type: "string",
           },
         ],
       },

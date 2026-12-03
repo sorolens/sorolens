@@ -37,6 +37,7 @@ type APIStore interface {
 	store.GroupStore
 	store.ContractWasmStore
 	store.FailedEventStore
+	store.ParkedTransactionStore
 	store.GlobalEventStore
 	store.ContractVerificationStore
 	store.LabelStore

@@ -580,6 +580,68 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/contracts/{id}/storage/diff": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Storage entry diff between two ledgers
+     * @description Compares the storage snapshot live at `from` with the one live at `to`
+     *     (issue #783). Entries are grouped as created, changed (value or TTL),
+     *     removed, or expired (TTL ran out inside the range). Diffs larger than
+     *     5000 rows are cut and flagged with `truncated: true`.
+     */
+    get: operations["getContractStorageDiff"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/contracts/{id}/invocations/simulate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Dry-run an invocation against indexed state
+     * @description Simulates an invocation of the contract using the storage Sorolens has
+     *     indexed, without touching the network (issue #782). The response is
+     *     always labelled `simulation: true` and is deterministic for the same
+     *     contract state and request.
+     *
+     *     ### Limitations
+     *     - **State freshness**: storage is seeded from the latest indexed
+     *       entries (or the snapshot at `ledger`) and can lag the network while
+     *       the indexer catches up.
+     *     - **Unsupported host functions**: cross-contract calls and host
+     *       functions outside the standard Soroban SDK are not executed.
+     *     - **Archived entries**: archived or deleted entries are reported in
+     *       `archived_entries` and fail the simulation until restored.
+     *     - **Resource usage** is an estimate derived from the indexed footprint
+     *       and the request size, not a metered execution.
+     *     - **Bounds**: execution is capped at 5 seconds, the request body at
+     *       64 KiB and 64 arguments, and the CPU and memory budgets at the server
+     *       maximums (lower them with `max_cpu_instructions` and
+     *       `max_memory_bytes`). An exceeded budget returns `result.status:
+     *       failed`. The endpoint requires authentication and is rate limited.
+     */
+    post: operations["simulateContractInvocation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/contracts/{id}/snapshot": {
     parameters: {
       query?: never;
@@ -1941,6 +2003,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/indexer/parked/requeue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Requeue parked indexer transactions
+     * @description Transactions whose `getTransaction` call kept failing are parked by the
+     *     indexer instead of being dropped (issue #780). This flags them for a
+     *     retry on the indexer's next pass; a transaction that is fetched is
+     *     stored as an invocation and removed from the parked table, one that
+     *     fails again stays parked. The parked count is also exported as the
+     *     indexer metric `sorolens_indexer_parked_transactions_total`.
+     */
+    post: operations["requeueParkedTransactions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/labels": {
     parameters: {
       query?: never;
@@ -2170,6 +2257,12 @@ export interface paths {
      *     `sorolens_api_cache_requests_total{namespace,result}` (result is `hit`
      *     or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
      *     runtime and process metrics.
+     *
+     *     Gated by default (issue #775): the caller must be an admin (admin
+     *     user or `admin:*` API key) or present `Authorization: Bearer
+     *     <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+     *     caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+     *     authentication, or `METRICS_PORT` to expose it on a private listener.
      */
     get: operations["getMetrics"];
     put?: never;
@@ -3462,14 +3555,94 @@ export interface components {
             error?: string;
           };
     };
-    ScopeError: {
-      error: string;
-      required: string;
+    StorageDiffEntry: {
+      /** @description Decoded key, or the key XDR when it could not be decoded. */
+      key: string;
+      key_xdr: string;
+      /** @enum {string} */
+      durability: "temporary" | "persistent" | "instance";
+      /** @description Value XDR. */
+      value: string;
+      /** @description Decoded ScVal value. */
+      value_decoded?: unknown;
+      /** Format: int64 */
+      live_until_ledger: number;
     };
+    StorageDiffChange: {
+      key: string;
+      key_xdr: string;
+      /** @enum {string} */
+      durability: "temporary" | "persistent" | "instance";
+      old_value: string;
+      /** @description Decoded ScVal value at from. */
+      old_value_decoded?: unknown;
+      new_value: string;
+      /** @description Decoded ScVal value at to. */
+      new_value_decoded?: unknown;
+      /** Format: int64 */
+      old_live_until: number;
+      /** Format: int64 */
+      new_live_until: number;
+    };
+    StorageDiff: {
+      contract_id: string;
+      /** Format: int64 */
+      from_ledger: number;
+      /** Format: int64 */
+      to_ledger: number;
+      /** @description True when the diff was cut at 5000 rows. */
+      truncated: boolean;
+      created: components["schemas"]["StorageDiffEntry"][];
+      changed: components["schemas"]["StorageDiffChange"][];
+      removed: components["schemas"]["StorageDiffEntry"][];
+      expired: components["schemas"]["StorageDiffEntry"][];
+    };
+    SimulationFootprintEntry: {
+      key: string;
+      durability: string;
+    };
+    InvocationSimulation: {
+      /** @description Always true; the response is never a network result. */
+      simulation: boolean;
+      contract_id: string;
+      function: string;
+      /** Format: int64 */
+      ledger?: number | null;
+      /** @description `status` is `success` or `failed`; a failed result carries `error`. */
+      result: {
+        [key: string]: unknown;
+      };
+      /** @example 3750 */
+      resource_fee: string;
+      /** Format: int64 */
+      cpu_instructions: number;
+      /** Format: int64 */
+      memory_bytes: number;
+      events: {
+        [key: string]: unknown;
+      }[];
+      footprint: {
+        read_only: components["schemas"]["SimulationFootprintEntry"][];
+        read_write: components["schemas"]["SimulationFootprintEntry"][];
+      };
+      archived_entries: components["schemas"]["SimulationFootprintEntry"][];
+      limitations: string[];
+    };
+    /** @description Missing-scope rejection (issue #775), in the standard error envelope with code FORBIDDEN; the message names the required scope. */
+    ScopeError: {
+      error: {
+        code: string;
+        message: string;
+        request_id?: string;
+      };
+    };
+    /** @description Role rejection (issue #775), in the standard error envelope with code FORBIDDEN, or UNAUTHORIZED when no identity was presented. */
     RoleError: {
-      error: string;
-      required: string;
-      role: string;
+      error: {
+        code: string;
+        message: string;
+        request_id?: string;
+      };
     };
     Contract: {
       id: string;
@@ -5099,13 +5272,25 @@ export interface operations {
         };
       };
       429: components["responses"]["RateLimited"];
-      /** @description A dependency is unavailable */
+      /**
+       * @description A dependency is unavailable. The body carries the standard error
+       *     envelope plus a generic reason per dependency (`unreachable`); the
+       *     underlying error text is only logged with the request ID, never
+       *     returned (issue #775).
+       */
       503: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": {
+            error?: {
+              /** @example SERVICE_UNAVAILABLE */
+              code?: string;
+              /** @example service unavailable */
+              message?: string;
+              request_id?: string;
+            };
             /** @example unavailable */
             status?: string;
             checks?: {
@@ -6171,6 +6356,108 @@ export interface operations {
         };
       };
       500: components["responses"]["InternalError"];
+    };
+  };
+  getContractStorageDiff: {
+    parameters: {
+      query: {
+        /** @description Starting ledger sequence. */
+        from: number;
+        /** @description Ending ledger sequence, greater than or equal to from. */
+        to: number;
+        /** @description Only include keys whose decoded form or XDR starts with this prefix. */
+        prefix?: string;
+        /** @description Only include entries of this durability. */
+        durability?: "temporary" | "persistent" | "instance";
+      };
+      header?: never;
+      path: {
+        /** @description Contract ID (starts with C). */
+        id: components["parameters"]["ContractID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Storage diff grouped by change kind */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StorageDiff"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["ForbiddenScope"];
+      404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
+      500: components["responses"]["InternalError"];
+    };
+  };
+  simulateContractInvocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Contract ID (starts with C). */
+        id: components["parameters"]["ContractID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Name of the contract function to invoke. */
+          function: string;
+          /** @description Function arguments as ScVal JSON objects. */
+          args?: {
+            [key: string]: unknown;
+          }[];
+          /**
+           * Format: int64
+           * @description Seed storage from the snapshot at this ledger instead of the latest indexed state.
+           */
+          ledger?: number;
+          /**
+           * Format: int64
+           * @description Lower CPU instruction budget for this simulation.
+           */
+          max_cpu_instructions?: number;
+          /**
+           * Format: int64
+           * @description Lower memory budget for this simulation.
+           */
+          max_memory_bytes?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Simulation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvocationSimulation"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["ForbiddenRole"];
+      404: components["responses"]["NotFound"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["InvalidInput"];
+      429: components["responses"]["RateLimited"];
+      500: components["responses"]["InternalError"];
+      /** @description The simulation exceeded its time budget */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   getContractSnapshot: {
@@ -8972,6 +9259,44 @@ export interface operations {
       500: components["responses"]["InternalError"];
     };
   };
+  requeueParkedTransactions: {
+    parameters: {
+      query?: {
+        /** @description Only requeue transactions of this network. */
+        network?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Parked transactions flagged for retry */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            network?: string;
+            /**
+             * Format: int64
+             * @description Rows newly flagged for retry.
+             */
+            requeued: number;
+            /**
+             * Format: int64
+             * @description Rows currently parked (flagged or not).
+             */
+            parked: number;
+          };
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["ForbiddenRole"];
+      500: components["responses"]["InternalError"];
+    };
+  };
   listPushSubscriptions: {
     parameters: {
       query?: never;
@@ -9202,6 +9527,15 @@ export interface operations {
         };
         content: {
           "text/plain": string;
+        };
+      };
+      /** @description Caller is neither an admin nor presenting the scrape token */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
         };
       };
       429: components["responses"]["RateLimited"];
