@@ -56,12 +56,8 @@ class ReadyzResponse503:
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        from ..models.readyz_response_503_checks import (
-            ReadyzResponse503Checks,
-        )
-        from ..models.readyz_response_503_error import (
-            ReadyzResponse503Error,
-        )
+        from ..models.readyz_response_503_checks import ReadyzResponse503Checks
+        from ..models.readyz_response_503_error import ReadyzResponse503Error
 
         d = dict(src_dict)
         _error = d.pop("error", UNSET)

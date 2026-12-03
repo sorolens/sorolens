@@ -118,12 +118,8 @@ class InvocationSimulation:
         from ..models.invocation_simulation_footprint import (
             InvocationSimulationFootprint,
         )
-        from ..models.invocation_simulation_result import (
-            InvocationSimulationResult,
-        )
-        from ..models.simulation_footprint_entry import (
-            SimulationFootprintEntry,
-        )
+        from ..models.invocation_simulation_result import InvocationSimulationResult
+        from ..models.simulation_footprint_entry import SimulationFootprintEntry
 
         d = dict(src_dict)
         simulation = d.pop("simulation")

@@ -50,9 +50,7 @@ class InvocationSimulationFootprint:
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        from ..models.simulation_footprint_entry import (
-            SimulationFootprintEntry,
-        )
+        from ..models.simulation_footprint_entry import SimulationFootprintEntry
 
         d = dict(src_dict)
         read_only = []
