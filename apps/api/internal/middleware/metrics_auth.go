@@ -10,12 +10,14 @@ import (
 // MetricsAuthConfig controls who may scrape GET /metrics on the public API
 // listener (issue #775).
 type MetricsAuthConfig struct {
-	// Public disables the gate entirely (METRICS_PUBLIC=true). Use it only
-	// when the listener is not reachable from the internet.
-	Public bool
-	// Token, when set (METRICS_TOKEN), lets a scraper authenticate with
-	// "Authorization: Bearer <token>" without an API key or user.
-	Token string
+	// MetricsPublic, when "true", serves GET /metrics on the public API port
+	// without authentication (issue #775). Use it only when that port is not
+	// reachable from the internet; by default /metrics is admin-only.
+	MetricsPublic bool
+	// MetricsToken, when set, lets a Prometheus scraper read GET /metrics on
+	// the public API port with "Authorization: Bearer <token>" instead of an
+	// admin credential (issue #775).
+	MetricsToken string
 }
 
 // MetricsAuth gates the metrics endpoint. By default only admins (an admin
@@ -27,15 +29,15 @@ type MetricsAuthConfig struct {
 func MetricsAuth(cfg MetricsAuthConfig, logger *slog.Logger) func(http.Handler) http.Handler {
 	adminOnly := RequireRoleOrForbidden(logger, RoleAdmin)
 	return func(next http.Handler) http.Handler {
-		if cfg.Public {
+		if cfg.MetricsPublic {
 			return next
 		}
 		gated := adminOnly(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if cfg.Token != "" {
+			if cfg.MetricsToken != "" {
 				auth := r.Header.Get("Authorization")
 				if after, ok := strings.CutPrefix(auth, "Bearer "); ok &&
-					subtle.ConstantTimeCompare([]byte(after), []byte(cfg.Token)) == 1 {
+					subtle.ConstantTimeCompare([]byte(after), []byte(cfg.MetricsToken)) == 1 {
 					next.ServeHTTP(w, r)
 					return
 				}

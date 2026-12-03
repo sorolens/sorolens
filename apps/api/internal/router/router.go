@@ -105,8 +105,8 @@ func New(h *handler.Handler, maxBodyBytes int64) http.Handler {
 	// Gated by default (issue #775): admins, or a scraper presenting
 	// METRICS_TOKEN; METRICS_PUBLIC=true restores the open endpoint.
 	metricsGate := middleware.MetricsAuth(middleware.MetricsAuthConfig{
-		Public: os.Getenv("METRICS_PUBLIC") == "true",
-		Token:  os.Getenv("METRICS_TOKEN"),
+		MetricsPublic: os.Getenv("METRICS_PUBLIC") == "true",
+		MetricsToken:  os.Getenv("METRICS_TOKEN"),
 	}, h.Logger)
 	r.With(metricsGate).Get("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP)
 

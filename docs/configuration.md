@@ -43,6 +43,8 @@ there, not here.
 | `INITIAL_ADMIN_GITHUB_ID` | — | no | InitialAdminGitHubID, when set, seeds a user with the admin role on startup. The user is keyed by this value as both its ID and GitHub ID; an API key bound to that user ID (or an admin:* key) authenticates it. |
 | `LOG_LEVEL` | `info` | no | LogLevel controls log verbosity: debug, info, warn, or error. |
 | `METRICS_PORT` | — | no | MetricsPort, when non-empty, starts a second HTTP listener that serves only GET /metrics. It lets operators scrape metrics on a private interface instead of exposing the endpoint on the public API port. |
+| `METRICS_PUBLIC` | — | no | MetricsPublic, when "true", serves GET /metrics on the public API port without authentication (issue #775). Use it only when that port is not reachable from the internet; by default /metrics is admin-only. |
+| `METRICS_TOKEN` | — | no | MetricsToken, when set, lets a Prometheus scraper read GET /metrics on the public API port with "Authorization: Bearer <token>" instead of an admin credential (issue #775). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | no | OTEL_EXPORTER_OTLP_ENDPOINT is the OTLP/gRPC collector (host:port) that receives traces. Empty disables trace export. |
 | `PORT` | `8080` | no | Port is the HTTP port the API listens on. |
 | `PUSH_INTERNAL_SECRET` | — | no | validDispatchSecret compares the request's X-Push-Secret with the configured PUSH_INTERNAL_SECRET in constant time. An unconfigured secret disables the internal routes instead of accepting an empty header. |
@@ -157,6 +159,8 @@ there, not here.
 | `INDEXER_STORAGE_EXPIRY_THRESHOLD_LEDGERS` | `5000` | no | Storage expiry alerting: how close to expiry (in ledgers) counts as "about to expire". 5000 ledgers at ~5s/ledger is approximately 7 days. Unset or invalid keeps the 5000 default. |
 | `LOG_LEVEL` | `info` | no | Log level. Valid values: debug \| info \| warn \| error |
 | `METRICS_PORT` | `9090` | no | Optional dedicated metrics port. When set, GET /metrics is additionally served on this port by the API and by the indexer (--mode continuous), so Prometheus can scrape on a private interface instead of the public one. Leave unset to expose metrics only on PORT. |
+| `METRICS_PUBLIC` | `false` | no | Set to true to serve /metrics on PORT without authentication (only on a private network). |
+| `METRICS_TOKEN` | — | no | Bearer token a Prometheus scraper can use to read /metrics on PORT, which is admin-only by default. |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | no | Public API URL bundled into the dashboard at build time. Use the deployed API origin for staging or production and the localhost default for local development. |
 | `NEXT_PUBLIC_PWA_ENABLED` | `false` | no | Set to "true" to run the service worker in development mode. Always enabled in NODE_ENV=production. |
 | `PORT` | `8080` | no | HTTP port for the API server. |
