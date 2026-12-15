@@ -102,6 +102,31 @@ Ask in the [Sorolens Discord](https://discord.gg/D9jATUezYX): setup and code que
 
 ---
 
+## Where to open CLI and TypeScript SDK contributions
+
+This repository contains some CLI/SDK code, but the Sorolens GitHub organization
+also has standalone repositories with similar names. Before you start coding,
+confirm **where the issue was filed** and where the fix should land.
+
+| If the task is about... | Work in this repo (`sorolens/sorolens`)? | Canonical location / where to open PR | Notes |
+| --- | --- | --- | --- |
+| Go client used by this monorepo (`packages/go-client`) | Yes | PR in `sorolens/sorolens` | Example: regenerate/fix the Go API client consumed inside this checkout. |
+| TypeScript SDK package in this monorepo (`packages/typescript-sdk`, package `@sorolens/sdk`) | Yes | PR in `sorolens/sorolens` | This is the monorepo TS SDK package path used by this codebase's checks/release flow. |
+| Standalone CLI product/repo (`sorolens-cli`) | Usually no | Issue/PR in [`sorolens/sorolens-cli`](https://github.com/sorolens/sorolens-cli) | This checkout also has a `cli/` folder; do not assume `cli/` is the right target for a standalone CLI issue unless a maintainer says so. |
+| Standalone TypeScript SDK product/repo (`sorolens-sdk`) | Usually no | Issue/PR in [`sorolens/sorolens-sdk`](https://github.com/sorolens/sorolens-sdk) | Different repo from `packages/typescript-sdk` in this monorepo. |
+
+### Quick decision examples
+
+- **Monorepo Go client task:** "Fix pagination in `packages/go-client`" -> open PR in `sorolens/sorolens`.
+- **Standalone CLI task:** issue filed in `sorolens/sorolens-cli` (or explicitly says "sorolens-cli repo") -> open PR in `sorolens/sorolens-cli`, not here.
+- **Monorepo TypeScript SDK task:** issue says `packages/typescript-sdk` / `@sorolens/sdk` in this repo -> open PR in `sorolens/sorolens`.
+
+### Avoid duplicate claims / wrong-repo PRs
+
+1. **Follow the issue source path first.** If the issue is in `sorolens/sorolens`, work here. If it is in `sorolens/sorolens-cli` or `sorolens/sorolens-sdk`, work there.
+2. **Search for duplicates before claiming.** Check open issues/PRs in the target repo (and the similarly named repo) for the same problem or an existing assignee/claim comment.
+3. **Ask for a maintainer handoff before switching repos.** If you believe an issue was filed in the wrong repo, comment on the original issue and wait for maintainer confirmation instead of opening a PR in a different repo immediately.
+4. **When claiming, state the target repo explicitly** (for example: "I plan to open the PR in `sorolens/sorolens` for `packages/typescript-sdk`"). This helps prevent duplicate work across repos.
 ## Table of contents
 
 1. [Quick Start](#quick-start-run-sorolens-locally)
