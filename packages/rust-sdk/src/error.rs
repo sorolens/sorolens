@@ -54,6 +54,14 @@ impl Error {
         }
     }
 
+    /// Returns `true` when the API rejected the request due to rate limiting
+    /// (HTTP 429).
+    ///
+    /// Classification is based on the HTTP status code, not on response text.
+    pub fn is_rate_limited(&self) -> bool {
+        self.status() == Some(429)
+    }
+
     /// The structured API error, when the failure came from an API response.
     pub fn api_error(&self) -> Option<&ApiError> {
         match self {
@@ -262,5 +270,33 @@ mod tests {
         let err = parse_json::<serde_json::Value>(404, br#"{"error":"nope"}"#).unwrap_err();
         assert_eq!(err.status(), Some(404));
         assert_eq!(err.api_error().map(ApiError::code), Some(None::<&str>),);
+    }
+
+    #[test]
+    fn is_rate_limited_only_for_http_429() {
+        let rate_limited = parse_json::<serde_json::Value>(
+            429,
+            br#"{"error":{"code":"RATE_LIMITED","message":"slow down"}}"#,
+        )
+        .unwrap_err();
+        assert!(rate_limited.is_rate_limited());
+
+        let service_unavailable =
+            parse_json::<serde_json::Value>(503, br#"{"error":"unavailable"}"#).unwrap_err();
+        assert!(!service_unavailable.is_rate_limited());
+
+        let transport = Error::transport(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "request timed out",
+        ));
+        assert!(!transport.is_rate_limited());
+
+        let message_mentions_429 = Error::Api(ApiError {
+            status: 400,
+            message: "received 429 from upstream".to_string(),
+            code: None,
+            request_id: None,
+        });
+        assert!(!message_mentions_429.is_rate_limited());
     }
 }
