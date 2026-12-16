@@ -39,7 +39,7 @@ See [.github/actions/sorolens-check/README.md](https://github.com/sorolens/sorol
 
 This example uses **sample numbers** to show how the action compares a storage
 entry's expiry with a reference ledger. It describes the current behavior of
-[`check.mjs`](../.github/actions/sorolens-check/check.mjs).
+[`check.mjs`](https://github.com/sorolens/sorolens/blob/main/.github/actions/sorolens-check/check.mjs).
 
 ### How the reference ledger is chosen
 
