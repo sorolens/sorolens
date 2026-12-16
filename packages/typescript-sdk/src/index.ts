@@ -1,3 +1,4 @@
+export { createPoller, type CreatePollerOptions, type PollerHandle } from "./polling.js";
 export {
   SorolensClient,
   SorolensError,

@@ -114,6 +114,47 @@ Reported on the pull request that introduced the package. The SDK is published
 as ESM with `sideEffects: false`, so importing only `verifyWebhook` drops the
 client entirely.
 
+## Poll without overlapping requests
+
+```ts
+import { SorolensClient, createPoller } from "@sorolens/sdk";
+
+const client = new SorolensClient();
+const poller = createPoller(() => client.globalStats(), {
+  intervalMs: 5000,
+  onData: stats => console.log(stats),
+  onError: error => console.error(error.message),
+});
+poller.start();
+// Call poller.dispose() when the view closes.
+```
+
+The first request starts after one interval. Ticks skip an outstanding request.
+`stop()` pauses polling and lets that result arrive. `dispose()` permanently
+stops polling and ignores late results. Neither method cancels the request.
+
+## Test without a network
+
+```ts
+import { MockSorolensClient } from "@sorolens/sdk/testing";
+
+const client = new MockSorolensClient();
+client.mockListEvents
+  .mockResolvedValueOnce({ items: [{ id: "first" }], nextCursor: "page2" })
+  .mockRejectedValueOnce(new Error("offline"));
+await client.listEvents("C");
+console.log(client.mockListEvents.calls); // [["C"]]
+client.reset();
+```
+
+Inject a narrow interface such as `Pick<SorolensClient, "listEvents">`.
+Each request method has its own queue. Aliases share the same queue.
+Use `mockImplementation` for a fallback after the queue empties. Unscripted
+calls reject. Reset clears responses, fallbacks and history. The mock covers
+single requests and excludes async iterators and event streams.
+
+See [third-party credits](THIRD_PARTY.md) for the original contributions.
+
 ## Example
 
 [`examples/worker.ts`](examples/worker.ts) is a complete Cloudflare Worker that
