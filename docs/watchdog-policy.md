@@ -56,7 +56,7 @@ JSON result and validate it against the same bounds.
 input address, in the **same order** as the input vector. It does **not**
 reorder, deduplicate, or drop missing entries.
 
-Current interface (from [`contracts/watchdog/src/lib.rs`](../contracts/watchdog/src/lib.rs)):
+Current interface (from [`contracts/watchdog/src/lib.rs`](https://github.com/sorolens/sorolens/blob/main/contracts/watchdog/src/lib.rs)):
 
 ```rust
 pub fn get_policy(env: Env, contract_id: Address) -> Option<MonitoringPolicy> { /* ... */ }
@@ -109,10 +109,10 @@ front.
 
 `get_policies_batch` rejects requests larger than `MAX_BATCH_SIZE` with
 `Error::BatchSizeInvalid` (current limit: `20`, defined in
-[`contracts/watchdog/src/lib.rs`](../contracts/watchdog/src/lib.rs)).
+[`contracts/watchdog/src/lib.rs`](https://github.com/sorolens/sorolens/blob/main/contracts/watchdog/src/lib.rs)).
 
 ### Relevant local tests
 
-- [`contracts/watchdog/src/lib.rs`](../contracts/watchdog/src/lib.rs) — `batch_policies_are_atomic_and_bounded`
+- [`contracts/watchdog/src/lib.rs`](https://github.com/sorolens/sorolens/blob/main/contracts/watchdog/src/lib.rs) â€” `batch_policies_are_atomic_and_bounded`
   (covers batch reads in request order, `None` for missing policies, and batch-size rejection)
-- [`packages/rust-sdk/src/policy.rs`](../packages/rust-sdk/src/policy.rs) — `MonitoringPolicy` parsing/validation helpers
+- [`packages/rust-sdk/src/policy.rs`](https://github.com/sorolens/sorolens/blob/main/packages/rust-sdk/src/policy.rs) â€” `MonitoringPolicy` parsing/validation helpers
