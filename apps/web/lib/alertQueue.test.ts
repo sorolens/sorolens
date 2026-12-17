@@ -7,7 +7,7 @@
  * with an empty store.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   enqueueAlert,
   getPendingAlerts,
@@ -166,5 +166,149 @@ describe("alertQueue — getPendingCount", () => {
     await dismissAlert("c1");
 
     expect(await getPendingCount()).toBe(1);
+  });
+});
+
+describe("alertQueue — persistence across browser sessions", () => {
+  it("keeps pending alerts visible and dismissed alerts hidden across close and reopen", async () => {
+    expect(await getPendingCount()).toBe(0);
+
+    const pendingTimestamp = "2026-09-01T10:00:00.000Z";
+    const dismissedTimestamp = "2026-09-01T10:05:00.000Z";
+
+    await enqueueAlert({
+      id: "session-pending",
+      contractId: "CPERSIST1",
+      severity: "Critical",
+      message: "Entry approaching archival",
+      timestamp: pendingTimestamp,
+    });
+    await enqueueAlert({
+      id: "session-dismissed",
+      contractId: "CPERSIST2",
+      severity: "Warning",
+      message: "Transient RPC latency",
+      timestamp: dismissedTimestamp,
+    });
+
+    const beforeClose = await getPendingAlerts();
+    const originalPending = beforeClose.find((a) => a.id === "session-pending");
+    expect(originalPending).toBeDefined();
+
+    await dismissAlert("session-dismissed");
+    expect(await getPendingCount()).toBe(1);
+
+    // Simulate browser session closing and reopening against the same IDB store.
+    await _closeForTests();
+
+    const afterReopen = await getPendingAlerts();
+    expect(afterReopen).toHaveLength(1);
+    expect(afterReopen[0]).toMatchObject({
+      id: "session-pending",
+      contractId: "CPERSIST1",
+      severity: "Critical",
+      message: "Entry approaching archival",
+      timestamp: pendingTimestamp,
+      enqueuedAt: originalPending!.enqueuedAt,
+      dismissed: false,
+    });
+    expect(afterReopen.find((a) => a.id === "session-dismissed")).toBeUndefined();
+    expect(await getPendingCount()).toBe(1);
+
+    // Re-delivering both IDs in the new session must neither resurrect the
+    // dismissed item nor duplicate the pending item.
+    await enqueueAlert({
+      id: "session-pending",
+      contractId: "CPERSIST1",
+      severity: "Info",
+      message: "Duplicate pending payload",
+      timestamp: "2026-09-01T11:00:00.000Z",
+    });
+    await enqueueAlert({
+      id: "session-dismissed",
+      contractId: "CPERSIST2",
+      severity: "Critical",
+      message: "Duplicate dismissed payload",
+      timestamp: "2026-09-01T11:01:00.000Z",
+    });
+
+    await _closeForTests();
+
+    const afterSecondReopen = await getPendingAlerts();
+    expect(afterSecondReopen).toHaveLength(1);
+    expect(afterSecondReopen[0].id).toBe("session-pending");
+    expect(afterSecondReopen[0].severity).toBe("Critical");
+    expect(await getPendingCount()).toBe(1);
+  });
+
+  it("simulates two clients acting on one ID and preserves the final visible count across reopen", async () => {
+    vi.resetModules();
+    const clientA = await import("@/lib/alertQueue");
+    vi.resetModules();
+    const clientB = await import("@/lib/alertQueue");
+
+    try {
+      expect(await clientA.getPendingCount()).toBe(0);
+      expect(await clientB.getPendingCount()).toBe(0);
+
+      // Two clients concurrently write the same alert ID plus one distinct alert.
+      await Promise.all([
+        clientA.enqueueAlert({
+          id: "shared-id",
+          contractId: "CSHARED",
+          severity: "Critical",
+          message: "From client A",
+          timestamp: "2026-09-01T12:00:00.000Z",
+        }),
+        clientB.enqueueAlert({
+          id: "shared-id",
+          contractId: "CSHARED",
+          severity: "Warning",
+          message: "From client B",
+          timestamp: "2026-09-01T12:00:01.000Z",
+        }),
+        clientA.enqueueAlert({
+          id: "surviving-id",
+          contractId: "CSURVIVE",
+          severity: "Info",
+          message: "Still pending after shared ID is dismissed",
+          timestamp: "2026-09-01T12:00:02.000Z",
+        }),
+      ]);
+
+      // Duplicate writes on "shared-id" must never inflate the visible count.
+      expect(await clientA.getPendingCount()).toBe(2);
+      expect(await clientB.getPendingCount()).toBe(2);
+      const sharedMatches = (await clientA.getPendingAlerts()).filter(
+        (a) => a.id === "shared-id"
+      );
+      expect(sharedMatches).toHaveLength(1);
+
+      // Client B dismisses the shared ID while Client A retries writing it.
+      await clientB.dismissAlert("shared-id");
+      await clientA.enqueueAlert({
+        id: "shared-id",
+        contractId: "CSHARED",
+        severity: "Critical",
+        message: "Late duplicate after dismiss",
+        timestamp: "2026-09-01T12:01:00.000Z",
+      });
+
+      expect(await clientA.getPendingCount()).toBe(1);
+      expect(await clientB.getPendingCount()).toBe(1);
+    } finally {
+      await clientA._closeForTests();
+      await clientB._closeForTests();
+    }
+
+    // Reopen in a fresh session and verify final visible count and contents.
+    const visible = await getPendingAlerts();
+    expect(await getPendingCount()).toBe(1);
+    expect(visible.map((a) => a.id)).toEqual(["surviving-id"]);
+  });
+
+  it("starts each test from a fresh database", async () => {
+    expect(await getPendingAlerts()).toEqual([]);
+    expect(await getPendingCount()).toBe(0);
   });
 });
