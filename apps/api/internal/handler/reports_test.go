@@ -346,3 +346,236 @@ func TestCanonicalTextCoversEveryMetric(t *testing.T) {
 		}
 	}
 }
+
+func assertMonthlySLAMatches(t *testing.T, label string, got, want store.MonthlySLA) {
+	t.Helper()
+	if got.ContractID != want.ContractID || got.Month != want.Month {
+		t.Fatalf("%s: identity = (%q, %q), want (%q, %q)", label, got.ContractID, got.Month, want.ContractID, want.Month)
+	}
+	if got.TotalChecks != want.TotalChecks || got.HealthyChecks != want.HealthyChecks || got.UptimePct != want.UptimePct {
+		t.Fatalf("%s: checks/uptime = (%d/%d, %v%%), want (%d/%d, %v%%)",
+			label, got.HealthyChecks, got.TotalChecks, got.UptimePct, want.HealthyChecks, want.TotalChecks, want.UptimePct)
+	}
+	if got.Incidents != want.Incidents || got.OngoingOutage != want.OngoingOutage ||
+		got.MTTRSeconds != want.MTTRSeconds || got.TotalDowntimeSeconds != want.TotalDowntimeSeconds ||
+		got.LongestOutageSeconds != want.LongestOutageSeconds {
+		t.Fatalf("%s: incidents = %+v, want %+v", label, got, want)
+	}
+	if got.TotalAlerts != want.TotalAlerts || got.CriticalAlerts != want.CriticalAlerts ||
+		got.WarningAlerts != want.WarningAlerts || got.InfoAlerts != want.InfoAlerts {
+		t.Fatalf("%s: alerts = (%d: %d/%d/%d), want (%d: %d/%d/%d)",
+			label, got.TotalAlerts, got.CriticalAlerts, got.WarningAlerts, got.InfoAlerts,
+			want.TotalAlerts, want.CriticalAlerts, want.WarningAlerts, want.InfoAlerts)
+	}
+	if (got.FirstCheck == nil) != (want.FirstCheck == nil) || (got.FirstCheck != nil && !got.FirstCheck.Equal(*want.FirstCheck)) {
+		t.Fatalf("%s: first_check = %v, want %v", label, got.FirstCheck, want.FirstCheck)
+	}
+	if (got.LastCheck == nil) != (want.LastCheck == nil) || (got.LastCheck != nil && !got.LastCheck.Equal(*want.LastCheck)) {
+		t.Fatalf("%s: last_check = %v, want %v", label, got.LastCheck, want.LastCheck)
+	}
+}
+
+func TestMonthlySLABoundaries_LeapYearAndUTCOffsets(t *testing.T) {
+	const contractID = "CLEAPYEAR2024CONTRACT000000000000000000000000000000000001"
+
+	// Verify leap-year February 2024 spans [2024-02-01T00:00:00Z, 2024-03-01T00:00:00Z).
+	febFrom, febTo, err := store.MonthRange("2024-02")
+	if err != nil {
+		t.Fatalf("MonthRange(2024-02): %v", err)
+	}
+	if got := febTo.Sub(febFrom); got != 29*24*time.Hour {
+		t.Fatalf("2024-02 duration = %v, want 29 days", got)
+	}
+	if got := febTo.Format(time.RFC3339); got != "2024-03-01T00:00:00Z" {
+		t.Fatalf("2024-02 upper bound = %s, want 2024-03-01T00:00:00Z", got)
+	}
+
+	utcPlus5 := time.FixedZone("UTC+5", 5*3600)
+	utcMinus5 := time.FixedZone("UTC-5", -5*3600)
+	utcPlus9 := time.FixedZone("UTC+9", 9*3600)
+
+	// Fixed February and March 2024 dataset including leap day (2024-02-29),
+	// the last nanosecond before the month boundary, and an exact boundary check
+	// at 2024-03-01T00:00:00Z.
+	tFeb01 := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)                // exact Feb start
+	tFeb29Outage := time.Date(2024, time.February, 29, 20, 0, 0, 0, time.UTC)        // leap day incident start
+	tFeb29Recover := time.Date(2024, time.February, 29, 22, 30, 0, 0, time.UTC)      // local 2024-03-01 in +05:00
+	tFeb29End := time.Date(2024, time.February, 29, 23, 59, 59, 999999999, time.UTC) // last instant of Feb 29
+	tMar01Boundary := time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC)           // exact Feb/Mar boundary; local Feb 29 in -05:00
+	tMar01Early := time.Date(2024, time.March, 1, 2, 0, 0, 0, time.UTC)              // local Feb 29 in -05:00
+	tMar15 := time.Date(2024, time.March, 15, 12, 0, 0, 0, time.UTC)
+
+	utcChecks := []store.HealthCheck{
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb01},
+		{ContractID: contractID, Status: "Degraded", Timestamp: tFeb29Outage},
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb29Recover},
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb29End},
+		{ContractID: contractID, Status: "Degraded", Timestamp: tMar01Boundary},
+		{ContractID: contractID, Status: "Healthy", Timestamp: tMar01Early},
+		{ContractID: contractID, Status: "Healthy", Timestamp: tMar15},
+	}
+	offsetChecks := []store.HealthCheck{
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb01.In(utcMinus5)},          // 2024-01-31T19:00:00-05:00
+		{ContractID: contractID, Status: "Degraded", Timestamp: tFeb29Outage.In(utcPlus9)},    // 2024-03-01T05:00:00+09:00
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb29Recover.In(utcPlus5)},    // 2024-03-01T03:30:00+05:00
+		{ContractID: contractID, Status: "Healthy", Timestamp: tFeb29End.In(utcPlus5)},        // 2024-03-01T04:59:59.999999999+05:00
+		{ContractID: contractID, Status: "Degraded", Timestamp: tMar01Boundary.In(utcMinus5)}, // 2024-02-29T19:00:00-05:00
+		{ContractID: contractID, Status: "Healthy", Timestamp: tMar01Early.In(utcMinus5)},     // 2024-02-29T21:00:00-05:00
+		{ContractID: contractID, Status: "Healthy", Timestamp: tMar15.In(utcPlus9)},
+	}
+
+	utcAlerts := []store.ContractAlert{
+		{ContractID: contractID, Severity: "Warning", Timestamp: tFeb29Outage},
+		{ContractID: contractID, Severity: "Info", Timestamp: tFeb29End},
+		{ContractID: contractID, Severity: "Critical", Timestamp: tMar01Boundary},
+	}
+	offsetAlerts := []store.ContractAlert{
+		{ContractID: contractID, Severity: "Warning", Timestamp: tFeb29Outage.In(utcPlus9)},
+		{ContractID: contractID, Severity: "Info", Timestamp: tFeb29End.In(utcPlus5)},
+		{ContractID: contractID, Severity: "Critical", Timestamp: tMar01Boundary.In(utcMinus5)},
+	}
+
+	febUTC := store.ComputeMonthlySLA(contractID, "2024-02", utcChecks, utcAlerts)
+	marUTC := store.ComputeMonthlySLA(contractID, "2024-03", utcChecks, utcAlerts)
+	febOffset := store.ComputeMonthlySLA(contractID, "2024-02", offsetChecks, offsetAlerts)
+	marOffset := store.ComputeMonthlySLA(contractID, "2024-03", offsetChecks, offsetAlerts)
+
+	// Assert expected independent February counts directly.
+	if febUTC.TotalChecks != 4 || febUTC.HealthyChecks != 3 || febUTC.UptimePct != 75 {
+		t.Fatalf("2024-02 checks/uptime = (%d/%d, %v%%), want (3/4, 75%%)",
+			febUTC.HealthyChecks, febUTC.TotalChecks, febUTC.UptimePct)
+	}
+	if febUTC.Incidents != 1 || febUTC.OngoingOutage || febUTC.MTTRSeconds != 9000 {
+		t.Fatalf("2024-02 incidents = (count=%d, ongoing=%t, mttr=%v), want (1, false, 9000)",
+			febUTC.Incidents, febUTC.OngoingOutage, febUTC.MTTRSeconds)
+	}
+	if febUTC.TotalAlerts != 2 || febUTC.WarningAlerts != 1 || febUTC.InfoAlerts != 1 || febUTC.CriticalAlerts != 0 {
+		t.Fatalf("2024-02 alerts = %+v, want total=2 (0 crit, 1 warn, 1 info)", febUTC)
+	}
+	if febUTC.FirstCheck == nil || !febUTC.FirstCheck.Equal(tFeb01) || febUTC.LastCheck == nil || !febUTC.LastCheck.Equal(tFeb29End) {
+		t.Fatalf("2024-02 bounds = (%v, %v), want (%v, %v)", febUTC.FirstCheck, febUTC.LastCheck, tFeb01, tFeb29End)
+	}
+
+	// Assert expected independent March counts directly.
+	if marUTC.TotalChecks != 3 || marUTC.HealthyChecks != 2 {
+		t.Fatalf("2024-03 checks = %d/%d, want 2/3", marUTC.HealthyChecks, marUTC.TotalChecks)
+	}
+	if marUTC.Incidents != 1 || marUTC.OngoingOutage || marUTC.MTTRSeconds != 7200 {
+		t.Fatalf("2024-03 incidents = (count=%d, ongoing=%t, mttr=%v), want (1, false, 7200)",
+			marUTC.Incidents, marUTC.OngoingOutage, marUTC.MTTRSeconds)
+	}
+	if marUTC.TotalAlerts != 1 || marUTC.CriticalAlerts != 1 || marUTC.WarningAlerts != 0 || marUTC.InfoAlerts != 0 {
+		t.Fatalf("2024-03 alerts = %+v, want total=1 (1 crit, 0 warn, 0 info)", marUTC)
+	}
+	if marUTC.FirstCheck == nil || !marUTC.FirstCheck.Equal(tMar01Boundary) || marUTC.LastCheck == nil || !marUTC.LastCheck.Equal(tMar15) {
+		t.Fatalf("2024-03 bounds = (%v, %v), want (%v, %v)", marUTC.FirstCheck, marUTC.LastCheck, tMar01Boundary, tMar15)
+	}
+
+	// Adjacent months must neither lose nor double-count any observation.
+	if febUTC.TotalChecks+marUTC.TotalChecks != int64(len(utcChecks)) {
+		t.Fatalf("check sum across Feb+Mar = %d, want %d", febUTC.TotalChecks+marUTC.TotalChecks, len(utcChecks))
+	}
+	if febUTC.TotalAlerts+marUTC.TotalAlerts != int64(len(utcAlerts)) {
+		t.Fatalf("alert sum across Feb+Mar = %d, want %d", febUTC.TotalAlerts+marUTC.TotalAlerts, len(utcAlerts))
+	}
+
+	// Mixed-offset dataset must match the UTC dataset and render identically.
+	assertMonthlySLAMatches(t, "2024-02 offset vs UTC", febOffset, febUTC)
+	assertMonthlySLAMatches(t, "2024-03 offset vs UTC", marOffset, marUTC)
+	if renderReportText(febOffset) != renderReportText(febUTC) {
+		t.Fatalf("2024-02 canonical text differed across offsets:\nUTC:\n%s\noffset:\n%s",
+			renderReportText(febUTC), renderReportText(febOffset))
+	}
+	if renderReportText(marOffset) != renderReportText(marUTC) {
+		t.Fatalf("2024-03 canonical text differed across offsets:\nUTC:\n%s\noffset:\n%s",
+			renderReportText(marUTC), renderReportText(marOffset))
+	}
+
+	// Report history must match standalone monthly computations for both UTC and
+	// non-UTC `now` timestamps (including March 31 to guard against AddDate drift).
+	nowUTC := time.Date(2024, time.March, 31, 23, 0, 0, 0, time.UTC)
+	nowOffset := time.Date(2024, time.March, 1, 0, 30, 0, 0, time.UTC).In(utcMinus5) // 2024-02-29T19:30:00-05:00 -> still 2024-03 in UTC
+	for name, tc := range map[string]struct {
+		now    time.Time
+		checks []store.HealthCheck
+		alerts []store.ContractAlert
+	}{
+		"utc_history":    {now: nowUTC, checks: utcChecks, alerts: utcAlerts},
+		"offset_history": {now: nowOffset, checks: offsetChecks, alerts: offsetAlerts},
+	} {
+		hist := store.ComputeMonthlySLAHistory(contractID, 2, tc.now, tc.checks, tc.alerts)
+		if len(hist) != 2 {
+			t.Fatalf("%s: got %d buckets, want 2", name, len(hist))
+		}
+		assertMonthlySLAMatches(t, name+"[0] vs standalone 2024-02", hist[0], febUTC)
+		assertMonthlySLAMatches(t, name+"[1] vs standalone 2024-03", hist[1], marUTC)
+	}
+}
+
+func TestMonthlySLABoundaries_SameInstantAcrossOffsetsLandsInSameMonth(t *testing.T) {
+	const contractID = "COFFSETEQUIVALENCE00000000000000000000000000000000000001"
+	utcPlus5 := time.FixedZone("UTC+5", 5*3600)
+	utcMinus5 := time.FixedZone("UTC-5", -5*3600)
+
+	cases := []struct {
+		name          string
+		instantA      time.Time
+		instantB      time.Time
+		expectedMonth string
+		adjacentMonth string
+	}{
+		{
+			name:          "feb_start_boundary_utc_vs_minus5",
+			instantA:      time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC),
+			instantB:      time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC).In(utcMinus5), // 2024-01-31T19:00:00-05:00
+			expectedMonth: "2024-02",
+			adjacentMonth: "2024-01",
+		},
+		{
+			name:          "leap_day_late_evening_utc_vs_plus5",
+			instantA:      time.Date(2024, time.February, 29, 22, 30, 0, 0, time.UTC),
+			instantB:      time.Date(2024, time.February, 29, 22, 30, 0, 0, time.UTC).In(utcPlus5), // 2024-03-01T03:30:00+05:00
+			expectedMonth: "2024-02",
+			adjacentMonth: "2024-03",
+		},
+		{
+			name:          "leap_day_final_instant_utc_vs_plus5",
+			instantA:      time.Date(2024, time.February, 29, 23, 59, 59, 999999999, time.UTC),
+			instantB:      time.Date(2024, time.February, 29, 23, 59, 59, 999999999, time.UTC).In(utcPlus5),
+			expectedMonth: "2024-02",
+			adjacentMonth: "2024-03",
+		},
+		{
+			name:          "march_start_exact_boundary_utc_vs_minus5",
+			instantA:      time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC),
+			instantB:      time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC).In(utcMinus5), // 2024-02-29T19:00:00-05:00
+			expectedMonth: "2024-03",
+			adjacentMonth: "2024-02",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.instantA.Equal(tc.instantB) {
+				t.Fatalf("fixture error: %v != %v", tc.instantA, tc.instantB)
+			}
+
+			for label, ts := range map[string]time.Time{"offsetA": tc.instantA, "offsetB": tc.instantB} {
+				checks := []store.HealthCheck{{ContractID: contractID, Status: "Healthy", Timestamp: ts}}
+				alerts := []store.ContractAlert{{ContractID: contractID, Severity: "Warning", Timestamp: ts}}
+
+				inExpected := store.ComputeMonthlySLA(contractID, tc.expectedMonth, checks, alerts)
+				inAdjacent := store.ComputeMonthlySLA(contractID, tc.adjacentMonth, checks, alerts)
+
+				if inExpected.TotalChecks != 1 || inExpected.TotalAlerts != 1 {
+					t.Fatalf("%s (%s): expected month %s got checks=%d alerts=%d, want 1/1",
+						label, ts.Format(time.RFC3339Nano), tc.expectedMonth, inExpected.TotalChecks, inExpected.TotalAlerts)
+				}
+				if inAdjacent.TotalChecks != 0 || inAdjacent.TotalAlerts != 0 {
+					t.Fatalf("%s (%s): adjacent month %s got checks=%d alerts=%d, want 0/0",
+						label, ts.Format(time.RFC3339Nano), tc.adjacentMonth, inAdjacent.TotalChecks, inAdjacent.TotalAlerts)
+				}
+			}
+		})
+	}
+}

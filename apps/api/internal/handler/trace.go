@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -88,34 +90,7 @@ func (h *Handler) GetInvocationTrace(w http.ResponseWriter, r *http.Request) {
 		root.FeeShare = inv.ResourceFeeCharged
 	}
 
-	// span ids sort so that a parent always precedes its children (a parent id
-	// is a proper prefix of its children's), which is exactly the order
-	// GetCallEdges returns.
-	nodes := map[string]*traceNode{"0": root}
-	truncated := false
-	for _, e := range edges {
-		node := &traceNode{
-			SpanID:       e.ChildSpanID,
-			ParentSpanID: e.ParentSpanID,
-			ContractID:   e.CalleeContractID,
-			FunctionName: e.FunctionName,
-			CPU:          e.CPU,
-			Mem:          e.Mem,
-			FeeShare:     e.FeeShare,
-			Depth:        e.Depth,
-		}
-		nodes[e.ChildSpanID] = node
-
-		parent, ok := nodes[e.ParentSpanID]
-		if !ok {
-			// A truncated tree can leave a frame whose parent edge was never
-			// written; hang it off the root so the data is still visible.
-			truncated = true
-			root.Children = append(root.Children, node)
-			continue
-		}
-		parent.Children = append(parent.Children, node)
-	}
+	truncated := buildCallTree(root, edges)
 
 	resp := traceResponse{
 		TxHash:    txHash,
@@ -131,4 +106,96 @@ func (h *Handler) GetInvocationTrace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// buildCallTree attaches edges beneath root by span ID, independent of the
+// order in which edges arrive. It returns true when any edge references a
+// parent span that is missing from the input set (attaching that orphan to
+// root so the data remains visible).
+func buildCallTree(root *traceNode, edges []store.CallEdge) bool {
+	if len(edges) == 0 {
+		return false
+	}
+
+	sorted := make([]store.CallEdge, len(edges))
+	copy(sorted, edges)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return compareSpanID(sorted[i].ChildSpanID, sorted[j].ChildSpanID) < 0
+	})
+
+	nodes := make(map[string]*traceNode, len(sorted)+1)
+	nodes[root.SpanID] = root
+	ordered := make([]*traceNode, 0, len(sorted))
+	for _, e := range sorted {
+		if _, exists := nodes[e.ChildSpanID]; exists {
+			continue
+		}
+		node := &traceNode{
+			SpanID:       e.ChildSpanID,
+			ParentSpanID: e.ParentSpanID,
+			ContractID:   e.CalleeContractID,
+			FunctionName: e.FunctionName,
+			CPU:          e.CPU,
+			Mem:          e.Mem,
+			FeeShare:     e.FeeShare,
+			Depth:        e.Depth,
+		}
+		nodes[e.ChildSpanID] = node
+		ordered = append(ordered, node)
+	}
+
+	truncated := false
+	for _, node := range ordered {
+		parent, ok := nodes[node.ParentSpanID]
+		if !ok {
+			// A truncated tree can leave a frame whose parent edge was never
+			// written; hang it off the root so the data is still visible.
+			truncated = true
+			root.Children = append(root.Children, node)
+			continue
+		}
+		parent.Children = append(parent.Children, node)
+	}
+	return truncated
+}
+
+// compareSpanID orders dot-separated call-path span IDs ("0.0" < "0.1" < "0.2"
+// < "0.10", and parent "0.0" < child "0.0.0") deterministically.
+func compareSpanID(a, b string) int {
+	if a == b {
+		return 0
+	}
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	n := len(pa)
+	if len(pb) < n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		ai, aErr := strconv.Atoi(pa[i])
+		bi, bErr := strconv.Atoi(pb[i])
+		if aErr == nil && bErr == nil {
+			if ai < bi {
+				return -1
+			}
+			return 1
+		}
+		if pa[i] < pb[i] {
+			return -1
+		}
+		return 1
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	if len(pa) > len(pb) {
+		return 1
+	}
+	if a < b {
+		return -1
+	}
+	return 1
 }

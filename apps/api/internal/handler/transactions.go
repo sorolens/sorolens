@@ -108,28 +108,7 @@ func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
 		root.Mem = inv.MemByte
 		root.FeeShare = inv.ResourceFeeCharged
 	}
-	nodes := map[string]*traceNode{"0": root}
-	truncated := false
-	for _, e := range edges {
-		node := &traceNode{
-			SpanID:       e.ChildSpanID,
-			ParentSpanID: e.ParentSpanID,
-			ContractID:   e.CalleeContractID,
-			FunctionName: e.FunctionName,
-			CPU:          e.CPU,
-			Mem:          e.Mem,
-			FeeShare:     e.FeeShare,
-			Depth:        e.Depth,
-		}
-		nodes[e.ChildSpanID] = node
-		parent, ok := nodes[e.ParentSpanID]
-		if !ok {
-			truncated = true
-			root.Children = append(root.Children, node)
-			continue
-		}
-		parent.Children = append(parent.Children, node)
-	}
+	truncated := buildCallTree(root, edges)
 	if !missingInv || len(edges) > 0 {
 		trace := &traceResponse{
 			TxHash:    txHash,
