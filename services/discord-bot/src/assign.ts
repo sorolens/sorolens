@@ -31,18 +31,83 @@ export const MAX_ISSUES_PER_MESSAGE = 10;
 
 const WAVE_MARKER = "<!-- wave:application-id:";
 
-/** Pull unique `#123` references out of a message, in order. */
-export function parseIssueRefs(content: string): number[] {
-  const seen = new Set<number>();
-  const out: number[] = [];
-  for (const m of content.matchAll(/(?<![\w&])#(\d{1,7})\b/g)) {
-    const n = Number(m[1]);
-    if (n > 0 && !seen.has(n)) {
-      seen.add(n);
-      out.push(n);
+const GITHUB_ISSUE_URL_RE =
+  /\bhttps?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/issues\/(\d{1,7})(?:\/)?(?=[/?#\s>)[\].,;:!?]|$)(?:[/?#][^\s>)[\]]*)?/gi;
+const BARE_ISSUE_REF_RE = /(?<![\w&])#(\d{1,7})\b/g;
+
+export interface ParsedIssueRef {
+  /** Positive GitHub issue number. */
+  number: number;
+  /** `owner/repo` when parsed from a full GitHub issue link, or null for bare `#123`. */
+  repo: string | null;
+  /** Canonical GitHub issue URL when parsed from a link, or null for bare `#123`. */
+  url: string | null;
+}
+
+/** Cheap pre-filter for Discord messages that might contain an issue reference or link. */
+export function hasIssueRefCandidate(content: string): boolean {
+  return content.includes("#") || /github\.com\//i.test(content);
+}
+
+/**
+ * Parse full GitHub issue links and bare `#123` references in order of
+ * appearance. Bare numbers keep `repo: null` (local); full links preserve
+ * `owner/repo` and canonical issue URL without double-matching fragments.
+ */
+export function parseIssueReferences(content: string): ParsedIssueRef[] {
+  const found: Array<{ index: number; ref: ParsedIssueRef }> = [];
+  const chars = content.split("");
+
+  for (const m of content.matchAll(GITHUB_ISSUE_URL_RE)) {
+    const start = m.index ?? 0;
+    const owner = m[1];
+    const repoName = m[2];
+    const n = Number(m[3]);
+    if (n > 0) {
+      const repo = `${owner}/${repoName}`;
+      found.push({
+        index: start,
+        ref: {
+          number: n,
+          repo,
+          url: `https://github.com/${owner}/${repoName}/issues/${n}`,
+        },
+      });
+    }
+    for (let i = start; i < start + m[0].length; i++) {
+      chars[i] = " ";
     }
   }
+
+  const masked = chars.join("");
+  for (const m of masked.matchAll(BARE_ISSUE_REF_RE)) {
+    const n = Number(m[1]);
+    if (n > 0) {
+      found.push({
+        index: m.index ?? 0,
+        ref: { number: n, repo: null, url: null },
+      });
+    }
+  }
+
+  found.sort((a, b) => a.index - b.index);
+
+  const seen = new Set<string>();
+  const out: ParsedIssueRef[] = [];
+  for (const item of found) {
+    const key = `${item.ref.repo ? item.ref.repo.toLowerCase() : ""}#${item.ref.number}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item.ref);
+  }
   return out;
+}
+
+/** Pull unique bare `#123` references out of a message, in order. */
+export function parseIssueRefs(content: string): number[] {
+  return parseIssueReferences(content)
+    .filter((ref) => ref.repo === null)
+    .map((ref) => ref.number);
 }
 
 /**
@@ -144,8 +209,8 @@ export interface AssignDeps {
 }
 
 export type IssueOutcome =
-  | { issue: number; ok: true; url: string }
-  | { issue: number; ok: false; reason: string };
+  | { issue: number; ok: true; url: string; repo?: string }
+  | { issue: number; ok: false; reason: string; repo?: string; url?: string };
 
 export type ApplicationResult =
   /** Not an application (wrong channel, no issue numbers, feature unset). */
@@ -223,11 +288,36 @@ export async function processApplication(
   if (!settings.channelId || input.channelId !== settings.channelId) {
     return { kind: "ignore" };
   }
-  const requested = parseIssueRefs(input.content);
-  if (requested.length === 0) return { kind: "ignore" };
+  const parsed = parseIssueReferences(input.content);
+  if (parsed.length === 0) return { kind: "ignore" };
   // Only messages sent after applications were switched on count.
   if (settings.openedAt !== null && input.createdAt < settings.openedAt) {
     return { kind: "ignore" };
+  }
+
+  const localRepoLower = deps.repo.toLowerCase();
+  const requested: Array<
+    | { local: true; number: number }
+    | { local: false; number: number; repo: string; url: string }
+  > = [];
+  const seenResolved = new Set<string>();
+  for (const ref of parsed) {
+    const isLocal =
+      ref.repo === null || ref.repo.toLowerCase() === localRepoLower;
+    const targetRepo = isLocal ? deps.repo : ref.repo!;
+    const dedupeKey = `${targetRepo.toLowerCase()}#${ref.number}`;
+    if (seenResolved.has(dedupeKey)) continue;
+    seenResolved.add(dedupeKey);
+    if (isLocal) {
+      requested.push({ local: true, number: ref.number });
+    } else {
+      requested.push({
+        local: false,
+        number: ref.number,
+        repo: ref.repo!,
+        url: ref.url!,
+      });
+    }
   }
 
   if (!settings.enabled) {
@@ -257,23 +347,39 @@ export async function processApplication(
     };
   }
 
-  const active = await activeGrantCount(input.discordId, deps);
-  if (active + requested.length > settings.maxPerUser) {
-    const left = Math.max(0, settings.maxPerUser - active);
-    return {
-      kind: "declined",
-      reason:
-        `You asked for ${requested.length} issue${requested.length === 1 ? "" : "s"} ` +
-        `but the limit is ${settings.maxPerUser} per person and you already have ${active}. ` +
-        `You can ask for ${left} more. Nothing was assigned.`,
-    };
+  const localRequested = requested.filter((r) => r.local);
+  if (localRequested.length > 0) {
+    const active = await activeGrantCount(input.discordId, deps);
+    if (active + localRequested.length > settings.maxPerUser) {
+      const left = Math.max(0, settings.maxPerUser - active);
+      return {
+        kind: "declined",
+        reason:
+          `You asked for ${localRequested.length} issue${localRequested.length === 1 ? "" : "s"} ` +
+          `but the limit is ${settings.maxPerUser} per person and you already have ${active}. ` +
+          `You can ask for ${left} more. Nothing was assigned.`,
+      };
+    }
   }
 
   const outcomes: IssueOutcome[] = [];
-  for (const n of requested) {
-    outcomes.push(await assignOne(n, input.discordId, link.githubLogin, deps));
+  for (const ref of requested) {
+    if (!ref.local) {
+      outcomes.push({
+        issue: ref.number,
+        repo: ref.repo,
+        url: ref.url,
+        ok: false,
+        reason: `is in \`${ref.repo}\`, not \`${deps.repo}\` — cross-repository assignment is disabled; apply at ${ref.url}`,
+      });
+      continue;
+    }
+    outcomes.push(
+      await assignOne(ref.number, input.discordId, link.githubLogin, deps)
+    );
   }
-  const exhausted = remainingIssues(deps).length === 0;
+  const exhausted =
+    localRequested.length > 0 && remainingIssues(deps).length === 0;
   if (exhausted) deps.setEnabled(false);
   return { kind: "processed", outcomes, exhausted };
 }
@@ -374,7 +480,11 @@ export function describeResponse(
   const reply = failed.length
     ? [
         ...ok.map((o) => `✅ #${o.issue} is assigned to you.`),
-        ...failed.map((o) => `❌ #${o.issue} ${o.reason}.`),
+        ...failed.map((o) => {
+          const label = o.repo ? `${o.repo}#${o.issue}` : `#${o.issue}`;
+          const suffix = o.url ? "" : ".";
+          return `❌ ${label} ${o.reason}${suffix}`;
+        }),
       ].join("\n")
     : null;
   return { reaction: ok.length ? "✅" : "❌", reply };

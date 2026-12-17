@@ -11,7 +11,8 @@
     "dev": "dotenv -e .env -- tsx watch src/index.ts",
     "register": "dotenv -e .env -- tsx src/register-commands.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:isolated": "vitest run src/isolated-harness.test.ts"
   },
   "dependencies": {
     "@octokit/rest": "^21.0.0",

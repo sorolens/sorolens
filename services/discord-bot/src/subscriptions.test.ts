@@ -365,6 +365,235 @@ describe("pollContractAlerts", () => {
     expect(secondDispatched).toBe(1);
     expect(sendFn).toHaveBeenCalledTimes(1);
   });
+
+  it("catches up seven new alerts including a timestamp tie once in chronological order", async () => {
+    upsertSubscription("c_catchup", CONTRACT_A, "all");
+
+    const deliveredMessages: string[] = [];
+    const sendFn = vi.fn().mockImplementation((payload: { embeds: { toJSON(): { description?: string } }[] }) => {
+      deliveredMessages.push(payload.embeds[0].toJSON().description ?? "");
+      return Promise.resolve({});
+    });
+    const client = {
+      channels: {
+        fetch: vi.fn().mockResolvedValue({ isTextBased: () => true, send: sendFn }),
+      },
+    } as unknown as Client;
+
+    const makeAlert = (
+      id: number,
+      ledger: number,
+      timestamp: string,
+      txHash: string,
+      message: string
+    ): ContractAlert => ({
+      id,
+      contractId: CONTRACT_A,
+      severity: "Warning",
+      message,
+      ledger,
+      txHash,
+      timestamp,
+    });
+
+    // Feed stored newest-first (matching API ORDER BY timestamp DESC).
+    let feed: ContractAlert[] = [
+      makeAlert(100, 100, "2026-11-20T09:00:00Z", "t100", "alert-0-baseline"),
+    ];
+
+    const listAlertsPage = vi.fn().mockImplementation(
+      async (_contractId: string, opts?: { limit?: number; cursor?: string }) => {
+        const limit = opts?.limit ?? 5;
+        const offset = opts?.cursor ? Number(opts.cursor.replace("offset:", "")) : 0;
+        const slice = feed.slice(offset, offset + limit);
+        const nextOffset = offset + slice.length;
+        return {
+          alerts: slice,
+          nextCursor: nextOffset < feed.length ? `offset:${nextOffset}` : null,
+        };
+      }
+    );
+
+    const state: PollerState = { lastSeenByContract: new Map() };
+    const rateLimiter = new ChannelRateLimiter(20);
+
+    // Initial baseline stays quiet.
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(0);
+    expect(deliveredMessages).toEqual([]);
+
+    // Seven new alerts arrive, including a timestamp+ledger tie between alert-3 and alert-4.
+    feed = [
+      makeAlert(107, 106, "2026-11-20T09:06:00Z", "t106", "alert-7"),
+      makeAlert(106, 105, "2026-11-20T09:05:00Z", "t105", "alert-6"),
+      makeAlert(105, 104, "2026-11-20T09:04:00Z", "t104", "alert-5"),
+      makeAlert(104, 103, "2026-11-20T09:03:00Z", "t103b", "alert-4-tie"),
+      makeAlert(103, 103, "2026-11-20T09:03:00Z", "t103a", "alert-3-tie"),
+      makeAlert(102, 102, "2026-11-20T09:02:00Z", "t102", "alert-2"),
+      makeAlert(101, 101, "2026-11-20T09:01:00Z", "t101", "alert-1"),
+      ...feed,
+    ];
+
+    const dispatched = await pollContractAlerts(
+      client,
+      { listAlertsPage },
+      state,
+      { rateLimiter }
+    );
+    expect(dispatched).toBe(7);
+    expect(deliveredMessages).toEqual([
+      "alert-1",
+      "alert-2",
+      "alert-3-tie",
+      "alert-4-tie",
+      "alert-5",
+      "alert-6",
+      "alert-7",
+    ]);
+
+    // Subsequent poll with no new alerts delivers nothing.
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(0);
+    expect(deliveredMessages).toHaveLength(7);
+
+    // Another alert arriving with the exact same timestamp & ledger as the watermark is still delivered once.
+    feed = [
+      makeAlert(108, 106, "2026-11-20T09:06:00Z", "t106b", "alert-8-boundary-tie"),
+      ...feed,
+    ];
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(1);
+    expect(deliveredMessages[deliveredMessages.length - 1]).toBe(
+      "alert-8-boundary-tie"
+    );
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(0);
+  });
+
+  it("preserves a recoverable checkpoint when a page fetch fails without repeating successful deliveries", async () => {
+    upsertSubscription("c_recover", CONTRACT_A, "all");
+
+    const deliveredMessages: string[] = [];
+    const sendFn = vi.fn().mockImplementation((payload: { embeds: { toJSON(): { description?: string } }[] }) => {
+      deliveredMessages.push(payload.embeds[0].toJSON().description ?? "");
+      return Promise.resolve({});
+    });
+    const client = {
+      channels: {
+        fetch: vi.fn().mockResolvedValue({ isTextBased: () => true, send: sendFn }),
+      },
+    } as unknown as Client;
+
+    const makeAlert = (
+      id: number,
+      ledger: number,
+      timestamp: string,
+      txHash: string,
+      message: string
+    ): ContractAlert => ({
+      id,
+      contractId: CONTRACT_A,
+      severity: "Critical",
+      message,
+      ledger,
+      txHash,
+      timestamp,
+    });
+
+    let feed: ContractAlert[] = [
+      makeAlert(100, 100, "2026-11-20T09:00:00Z", "t100", "alert-0-baseline"),
+    ];
+    let failSecondPage = false;
+
+    const listAlertsPage = vi.fn().mockImplementation(
+      async (_contractId: string, opts?: { limit?: number; cursor?: string }) => {
+        const limit = opts?.limit ?? 5;
+        const offset = opts?.cursor ? Number(opts.cursor.replace("offset:", "")) : 0;
+        if (failSecondPage && offset > 0) {
+          throw new Error("API 503 temporary page failure");
+        }
+        const slice = feed.slice(offset, offset + limit);
+        const nextOffset = offset + slice.length;
+        return {
+          alerts: slice,
+          nextCursor: nextOffset < feed.length ? `offset:${nextOffset}` : null,
+        };
+      }
+    );
+
+    const state: PollerState = { lastSeenByContract: new Map() };
+    const rateLimiter = new ChannelRateLimiter(20);
+
+    // Poll 1: baseline stays quiet.
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(0);
+
+    // Poll 2: two alerts arrive and succeed, advancing checkpoint to alert-2.
+    feed = [
+      makeAlert(102, 102, "2026-11-20T09:02:00Z", "t102", "alert-2"),
+      makeAlert(101, 101, "2026-11-20T09:01:00Z", "t101", "alert-1"),
+      ...feed,
+    ];
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(2);
+    expect(deliveredMessages).toEqual(["alert-1", "alert-2"]);
+
+    // Poll 3: seven more alerts arrive (with a timestamp tie), but page 2 fails.
+    feed = [
+      makeAlert(109, 108, "2026-11-20T09:08:00Z", "t108", "alert-9"),
+      makeAlert(108, 107, "2026-11-20T09:07:00Z", "t107", "alert-8"),
+      makeAlert(107, 106, "2026-11-20T09:06:00Z", "t106", "alert-7"),
+      makeAlert(106, 105, "2026-11-20T09:05:00Z", "t105b", "alert-6-tie"),
+      makeAlert(105, 105, "2026-11-20T09:05:00Z", "t105a", "alert-5-tie"),
+      makeAlert(104, 104, "2026-11-20T09:04:00Z", "t104", "alert-4"),
+      makeAlert(103, 103, "2026-11-20T09:03:00Z", "t103", "alert-3"),
+      ...feed,
+    ];
+    failSecondPage = true;
+
+    const failedPollCount = await pollContractAlerts(
+      client,
+      { listAlertsPage },
+      state,
+      { rateLimiter }
+    );
+    expect(failedPollCount).toBe(0);
+    // Neither out-of-order deliveries nor duplicate deliveries occurred.
+    expect(deliveredMessages).toEqual(["alert-1", "alert-2"]);
+    expect(state.lastSeenByContract.get(CONTRACT_A)?.lastLedger).toBe(102);
+
+    // Poll 4: API recovers -> catches up alert-3..alert-9 in order without repeating alert-1..alert-2.
+    failSecondPage = false;
+    const recoveredCount = await pollContractAlerts(
+      client,
+      { listAlertsPage },
+      state,
+      { rateLimiter }
+    );
+    expect(recoveredCount).toBe(7);
+    expect(deliveredMessages).toEqual([
+      "alert-1",
+      "alert-2",
+      "alert-3",
+      "alert-4",
+      "alert-5-tie",
+      "alert-6-tie",
+      "alert-7",
+      "alert-8",
+      "alert-9",
+    ]);
+
+    // Poll 5: checkpoint is caught up -> 0 deliveries.
+    expect(
+      await pollContractAlerts(client, { listAlertsPage }, state, { rateLimiter })
+    ).toBe(0);
+  });
 });
 
 describe("slash commands: /subscribe, /unsubscribe, /subscriptions", () => {
