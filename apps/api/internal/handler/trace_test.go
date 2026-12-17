@@ -1,15 +1,22 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sorolens/sorolens/apps/api/internal/config"
+	"github.com/sorolens/sorolens/apps/api/internal/handler"
 	"github.com/sorolens/sorolens/apps/api/internal/middleware"
+	"github.com/sorolens/sorolens/apps/api/internal/router"
 	"github.com/sorolens/sorolens/apps/api/internal/store"
 )
 
@@ -302,5 +309,224 @@ func TestTraceRoute_RequiresReadScope(t *testing.T) {
 	}
 	if scope != middleware.ScopeReadContracts {
 		t.Errorf("trace route scope = %q, want %q", scope, middleware.ScopeReadContracts)
+	}
+}
+
+// rawOrderTraceStore wraps MockStore but returns call edges in the exact order
+// supplied, exercising tree reconstruction when siblings or children arrive out
+// of order from the backing store.
+type rawOrderTraceStore struct {
+	*store.MockStore
+	rawEdges map[string][]store.CallEdge
+}
+
+func (s *rawOrderTraceStore) GetCallEdges(_ context.Context, txHash string) ([]store.CallEdge, error) {
+	edges := s.rawEdges[txHash]
+	out := make([]store.CallEdge, len(edges))
+	copy(out, edges)
+	return out, nil
+}
+
+type traceTotals struct {
+	nodes    int
+	cpu      int64
+	mem      int64
+	feeShare int64
+}
+
+func sumTraceTree(node traceNodeBody) traceTotals {
+	tot := traceTotals{
+		nodes:    1,
+		cpu:      node.CPU,
+		mem:      node.Mem,
+		feeShare: node.FeeShare,
+	}
+	for _, ch := range node.Children {
+		sub := sumTraceTree(ch)
+		tot.nodes += sub.nodes
+		tot.cpu += sub.cpu
+		tot.mem += sub.mem
+		tot.feeShare += sub.feeShare
+	}
+	return tot
+}
+
+func TestGetInvocationTrace_OutOfOrderSiblingsAndRepeatedFunctions(t *testing.T) {
+	hash := txHash('9')
+	rootInv := store.Invocation{
+		TxHash:             hash,
+		ContractID:         "CROOT",
+		Network:            "testnet",
+		Ledger:             4200,
+		LedgerClosedAt:     time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+		Status:             "SUCCESS",
+		FunctionName:       "orchestrate",
+		CPUInsn:            1000,
+		MemByte:            2048,
+		ResourceFeeCharged: 5000,
+	}
+
+	// Deterministic fixture with repeated function names ("dispatch",
+	// "transfer", "balance") under separate parents so identity must be
+	// tracked by span ID rather than function name.
+	baseEdges := []store.CallEdge{
+		{TxHash: hash, ParentSpanID: "0", ChildSpanID: "0.0", CalleeContractID: "CBRANCH_A", FunctionName: "dispatch", CPU: 400, Mem: 512, FeeShare: 1200, Depth: 1},
+		{TxHash: hash, ParentSpanID: "0", ChildSpanID: "0.1", CalleeContractID: "CBRANCH_B", FunctionName: "dispatch", CPU: 450, Mem: 640, FeeShare: 1300, Depth: 1},
+		{TxHash: hash, ParentSpanID: "0", ChildSpanID: "0.2", CalleeContractID: "CBRANCH_C", FunctionName: "finalize", CPU: 150, Mem: 256, FeeShare: 500, Depth: 1},
+		{TxHash: hash, ParentSpanID: "0.0", ChildSpanID: "0.0.0", CalleeContractID: "CTOKEN_A", FunctionName: "transfer", CPU: 110, Mem: 128, FeeShare: 310, Depth: 2},
+		{TxHash: hash, ParentSpanID: "0.0", ChildSpanID: "0.0.1", CalleeContractID: "CTOKEN_B", FunctionName: "balance", CPU: 70, Mem: 64, FeeShare: 190, Depth: 2},
+		{TxHash: hash, ParentSpanID: "0.1", ChildSpanID: "0.1.0", CalleeContractID: "CTOKEN_C", FunctionName: "transfer", CPU: 130, Mem: 144, FeeShare: 360, Depth: 2},
+		{TxHash: hash, ParentSpanID: "0.1", ChildSpanID: "0.1.1", CalleeContractID: "CTOKEN_D", FunctionName: "balance", CPU: 80, Mem: 96, FeeShare: 210, Depth: 2},
+		{TxHash: hash, ParentSpanID: "0.0.0", ChildSpanID: "0.0.0.0", CalleeContractID: "CLEAF_A", FunctionName: "transfer", CPU: 35, Mem: 32, FeeShare: 90, Depth: 3},
+		{TxHash: hash, ParentSpanID: "0.1.0", ChildSpanID: "0.1.0.0", CalleeContractID: "CLEAF_B", FunctionName: "transfer", CPU: 45, Mem: 48, FeeShare: 110, Depth: 3},
+	}
+
+	expectedBySpan := make(map[string]store.CallEdge, len(baseEdges))
+	wantTotals := traceTotals{
+		nodes:    1,
+		cpu:      rootInv.CPUInsn,
+		mem:      rootInv.MemByte,
+		feeShare: rootInv.ResourceFeeCharged,
+	}
+	for _, e := range baseEdges {
+		expectedBySpan[e.ChildSpanID] = e
+		wantTotals.nodes++
+		wantTotals.cpu += e.CPU
+		wantTotals.mem += e.Mem
+		wantTotals.feeShare += e.FeeShare
+	}
+
+	permutations := []struct {
+		name  string
+		order []int
+	}{
+		{name: "canonical", order: []int{0, 1, 2, 3, 4, 5, 6, 7, 8}},
+		{name: "reverse", order: []int{8, 7, 6, 5, 4, 3, 2, 1, 0}},
+		{name: "siblings_swapped", order: []int{2, 1, 0, 4, 3, 6, 5, 8, 7}},
+		{name: "children_before_parents", order: []int{7, 8, 3, 4, 5, 6, 2, 1, 0}},
+		{name: "interleaved_branches", order: []int{5, 3, 8, 1, 6, 0, 7, 4, 2}},
+	}
+
+	fetchTrace := func(t *testing.T, st handler.APIStore) traceBody {
+		t.Helper()
+		logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+		srv := router.New(&handler.Handler{
+			Store:       st,
+			DB:          &store.MockPinger{Healthy: true},
+			Redis:       &store.MockPinger{Healthy: true},
+			RedisClient: &mockRedisClient{},
+			Logger:      logger,
+		}, config.DefaultRequestMaxBodyBytes)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/invocations/"+hash+"/trace", nil)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
+		}
+		var body traceBody
+		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+			t.Fatalf("decode trace body: %v", err)
+		}
+		return body
+	}
+
+	var canonicalRoot *traceNodeBody
+
+	for _, mode := range []string{"raw_unsorted_store", "mock_store"} {
+		for _, perm := range permutations {
+			t.Run(mode+"/"+perm.name, func(t *testing.T) {
+				ms := store.NewMockStore()
+				if err := ms.BatchInsertInvocations(nil, []store.Invocation{rootInv}); err != nil {
+					t.Fatal(err)
+				}
+				permuted := make([]store.CallEdge, len(perm.order))
+				for i, idx := range perm.order {
+					permuted[i] = baseEdges[idx]
+					ms.AddCallEdge(baseEdges[idx])
+				}
+
+				var st handler.APIStore = ms
+				if mode == "raw_unsorted_store" {
+					st = &rawOrderTraceStore{
+						MockStore: ms,
+						rawEdges:  map[string][]store.CallEdge{hash: permuted},
+					}
+				}
+
+				body := fetchTrace(t, st)
+				if body.EdgeCount != len(baseEdges) || !body.HasEdges || body.Truncated {
+					t.Fatalf("unexpected envelope metadata: edge_count=%d has_edges=%t truncated=%t",
+						body.EdgeCount, body.HasEdges, body.Truncated)
+				}
+
+				// Walk the reconstructed tree and assert every span ID appears
+				// exactly once beneath its intended parent.
+				seen := map[string]int{}
+				actualParent := map[string]string{}
+				var walk func(parentSpan string, n traceNodeBody)
+				walk = func(parentSpan string, n traceNodeBody) {
+					seen[n.SpanID]++
+					if parentSpan != "" {
+						actualParent[n.SpanID] = parentSpan
+						want, ok := expectedBySpan[n.SpanID]
+						if !ok {
+							t.Fatalf("unexpected span ID %q in reconstructed tree", n.SpanID)
+						}
+						if parentSpan != want.ParentSpanID || n.ParentSpanID != want.ParentSpanID {
+							t.Errorf("span %q attached under %q (field=%q), want %q",
+								n.SpanID, parentSpan, n.ParentSpanID, want.ParentSpanID)
+						}
+						if n.ContractID != want.CalleeContractID || n.FunctionName != want.FunctionName ||
+							n.CPU != want.CPU || n.Mem != want.Mem || n.FeeShare != want.FeeShare || n.Depth != want.Depth {
+							t.Errorf("span %q attributes mismatch: got %+v, want edge %+v", n.SpanID, n, want)
+						}
+					}
+					for _, ch := range n.Children {
+						walk(n.SpanID, ch)
+					}
+				}
+				walk("", body.Root)
+
+				if seen["0"] != 1 {
+					t.Fatalf("root span 0 seen %d times, want 1", seen["0"])
+				}
+				for spanID, edge := range expectedBySpan {
+					if seen[spanID] != 1 {
+						t.Errorf("span %q seen %d times, want exactly 1", spanID, seen[spanID])
+					}
+					if actualParent[spanID] != edge.ParentSpanID {
+						t.Errorf("span %q parent = %q, want %q", spanID, actualParent[spanID], edge.ParentSpanID)
+					}
+				}
+				if len(seen) != len(baseEdges)+1 {
+					t.Fatalf("visited %d unique spans, want %d", len(seen), len(baseEdges)+1)
+				}
+
+				// Verify aggregate totals across the whole tree and per branch.
+				gotTotals := sumTraceTree(body.Root)
+				if gotTotals != wantTotals {
+					t.Fatalf("tree totals = %+v, want %+v", gotTotals, wantTotals)
+				}
+				if len(body.Root.Children) != 3 {
+					t.Fatalf("root children = %d, want 3", len(body.Root.Children))
+				}
+				branchATotals := sumTraceTree(body.Root.Children[0])
+				if branchATotals != (traceTotals{nodes: 4, cpu: 615, mem: 736, feeShare: 1790}) {
+					t.Errorf("branch 0.0 totals = %+v, want {nodes:4 cpu:615 mem:736 feeShare:1790}", branchATotals)
+				}
+				branchBTotals := sumTraceTree(body.Root.Children[1])
+				if branchBTotals != (traceTotals{nodes: 4, cpu: 705, mem: 928, feeShare: 1980}) {
+					t.Errorf("branch 0.1 totals = %+v, want {nodes:4 cpu:705 mem:928 feeShare:1980}", branchBTotals)
+				}
+
+				if canonicalRoot == nil {
+					cp := body.Root
+					canonicalRoot = &cp
+				} else if !reflect.DeepEqual(body.Root, *canonicalRoot) {
+					t.Fatalf("reconstructed tree for %s/%s differed from canonical tree:\ngot:  %+v\nwant: %+v",
+						mode, perm.name, body.Root, *canonicalRoot)
+				}
+			})
+		}
 	}
 }
