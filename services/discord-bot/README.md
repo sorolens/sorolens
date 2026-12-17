@@ -271,4 +271,11 @@ The webhook receiver uses `@octokit/webhooks`, which validates the HMAC-SHA256 s
 
 ```bash
 npm test
+npm run test:isolated
 ```
+
+### Standalone / isolated boundary
+
+`npm run test:isolated` (implemented in `src/isolated-harness.ts`) stages only `package.json`, `tsconfig.json`, and `src/` into a temporary directory outside the repository checkout, verifies there are no missing local files or parent-path source imports, compiles with `tsc`, executes representative commands against temporary SQLite storage with fixture configuration and mocked Discord/GitHub adapters, runs `src/commands.test.ts` inside the staged directory, and cleans up.
+
+**Parent-path references:** No TypeScript source, build config, or Docker runtime file depends on parent monorepo paths. The only parent-path references in `services/discord-bot/` are three documentation/workflow links in this README (`../../docs/discord-bot.md`, `../../docs/webhooks.md`, and `../../.github/workflows/discord-register-commands.yml`).
