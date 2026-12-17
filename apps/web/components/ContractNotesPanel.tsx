@@ -87,6 +87,8 @@ export function ContractNotesPanel({ contractId }: ContractNotesPanelProps) {
         setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
       } catch (err) {
         setError(noteErrorMessage(err, "Failed to save the note."));
+        // Let the editor retain its draft and dirty guard on failure.
+        throw err;
       } finally {
         setSaving(false);
       }

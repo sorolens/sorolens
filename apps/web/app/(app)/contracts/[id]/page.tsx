@@ -672,6 +672,15 @@ function ContractDetailContent({ id }: { id: string }) {
           )}
         </section>
 
+        <section>
+          <h2 className="mb-4 text-xl font-semibold">Resource usage</h2>
+          {trendLoading ? (
+            <ChartSkeleton />
+          ) : (
+            <ResourceTrendChart data={trend} />
+          )}
+        </section>
+
         <ResourcePercentilesTable
           percentiles={stats?.resource_percentiles}
           invocationCount={stats?.window_invocation_count ?? 0}

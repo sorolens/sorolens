@@ -13,6 +13,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventVolumeChart } from "./EventVolumeChart";
 import type { VolumePoint } from "@/lib/types";
 
+const captured = vi.hoisted(() => ({
+  data: [] as unknown[],
+  tooltip: vi.fn(),
+}));
+
 vi.mock("recharts", () => ({
   AreaChart: ({
     data,
@@ -20,13 +25,16 @@ vi.mock("recharts", () => ({
   }: {
     data?: unknown[];
     children?: React.ReactNode;
-  }) => (
-    // Render inside <svg> so the gradient markup the component passes as
-    // children does not trip React's unknown-tag warnings in jsdom.
-    <div data-testid="area-chart" data-points={data?.length ?? 0}>
-      <svg>{children}</svg>
-    </div>
-  ),
+  }) => {
+    captured.data = data ?? [];
+    return (
+      // Render inside <svg> so the gradient markup the component passes as
+      // children does not trip React's unknown-tag warnings in jsdom.
+      <div data-testid="area-chart" data-points={data?.length ?? 0}>
+        <svg>{children}</svg>
+      </div>
+    );
+  },
   Area: ({ dataKey, fill }: { dataKey?: string; fill?: string }) => (
     <div data-testid="area" data-key={dataKey} data-fill={fill} />
   ),
@@ -36,7 +44,10 @@ vi.mock("recharts", () => ({
   XAxis: () => null,
   YAxis: () => null,
   CartesianGrid: () => null,
-  Tooltip: () => null,
+  Tooltip: (props: { content: unknown }) => {
+    captured.tooltip(props.content);
+    return null;
+  },
 }));
 
 const POINT: VolumePoint = { date: "2026-07-03", ledger: 120_400, count: 6 };
@@ -68,4 +79,40 @@ describe("EventVolumeChart", () => {
     expect(area).toHaveAttribute("data-key", "count");
     expect(area).toHaveAttribute("data-fill", "url(#eventVolumeGradient)");
   });
+});
+
+it("shows previous count and signed changes, with no comparison across a gap", () => {
+  render(
+    <EventVolumeChart
+      data={[
+        { ...POINT, date: "2026-07-01", count: 0 },
+        { ...POINT, date: "2026-07-02", count: 5 },
+        { ...POINT, date: "2026-07-03", count: 2 },
+        { ...POINT, date: "2026-07-05", count: 8 },
+      ]}
+    />
+  );
+  const content = captured.tooltip.mock.lastCall?.[0] as (props: {
+    active: boolean;
+    payload: { payload: unknown }[];
+  }) => React.ReactNode;
+  cleanup();
+  const view = render(
+    <>{content({ active: true, payload: [{ payload: captured.data[1] }] })}</>
+  );
+  expect(
+    screen.getByText("Previous interval").nextElementSibling
+  ).toHaveTextContent("0");
+  expect(screen.getByText("Change").nextElementSibling).toHaveTextContent("+5");
+  view.rerender(
+    <>{content({ active: true, payload: [{ payload: captured.data[2] }] })}</>
+  );
+  expect(screen.getByText("Change").nextElementSibling).toHaveTextContent("-3");
+  view.rerender(
+    <>{content({ active: true, payload: [{ payload: captured.data[3] }] })}</>
+  );
+  expect(screen.getAllByText("Not available")).toHaveLength(2);
+  view.rerender(<>{content({ active: false, payload: [] })}</>);
+  expect(view.container).toBeEmptyDOMElement();
+  cleanup();
 });

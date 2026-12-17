@@ -295,9 +295,13 @@ export function validateContract(req: {
  * ticker polls this and de-duplicates by event id; there is no cursor because
  * the dashboard always wants the newest slice.
  */
-export function getRecentEvents(limit = 50): Promise<RecentEventsResponse> {
+export function getRecentEvents(
+  limit = 50,
+  signal?: AbortSignal
+): Promise<RecentEventsResponse> {
   return fetchJson<RecentEventsResponse>(
-    `${API_URL}/api/v1/events/recent?limit=${limit}`
+    `${API_URL}/api/v1/events/recent?limit=${limit}`,
+    signal ? { signal } : undefined
   );
 }
 
@@ -306,9 +310,13 @@ export function getRecentEvents(limit = 50): Promise<RecentEventsResponse> {
  * ordered hottest first. Backs both the sparklines and the hot-contracts
  * leaderboard in a single request.
  */
-export function getLiveActivity(minutes = 30): Promise<LiveActivityResponse> {
+export function getLiveActivity(
+  minutes = 30,
+  signal?: AbortSignal
+): Promise<LiveActivityResponse> {
   return fetchJson<LiveActivityResponse>(
-    `${API_URL}/api/v1/stats/activity?minutes=${minutes}`
+    `${API_URL}/api/v1/stats/activity?minutes=${minutes}`,
+    signal ? { signal } : undefined
   );
 }
 
