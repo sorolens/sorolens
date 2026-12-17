@@ -212,7 +212,9 @@ describe("alertQueue — persistence across browser sessions", () => {
       enqueuedAt: originalPending!.enqueuedAt,
       dismissed: false,
     });
-    expect(afterReopen.find((a) => a.id === "session-dismissed")).toBeUndefined();
+    expect(
+      afterReopen.find((a) => a.id === "session-dismissed")
+    ).toBeUndefined();
     expect(await getPendingCount()).toBe(1);
 
     // Re-delivering both IDs in the new session must neither resurrect the
