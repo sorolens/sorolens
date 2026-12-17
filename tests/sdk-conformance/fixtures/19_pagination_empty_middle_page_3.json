@@ -1,0 +1,38 @@
+{
+  "id": "19_pagination_empty_middle_page_3",
+  "description": "Three-page pagination sequence (page 3 of 3): final event after empty middle page with terminal cursor",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/contracts/CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4/events?cursor=cursor_empty_mid_3&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "events": [
+        {
+          "id": "evt_empty_mid_page_3",
+          "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          "network": "testnet",
+          "ledger": 1234602,
+          "ledger_closed_at": "2026-01-15T11:00:10Z",
+          "tx_hash": "4a2e8c1d7b5f3a9e6c0d2b4f8a1e7c3d5b9f0a2e6c8d4b1f7a3e9c5d2b0f8a4c",
+          "type": "contract",
+          "topic_xdr": ["AAAAAQ=="],
+          "value_xdr": "AAAAAw==",
+          "topic_decoded": [{ "symbol": "transfer" }],
+          "value_decoded": { "amount": "2500" },
+          "in_successful_call": true
+        }
+      ],
+      "next_cursor": ""
+    }
+  },
+  "expected": {
+    "status": 200,
+    "count": 1,
+    "next_cursor": ""
+  }
+}

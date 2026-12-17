@@ -1,0 +1,38 @@
+{
+  "id": "17_pagination_empty_middle_page_1",
+  "description": "Three-page pagination sequence (page 1 of 3): returns initial event with continuation cursor",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/contracts/CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4/events?limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "events": [
+        {
+          "id": "evt_empty_mid_page_1",
+          "contract_id": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          "network": "testnet",
+          "ledger": 1234600,
+          "ledger_closed_at": "2026-01-15T11:00:00Z",
+          "tx_hash": "9c1f4e7b0d3c6a9f2e5b8d1c4a7f0e3b6d9c2a5f8e1b4d7c0a3f6e9b2d5c8a1f",
+          "type": "contract",
+          "topic_xdr": ["AAAAAQ=="],
+          "value_xdr": "AAAAAg==",
+          "topic_decoded": [{ "symbol": "transfer" }],
+          "value_decoded": { "amount": "1000" },
+          "in_successful_call": true
+        }
+      ],
+      "next_cursor": "cursor_empty_mid_2"
+    }
+  },
+  "expected": {
+    "status": 200,
+    "count": 1,
+    "next_cursor": "cursor_empty_mid_2"
+  }
+}
