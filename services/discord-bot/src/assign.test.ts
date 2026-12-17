@@ -8,9 +8,11 @@ import {
   formatHowToApply,
   formatAvailableSummary,
   formatIssueList,
+  hasIssueRefCandidate,
   hasWaveApplication,
   meetsRoleRules,
   parseIssueList,
+  parseIssueReferences,
   parseIssueRefs,
   processApplication,
   pruneStaleGrants,
@@ -27,6 +29,30 @@ describe("parsing", () => {
   it("reads unique #refs from a message", () => {
     expect(parseIssueRefs("please #812 and #840, #812 again")).toEqual([812, 840]);
     expect(parseIssueRefs("no refs, 812, a#9, &#39;")).toEqual([]);
+  });
+
+  it("preserves owner and repo for full GitHub issue links and keeps bare numbers local", () => {
+    expect(
+      parseIssueReferences(
+        "check https://github.com/sorolens/sorolens-cli/issues/10#issuecomment-5, <https://github.com/sorolens/sorolens/issues/10>, and #11"
+      )
+    ).toEqual([
+      {
+        number: 10,
+        repo: "sorolens/sorolens-cli",
+        url: "https://github.com/sorolens/sorolens-cli/issues/10",
+      },
+      {
+        number: 10,
+        repo: "sorolens/sorolens",
+        url: "https://github.com/sorolens/sorolens/issues/10",
+      },
+      { number: 11, repo: null, url: null },
+    ]);
+    expect(
+      hasIssueRefCandidate("https://github.com/sorolens/sorolens-sdk/issues/42")
+    ).toBe(true);
+    expect(hasIssueRefCandidate("hello world")).toBe(false);
   });
 
   it("parses owner lists with ranges", () => {
@@ -245,6 +271,97 @@ describe("processApplication", () => {
     const r = await processApplication(msg("#10"), deps);
     expect(r).toMatchObject({ outcomes: [{ ok: false }] });
     expect(db.getGrant(10)).toBeNull();
+  });
+
+  it("points companion repository links to the companion URL without touching local assignments", async () => {
+    deps.repo = "sorolens/sorolens";
+
+    const r = await processApplication(
+      msg("https://github.com/sorolens/sorolens-cli/issues/10"),
+      deps
+    );
+    expect(r).toEqual({
+      kind: "processed",
+      exhausted: false,
+      outcomes: [
+        {
+          issue: 10,
+          repo: "sorolens/sorolens-cli",
+          url: "https://github.com/sorolens/sorolens-cli/issues/10",
+          ok: false,
+          reason:
+            "is in `sorolens/sorolens-cli`, not `sorolens/sorolens` — cross-repository assignment is disabled; apply at https://github.com/sorolens/sorolens-cli/issues/10",
+        },
+      ],
+    });
+
+    // Local issue #10 must remain untouched and no cross-repo assignment attempted.
+    expect(db.getGrant(10)).toBeNull();
+    expect(issues.get(10)!.assignees).toEqual([]);
+    expect(deps.getIssue).not.toHaveBeenCalled();
+    expect(deps.addAssignee).not.toHaveBeenCalled();
+
+    const response = describeResponse(
+      r as Exclude<typeof r, { kind: "ignore" }>
+    );
+    expect(response.reaction).toBe("❌");
+    expect(response.reply).toContain("sorolens/sorolens-cli#10");
+    expect(response.reply).toContain(
+      "https://github.com/sorolens/sorolens-cli/issues/10"
+    );
+  });
+
+  it("resolves local repository links alongside bare #123 references and keeps companion links separate", async () => {
+    deps.repo = "sorolens/sorolens";
+
+    const r = await processApplication(
+      msg(
+        "https://github.com/sorolens/sorolens-sdk/issues/10 https://github.com/sorolens/sorolens/issues/10 #11"
+      ),
+      deps
+    );
+
+    expect(r).toEqual({
+      kind: "processed",
+      exhausted: false,
+      outcomes: [
+        {
+          issue: 10,
+          repo: "sorolens/sorolens-sdk",
+          url: "https://github.com/sorolens/sorolens-sdk/issues/10",
+          ok: false,
+          reason:
+            "is in `sorolens/sorolens-sdk`, not `sorolens/sorolens` — cross-repository assignment is disabled; apply at https://github.com/sorolens/sorolens-sdk/issues/10",
+        },
+        { issue: 10, ok: true, url: "https://gh/10" },
+        { issue: 11, ok: true, url: "https://gh/11" },
+      ],
+    });
+
+    expect(db.listGrantsFor("u1").map((g) => g.issueNumber)).toEqual([10, 11]);
+    expect(deps.addAssignee).toHaveBeenCalledTimes(2);
+    expect(deps.addAssignee).toHaveBeenNthCalledWith(
+      1,
+      "sorolens/sorolens",
+      10,
+      "alice"
+    );
+    expect(deps.addAssignee).toHaveBeenNthCalledWith(
+      2,
+      "sorolens/sorolens",
+      11,
+      "alice"
+    );
+
+    const response = describeResponse(
+      r as Exclude<typeof r, { kind: "ignore" }>
+    );
+    expect(response.reaction).toBe("✅");
+    expect(response.reply).toContain("✅ #10 is assigned to you.");
+    expect(response.reply).toContain("✅ #11 is assigned to you.");
+    expect(response.reply).toContain(
+      "https://github.com/sorolens/sorolens-sdk/issues/10"
+    );
   });
 });
 
