@@ -24,11 +24,22 @@ type EndpointMetrics struct {
 	State               string        `json:"state"`
 }
 
+const probeInterval = 10 * time.Second
+
 // ProviderPool manages multiple RPC clients with health-weighted selection and circuit breaking.
 type ProviderPool struct {
 	mu        sync.Mutex
 	clients   []*pooledClient
 	maxBreaks int
+	// now is injectable so tests control probe and recovery timing without sleeps.
+	now func() time.Time
+}
+
+func (p *ProviderPool) nowTime() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
 }
 
 type pooledClient struct {
@@ -59,6 +70,7 @@ func NewProviderPool(endpoints []ProviderEndpoint, opts ...Option) *ProviderPool
 		}
 		return &ProviderPool{
 			clients: pClients,
+			now:     time.Now,
 		}
 	}
 	return holdingNewPool(endpoints, opts...)
@@ -69,11 +81,12 @@ func (p *ProviderPool) Metrics() []EndpointMetrics {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	now := p.nowTime()
 	var res []EndpointMetrics
 	for _, pc := range p.clients {
 		state := "healthy"
 		if pc.isTripped.Load() {
-			if time.Since(time.Unix(0, pc.trippedAt.Load())) > 10*time.Second {
+			if now.Sub(time.Unix(0, pc.trippedAt.Load())) > probeInterval {
 				state = "probing"
 			} else {
 				state = "tripped"
@@ -106,13 +119,13 @@ func (p *ProviderPool) SelectBestClient(minLedger uint32) (*Client, error) {
 	var best *pooledClient
 	bestScore := int64(-1)
 
-	now := time.Now()
+	now := p.nowTime()
 
 	for _, pc := range p.clients {
 		// Check circuit breaker
 		if pc.isTripped.Load() {
-			// Probe periodically after 10 seconds
-			if now.Sub(time.Unix(0, pc.trippedAt.Load())) > 10*time.Second {
+			// Probe periodically after the recovery interval.
+			if now.Sub(time.Unix(0, pc.trippedAt.Load())) > probeInterval {
 				// allow probe
 			} else {
 				continue
@@ -172,7 +185,7 @@ func (p *ProviderPool) RecordResult(endpoint string, duration time.Duration, err
 				fails := pc.consecutiveFailures.Add(1)
 				if fails >= 3 {
 					pc.isTripped.Store(true)
-					pc.trippedAt.Store(time.Now().UnixNano())
+					pc.trippedAt.Store(p.nowTime().UnixNano())
 				}
 			} else {
 				pc.successfulCalls.Add(1)
