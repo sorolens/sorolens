@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,7 +36,11 @@ func invocationsTestServer(t *testing.T) *httptest.Server {
 		switch r.URL.Path {
 		case "/api/v1/contracts/" + invTestContract + "/invocations":
 			q := r.URL.Query()
-			if q.Get("status") != "FAILED" || q.Get("function_name") != "transfer" || q.Get("limit") != "5" {
+			if q.Get("failure_category") != "" {
+				if q.Get("failure_category") != "contract_error" || q.Get("function_name") != "transfer" {
+					t.Errorf("unexpected failure-category query: %s", r.URL.RawQuery)
+				}
+			} else if q.Get("status") != "FAILED" || q.Get("function_name") != "transfer" || q.Get("limit") != "5" {
 				t.Errorf("unexpected query: %s", r.URL.RawQuery)
 			}
 			_ = json.NewEncoder(w).Encode(client.InvocationsResponse{Invocations: []client.Invocation{sampleInvocation()}})
@@ -97,6 +102,67 @@ func TestInvocationsRejectsBadFlags(t *testing.T) {
 		if _, err := captureOutput(t, rootCmd.Execute); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
+	}
+}
+
+func TestInvocationsFailureCategoryFilter(t *testing.T) {
+	srv := invocationsTestServer(t)
+	defer srv.Close()
+	defer func() {
+		invocationsFailureCategory = ""
+		invocationsStatus = ""
+		invocationsFn = ""
+		invocationsLimit = 50
+	}()
+	rootCmd.SetArgs([]string{
+		"invocations", invTestContract,
+		"--failure-category", "Contract_Error",
+		"--fn", "transfer",
+		"--api-url", srv.URL, "--no-color",
+	})
+	if _, err := captureOutput(t, rootCmd.Execute); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestInvocationsFailureCategoryRejectsSuccessOnlyStatus(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	defer func() {
+		invocationsFailureCategory = ""
+		invocationsStatus = ""
+	}()
+	rootCmd.SetArgs([]string{
+		"invocations", invTestContract,
+		"--failure-category", "contract_error",
+		"--status", "SUCCESS",
+		"--api-url", srv.URL,
+	})
+	_, err := captureOutput(t, rootCmd.Execute)
+	if err == nil || !strings.Contains(err.Error(), "--failure-category") {
+		t.Fatalf("error = %v, want failure-category conflict", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("server received %d requests, want 0", calls.Load())
+	}
+}
+
+func TestInvocationsRejectsUnknownFailureCategory(t *testing.T) {
+	defer func() {
+		invocationsFailureCategory = ""
+		invocationsStatus = ""
+	}()
+	rootCmd.SetArgs([]string{
+		"invocations", invTestContract,
+		"--failure-category", "out_of_gas",
+		"--api-url", "http://127.0.0.1:1",
+	})
+	if _, err := captureOutput(t, rootCmd.Execute); err == nil || !strings.Contains(err.Error(), "failure-category") {
+		t.Fatalf("error = %v, want invalid failure-category", err)
 	}
 }
 

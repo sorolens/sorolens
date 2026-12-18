@@ -921,7 +921,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get a group with its member contracts */
+    /**
+     * Get a group with its member contracts
+     * @description Returns the group and its member contracts. Pass `format=csv` or
+     *     `Accept: text/csv` to download the same membership as CSV, with one
+     *     row per member contract and a stable header.
+     */
     get: operations["getGroup"];
     put?: never;
     post?: never;
@@ -6909,7 +6914,10 @@ export interface operations {
   };
   getGroup: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Response format. Accept: text/csv also selects CSV. */
+        format?: "json" | "csv";
+      };
       header: {
         /** @description Caller user ID. */
         "X-User-ID": components["parameters"]["UserIDHeader"];
@@ -6929,10 +6937,12 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["GroupDetail"];
+          "text/csv": string;
         };
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
