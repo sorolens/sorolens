@@ -5,6 +5,8 @@ import {
   COMPARE_METRICS,
   bestFor,
   deltaTone,
+  differenceFromBaseline,
+  formatSignedDifference,
   metricValue,
   worsePercent,
 } from "@/lib/compare";
@@ -49,6 +51,10 @@ interface CompareColumnProps {
   entry: CompareContractEntry;
   /** All compared entries, used to derive the best value per metric. */
   entries: CompareContractEntry[];
+  /** Chosen baseline contract, when the comparison has one. */
+  baseline?: CompareContractEntry | null;
+  /** True when this column is the chosen baseline. */
+  isBaseline?: boolean;
 }
 
 /**
@@ -56,7 +62,12 @@ interface CompareColumnProps {
  * status badges, an event-volume sparkline, and the metric rows with
  * amber/red highlighting when a metric is >20% / >50% worse than the best.
  */
-export function CompareColumn({ entry, entries }: CompareColumnProps) {
+export function CompareColumn({
+  entry,
+  entries,
+  baseline = null,
+  isBaseline = false,
+}: CompareColumnProps) {
   const label = entry.label || entry.id;
 
   return (
@@ -73,7 +84,17 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
             {entry.id}
           </p>
         </div>
-        <StatusBadge status={entry.status} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <StatusBadge status={entry.status} />
+          {isBaseline && (
+            <span
+              data-testid="compare-baseline-badge"
+              className="rounded-full border border-[var(--color-accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-accent)]"
+            >
+              Baseline
+            </span>
+          )}
+        </div>
       </div>
 
       <NetworkBadge network={entry.network} />
@@ -96,6 +117,9 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
           const best = bestFor(spec, entries);
           const tone = deltaTone(value, best, spec.higherIsBetter);
           const pct = worsePercent(value, best, spec.higherIsBetter);
+          const baselineValue =
+            baseline && !isBaseline ? metricValue(baseline, spec) : null;
+          const difference = differenceFromBaseline(value, baselineValue);
           const toneClass =
             tone === "danger"
               ? "text-[var(--color-danger)]"
@@ -126,6 +150,14 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
                     data-testid={`delta-${spec.key}`}
                   >
                     {Math.round(pct * 100)}% worse
+                  </span>
+                )}
+                {difference !== null && (
+                  <span
+                    className="block text-[10px] tabular-nums text-[var(--color-text-secondary)]"
+                    data-testid={`difference-${spec.key}`}
+                  >
+                    {formatSignedDifference(difference, spec)} vs baseline
                   </span>
                 )}
               </dd>

@@ -114,6 +114,49 @@ export function metricValue(
   return spec.pick(entry);
 }
 
+export interface BaselineDifference {
+  /** value - baseline; finite whenever both inputs are finite numbers. */
+  absolute: number;
+  /** Relative change against the baseline; null when the baseline is zero. */
+  percent: number | null;
+}
+
+/**
+ * Signed difference for one metric relative to a baseline contract. Missing or
+ * non-finite inputs return null, and a zero baseline keeps the absolute
+ * difference while leaving the denominator-based percent null.
+ */
+export function differenceFromBaseline(
+  value: number | null,
+  baseline: number | null
+): BaselineDifference | null {
+  if (value === null || baseline === null) return null;
+  if (!Number.isFinite(value) || !Number.isFinite(baseline)) return null;
+  const absolute = value - baseline;
+  if (!Number.isFinite(absolute)) return null;
+  const percent = baseline === 0 ? null : absolute / Math.abs(baseline);
+  return {
+    absolute,
+    percent: percent !== null && Number.isFinite(percent) ? percent : null,
+  };
+}
+
+/** Format a signed difference using the metric's own value formatter. */
+export function formatSignedDifference(
+  difference: BaselineDifference,
+  spec: CompareMetricSpec
+): string {
+  const magnitude = spec.format(Math.abs(difference.absolute));
+  const sign = difference.absolute > 0 ? "+" : difference.absolute < 0 ? "-" : "";
+  const signed = `${sign}${magnitude}`;
+  if (difference.percent === null) return signed;
+  const pct = difference.percent * 100;
+  const pctSign = pct > 0 ? "+" : pct < 0 ? "-" : "";
+  return `${signed} (${pctSign}${Math.abs(pct).toLocaleString(undefined, {
+    maximumFractionDigits: 1,
+  })}%)`;
+}
+
 /** Best value for a metric across the compared contracts, or null. */
 export function bestFor(
   spec: CompareMetricSpec,

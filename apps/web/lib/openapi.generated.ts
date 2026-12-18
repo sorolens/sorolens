@@ -2069,6 +2069,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "topic",
+            in: "query",
+            required: false,
+            description:
+              "Exact decoded topic name to match against event schemas.",
+            type: "string",
+          },
         ],
       },
     },
@@ -3310,6 +3318,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "path",
             required: true,
             description: "Contract ID (starts with C).",
+            type: "string",
+          },
+          {
+            name: "topic",
+            in: "query",
+            required: false,
+            description:
+              "Exact decoded topic name to match against event schemas.",
             type: "string",
           },
         ],

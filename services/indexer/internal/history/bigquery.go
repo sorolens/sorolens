@@ -126,6 +126,7 @@ func (r *BigQueryReader) Rows(ctx context.Context, sql string, params map[string
 		return nil, err
 	}
 	var rows []HubbleRow
+	seenTokens := make(map[string]struct{})
 	for {
 		if resp.Error != nil {
 			return nil, fmt.Errorf("hubble: query failed: %s", resp.Error.Message)
@@ -139,6 +140,10 @@ func (r *BigQueryReader) Rows(ctx context.Context, sql string, params map[string
 			if resp.PageToken == "" {
 				return rows, nil
 			}
+			if _, seen := seenTokens[resp.PageToken]; seen {
+				return nil, fmt.Errorf("hubble: bigquery page token %q repeated; aborting paginated result", resp.PageToken)
+			}
+			seenTokens[resp.PageToken] = struct{}{}
 		} else if err := r.wait(ctx); err != nil {
 			return nil, err
 		}

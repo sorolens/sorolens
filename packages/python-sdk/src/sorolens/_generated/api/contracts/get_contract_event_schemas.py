@@ -8,18 +8,27 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.contract_event_schemas_response import ContractEventSchemasResponse
 from ...models.error import Error
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
+    *,
+    topic: str | Unset = UNSET,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    params["topic"] = topic
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/api/v1/contracts/{id}/event-schemas".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -64,14 +73,16 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    topic: str | Unset = UNSET,
 ) -> Response[ContractEventSchemasResponse | Error]:
     """Get inferred and declared event schemas for a contract
 
      Returns inferred event schemas observed from indexed events emitted by the contract, complemented by
-    any declared SEP-48 interface specs.
+    any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
 
     Args:
         id (str):
+        topic (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -83,6 +94,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        topic=topic,
     )
 
     response = client.get_httpx_client().request(
@@ -96,14 +108,16 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    topic: str | Unset = UNSET,
 ) -> ContractEventSchemasResponse | Error | None:
     """Get inferred and declared event schemas for a contract
 
      Returns inferred event schemas observed from indexed events emitted by the contract, complemented by
-    any declared SEP-48 interface specs.
+    any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
 
     Args:
         id (str):
+        topic (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -116,6 +130,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        topic=topic,
     ).parsed
 
 
@@ -123,14 +138,16 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    topic: str | Unset = UNSET,
 ) -> Response[ContractEventSchemasResponse | Error]:
     """Get inferred and declared event schemas for a contract
 
      Returns inferred event schemas observed from indexed events emitted by the contract, complemented by
-    any declared SEP-48 interface specs.
+    any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
 
     Args:
         id (str):
+        topic (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -142,6 +159,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        topic=topic,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -153,14 +171,16 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    topic: str | Unset = UNSET,
 ) -> ContractEventSchemasResponse | Error | None:
     """Get inferred and declared event schemas for a contract
 
      Returns inferred event schemas observed from indexed events emitted by the contract, complemented by
-    any declared SEP-48 interface specs.
+    any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
 
     Args:
         id (str):
+        topic (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -174,5 +194,6 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            topic=topic,
         )
     ).parsed
