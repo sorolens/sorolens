@@ -3547,6 +3547,11 @@ export interface components {
       tags: string[];
     };
     BatchContractsRequest: {
+      /**
+       * @description Validate and return eligible_ids and skipped_ids in request order without applying either action. Repeated IDs appear once; affected is zero.
+       * @default false
+       */
+      preview: boolean;
       /** @description Contract IDs to act on (at most 100; duplicates are ignored). */
       ids: string[];
       /**
@@ -3566,9 +3571,15 @@ export interface components {
       requested: number;
       /**
        * Format: int64
-       * @description Number of contracts actually changed (unknown IDs are ignored).
+       * @description Number of contracts actually changed (unknown IDs are ignored). Always zero in preview mode.
        */
       affected: number;
+      /** @description Present and true for a preview response. */
+      preview?: boolean;
+      /** @description Existing contract IDs eligible for the action, present in preview mode. Preserves first occurrence order. */
+      eligible_ids?: string[];
+      /** @description Unknown contract IDs skipped by the action, present in preview mode. Preserves first occurrence order. */
+      skipped_ids?: string[];
     };
     Event: {
       id: string;
@@ -6079,6 +6090,8 @@ export interface operations {
         durability?: "temporary" | "persistent" | "instance";
         /** @description Storage entry status filter. */
         status?: "live" | "archived" | "deleted";
+        /** @description Nonnegative ledger horizon. Selects live entries whose live_until_ledger is inclusively between the contract's last synced ledger and that ledger plus the horizon, before cursor pagination. Missing or zero synced ledger yields an empty page. Zero horizon selects entries expiring at the synced ledger. */
+        expiring_within?: number;
       };
       header?: never;
       path: {
@@ -10416,6 +10429,10 @@ export interface operations {
         cursor?: components["parameters"]["AlertCursor"];
         /** @description Maximum results to return (default 100). */
         limit?: number;
+        /** @description Inclusive lower ledger bound for the flat=true feed; must not exceed to. */
+        from?: number;
+        /** @description Inclusive upper ledger bound for the flat=true feed; must not precede from. */
+        to?: number;
       };
       header?: never;
       path?: never;

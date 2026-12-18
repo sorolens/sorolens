@@ -152,7 +152,12 @@ func (m *MockStore) ListAlerts(ctx context.Context, contractID, severity, networ
 	return m.ListAlertsWithState(ctx, contractID, severity, network, "", cursor, limit)
 }
 
-func (m *MockStore) ListAlertsWithState(_ context.Context, contractID, severity, network, state, cursor string, limit int) ([]ContractAlert, string, error) {
+func (m *MockStore) ListAlertsWithState(_ context.Context, contractID, severity, network, state, cursor string, limit int, ledgerRange ...AlertLedgerRange) ([]ContractAlert, string, error) {
+	var bounds AlertLedgerRange
+	if len(ledgerRange) > 0 {
+		bounds = ledgerRange[0]
+	}
+
 	// Same page-size bounds as the postgres implementation.
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -171,6 +176,9 @@ func (m *MockStore) ListAlertsWithState(_ context.Context, contractID, severity,
 	out := make([]ContractAlert, 0)
 	for i := len(m.alerts) - 1; i >= 0; i-- {
 		a := m.alerts[i]
+		if (bounds.From != 0 && a.Ledger < int64(bounds.From)) || (bounds.To != 0 && a.Ledger > int64(bounds.To)) {
+			continue
+		}
 		if contractID != "" && a.ContractID != contractID {
 			continue
 		}

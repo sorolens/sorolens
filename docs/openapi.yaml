@@ -1320,6 +1320,19 @@ paths:
             type: string
             enum: [live, archived, deleted]
           description: Storage entry status filter.
+        - name: expiring_within
+          in: query
+          required: false
+          description: >-
+            Nonnegative ledger horizon. Selects live entries whose live_until_ledger is
+            inclusively between the contract's last synced ledger and that ledger plus
+            the horizon, before cursor pagination. Missing or zero synced ledger yields
+            an empty page. Zero horizon selects entries expiring at the synced ledger.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 4294967295
       responses:
         "200":
           description: Page of storage entries
@@ -6061,6 +6074,24 @@ paths:
             minimum: 1
             maximum: 500
           description: Maximum results to return (default 100).
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower ledger bound for the flat=true feed; must not exceed to.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper ledger bound for the flat=true feed; must not precede from.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
       responses:
         "200":
           description: Alert groups (or raw alerts when flat=true)
@@ -7632,6 +7663,10 @@ components:
       type: object
       required: [ids, action]
       properties:
+        preview:
+          type: boolean
+          default: false
+          description: Validate and return eligible_ids and skipped_ids in request order without applying either action. Repeated IDs appear once; affected is zero.
         ids:
           type: array
           minItems: 1
@@ -7666,7 +7701,20 @@ components:
         affected:
           type: integer
           format: int64
-          description: Number of contracts actually changed (unknown IDs are ignored).
+          description: Number of contracts actually changed (unknown IDs are ignored). Always zero in preview mode.
+        preview:
+          type: boolean
+          description: Present and true for a preview response.
+        eligible_ids:
+          type: array
+          description: Existing contract IDs eligible for the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
+        skipped_ids:
+          type: array
+          description: Unknown contract IDs skipped by the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
 
     Event:
       type: object
