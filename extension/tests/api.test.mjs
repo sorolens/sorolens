@@ -219,6 +219,33 @@ test("listWatchlist maps items to contract ids", async () => {
   }
 });
 
+test("listAlertsFlat sends the cursor and exposes the next cursor", async () => {
+  const fetchStub = installFetch(() =>
+    jsonResponse(200, {
+      alerts: [{ contract_id: CONTRACT_ID }],
+      next_cursor: "next-page",
+    })
+  );
+  try {
+    const page = await client().listAlertsFlat({
+      limit: 7,
+      cursor: "current-page",
+    });
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(fetchStub.calls[0].url.searchParams.get("flat"), "true");
+    assert.equal(fetchStub.calls[0].url.searchParams.get("limit"), "7");
+    assert.equal(
+      fetchStub.calls[0].url.searchParams.get("cursor"),
+      "current-page"
+    );
+    assert.equal(page.alerts.length, 1);
+    assert.equal(page.nextCursor, "next-page");
+    assert.equal(page.next_cursor, "next-page");
+  } finally {
+    fetchStub.restore();
+  }
+});
+
 test("describeError explains the common HTTP failures", () => {
   assert.equal(
     describeError(new SorolensApiError("nope", { status: 401 })),

@@ -37,13 +37,17 @@ var invocationsListCmd = &cobra.Command{
 }
 
 var (
-	invocationsStatus string
-	invocationsFn     string
-	invocationsLimit  int
+	invocationsStatus          string
+	invocationsFn              string
+	invocationsFailureCategory string
+	invocationsLimit           int
 )
 
 // validInvocationStatuses are the status filter values the API accepts.
 var validInvocationStatuses = []string{"SUCCESS", "FAILED", "NOT_FOUND"}
+
+// validFailureCategories mirrors docs/openapi.yaml's FailureCategory enum.
+var validFailureCategories = []string{"budget_exceeded", "contract_error", "auth_failure", "storage", "wasm_trap", "other"}
 
 // txHashPattern matches a Soroban transaction hash: 64 hex characters.
 var txHashPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -53,6 +57,7 @@ func init() {
 	for _, c := range []*cobra.Command{invocationsCmd, invocationsListCmd} {
 		c.Flags().StringVar(&invocationsStatus, "status", "", "Filter by status ("+strings.Join(validInvocationStatuses, ", ")+")")
 		c.Flags().StringVar(&invocationsFn, "fn", "", "Filter by function name")
+		c.Flags().StringVar(&invocationsFailureCategory, "failure-category", "", "Filter failed invocations by category ("+strings.Join(validFailureCategories, ", ")+")")
 		c.Flags().IntVar(&invocationsLimit, "limit", 50, "Maximum number of invocations to list")
 	}
 	rootCmd.AddCommand(invocationsCmd)
@@ -70,13 +75,23 @@ func runInvocations(cmd *cobra.Command, args []string) error {
 	if status != "" && !containsString(validInvocationStatuses, status) {
 		return fmt.Errorf("invalid --status %q: must be one of %s", invocationsStatus, strings.Join(validInvocationStatuses, ", "))
 	}
+	failureCategory := strings.ToLower(strings.TrimSpace(invocationsFailureCategory))
+	if failureCategory != "" {
+		if !containsString(validFailureCategories, failureCategory) {
+			return fmt.Errorf("invalid --failure-category %q: must be one of %s", invocationsFailureCategory, strings.Join(validFailureCategories, ", "))
+		}
+		if status != "" && status != "FAILED" {
+			return fmt.Errorf("--failure-category only applies to failed invocations: use --status FAILED or omit --status (got --status %s)", status)
+		}
+	}
 
 	c := newClient(globalConfig.Timeout)
 	stop := startSpinner("Fetching invocations...")
 	resp, err := c.ListInvocations(cmd.Context(), contractID, client.ListInvocationsOpts{
-		Status: status,
-		Fn:     strings.TrimSpace(invocationsFn),
-		Limit:  invocationsLimit,
+		Status:          status,
+		Fn:              strings.TrimSpace(invocationsFn),
+		FailureCategory: failureCategory,
+		Limit:           invocationsLimit,
 	})
 	stop()
 	if err != nil {

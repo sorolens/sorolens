@@ -56,16 +56,17 @@ type ListEventsOpts struct {
 type ListContractsOpts struct {
 	Network string
 	Status  string
-	Limit  int
-	Cursor string
+	Limit   int
+	Cursor  string
 }
 
 // ListInvocationsOpts holds optional filters for listing invocations.
 type ListInvocationsOpts struct {
-	Status string
-	Fn     string
-	Limit  int
-	Cursor string
+	Status          string
+	Fn              string
+	FailureCategory string
+	Limit           int
+	Cursor          string
 }
 
 // ListAlertsOpts holds optional filters for listing watchdog alerts.
@@ -208,6 +209,9 @@ func (c *Client) ListInvocations(ctx context.Context, contractID string, opts Li
 		// The per-contract endpoint filters on function_name (docs/openapi.yaml);
 		// only the global /api/v1/invocations list uses the short "fn".
 		q.Set("function_name", opts.Fn)
+	}
+	if opts.FailureCategory != "" {
+		q.Set("failure_category", opts.FailureCategory)
 	}
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))
