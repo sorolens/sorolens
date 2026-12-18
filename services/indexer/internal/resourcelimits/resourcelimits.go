@@ -85,51 +85,45 @@ type Utilisation struct {
 	MaxRatio             float64 `json:"max_ratio"`
 	NearLimit            bool    `json:"near_limit"`
 	DominantResource     string  `json:"dominant_resource"`
+	DominantUsed         int64   `json:"dominant_used"`
+	DominantLimit        int64   `json:"dominant_limit"`
 }
 
 // ComputeUtilisation evaluates resource usage against the given network limits.
+// Only resources with a positive configured limit take part in the selection;
+// absent limits stay at ratio zero rather than being guessed. Ties are resolved
+// deterministically in the declaration order: cpu, memory, read, write.
 func ComputeUtilisation(usage ResourceUsage, limits NetworkLimits, threshold float64) Utilisation {
 	if threshold <= 0 {
 		threshold = DefaultThreshold
 	}
 
-	maxCPU := limits.MaxCPUInstructions
-	if maxCPU <= 0 {
-		maxCPU = DefaultMaxCPUInstructions
-	}
-	maxMem := limits.MaxMemoryBytes
-	if maxMem <= 0 {
-		maxMem = DefaultMaxMemoryBytes
-	}
-	maxRead := limits.MaxLedgerReadByte
-	if maxRead <= 0 {
-		maxRead = DefaultMaxLedgerReadByte
-	}
-	maxWrite := limits.MaxLedgerWriteByte
-	if maxWrite <= 0 {
-		maxWrite = DefaultMaxLedgerWriteByte
-	}
+	cpuRatio := ratio(usage.CPUInstructions, limits.MaxCPUInstructions)
+	memRatio := ratio(usage.MemoryBytes, limits.MaxMemoryBytes)
+	readRatio := ratio(usage.LedgerReadByte, limits.MaxLedgerReadByte)
+	writeRatio := ratio(usage.LedgerWriteByte, limits.MaxLedgerWriteByte)
 
-	cpuRatio := float64(usage.CPUInstructions) / float64(maxCPU)
-	memRatio := float64(usage.MemoryBytes) / float64(maxMem)
-	readRatio := float64(usage.LedgerReadByte) / float64(maxRead)
-	writeRatio := float64(usage.LedgerWriteByte) / float64(maxWrite)
-
-	maxRatio := cpuRatio
-	dominant := "cpu_instructions"
-
-	if memRatio > maxRatio {
-		maxRatio = memRatio
-		dominant = "memory_bytes"
+	var (
+		maxRatio      float64
+		dominant      string
+		dominantUsed  int64
+		dominantLimit int64
+	)
+	consider := func(name string, used, limit int64, r float64) {
+		if limit <= 0 {
+			return
+		}
+		if dominant == "" || r > maxRatio {
+			maxRatio = r
+			dominant = name
+			dominantUsed = used
+			dominantLimit = limit
+		}
 	}
-	if readRatio > maxRatio {
-		maxRatio = readRatio
-		dominant = "ledger_read_byte"
-	}
-	if writeRatio > maxRatio {
-		maxRatio = writeRatio
-		dominant = "ledger_write_byte"
-	}
+	consider("cpu_instructions", usage.CPUInstructions, limits.MaxCPUInstructions, cpuRatio)
+	consider("memory_bytes", usage.MemoryBytes, limits.MaxMemoryBytes, memRatio)
+	consider("ledger_read_byte", usage.LedgerReadByte, limits.MaxLedgerReadByte, readRatio)
+	consider("ledger_write_byte", usage.LedgerWriteByte, limits.MaxLedgerWriteByte, writeRatio)
 
 	return Utilisation{
 		CPUInstructionsRatio: cpuRatio,
@@ -139,7 +133,16 @@ func ComputeUtilisation(usage ResourceUsage, limits NetworkLimits, threshold flo
 		MaxRatio:             maxRatio,
 		NearLimit:            maxRatio >= threshold,
 		DominantResource:     dominant,
+		DominantUsed:         dominantUsed,
+		DominantLimit:        dominantLimit,
 	}
+}
+
+func ratio(used, limit int64) float64 {
+	if limit <= 0 {
+		return 0
+	}
+	return float64(used) / float64(limit)
 }
 
 // Alert is emitted when an invocation comes near the resource limit.
@@ -191,8 +194,8 @@ func (d *Detector) CheckInvocation(ctx context.Context, contractID, txHash, netw
 	}
 
 	msg := fmt.Sprintf(
-		"resource limit near-miss: invocation %s on contract %s reached %.1f%% of network %s limit (dominant: %s)",
-		txHash, contractID, util.MaxRatio*100, network, util.DominantResource,
+		"resource limit near-miss: invocation %s on contract %s reached %.1f%% of network %s limit (limiting resource: %s, used %d of limit %d)",
+		txHash, contractID, util.MaxRatio*100, network, util.DominantResource, util.DominantUsed, util.DominantLimit,
 	)
 
 	return &Alert{

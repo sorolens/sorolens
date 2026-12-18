@@ -440,6 +440,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description:
+              "Export format (default json). markdown returns one heading per note.",
+            type: "string",
+            default: "json",
+          },
         ],
       },
       post: {

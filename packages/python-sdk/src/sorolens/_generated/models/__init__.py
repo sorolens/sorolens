@@ -218,6 +218,7 @@ from .list_contract_health_checks_response_200 import (
 from .list_contract_invocations_network import ListContractInvocationsNetwork
 from .list_contract_invocations_response_200 import ListContractInvocationsResponse200
 from .list_contract_invocations_status import ListContractInvocationsStatus
+from .list_contract_notes_format import ListContractNotesFormat
 from .list_contract_storage_durability import ListContractStorageDurability
 from .list_contract_storage_network import ListContractStorageNetwork
 from .list_contract_storage_response_200 import ListContractStorageResponse200
@@ -607,6 +608,7 @@ __all__ = (
     "ListContractInvocationsNetwork",
     "ListContractInvocationsResponse200",
     "ListContractInvocationsStatus",
+    "ListContractNotesFormat",
     "ListContractStorageDurability",
     "ListContractStorageNetwork",
     "ListContractStorageResponse200",
