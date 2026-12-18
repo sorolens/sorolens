@@ -24,7 +24,7 @@ func (m *mockRedisClient) Expire(ctx context.Context, key string, expiration tim
 	return true, nil
 }
 
-func newTestHandler(ms *store.MockStore, dbHealthy, redisHealthy bool) http.Handler {
+func newTestHandler(ms handler.APIStore, dbHealthy, redisHealthy bool) http.Handler {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	h := &handler.Handler{
 		Store:       ms,

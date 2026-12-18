@@ -11041,6 +11041,8 @@ export interface operations {
       query?: {
         /** @description Number of trailing months to include (default 12). */
         months?: number;
+        /** @description Inclusive YYYY-MM month to end the history window at. */
+        through_month?: string;
       };
       header?: never;
       path: {

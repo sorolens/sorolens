@@ -146,4 +146,73 @@ describe("EventsTable copy JSON button", () => {
     fireEvent.click(screen.getByText("Inspect ScVal Tree & Raw XDR"));
     expect(screen.getByTestId("event-inspector-drawer")).toBeInTheDocument();
   });
+
+  it("keeps selection across appended pages and copies full IDs in display order", async () => {
+    const pageOne = [
+      EVENT,
+      { ...EVENT, id: "evt_2", tx_hash: "page-one-second" },
+    ];
+    const pageTwo = [
+      ...pageOne,
+      { ...EVENT, id: "evt_3", tx_hash: "page-two" },
+    ];
+    const view = renderEventsTable(pageOne);
+
+    fireEvent.click(screen.getByTestId("select-event-evt_1"));
+    view.rerender(
+      <LocaleProvider>
+        <EventsTable events={pageTwo} />
+      </LocaleProvider>
+    );
+    expect(screen.getByTestId("select-event-evt_1")).toBeChecked();
+
+    fireEvent.click(screen.getByTestId("select-event-evt_3"));
+    fireEvent.click(screen.getByTestId("copy-selected-event-ids"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("evt_1\nevt_3"));
+  });
+
+  it("copies a duplicate selected row ID only once", async () => {
+    renderEventsTable([EVENT, { ...EVENT }]);
+
+    fireEvent.click(screen.getAllByTestId("select-event-evt_1")[0]);
+    fireEvent.click(screen.getByTestId("copy-selected-event-ids"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("evt_1"));
+    expect(screen.getByText("1 selected")).toBeVisible();
+  });
+
+  it("clears selection when switching contract or replacing the dataset", async () => {
+    const view = renderEventsTable([EVENT]);
+    fireEvent.click(screen.getByTestId("select-event-evt_1"));
+    expect(screen.getByTestId("copy-selected-event-ids")).toBeEnabled();
+
+    view.rerender(
+      <LocaleProvider>
+        <EventsTable
+          events={[
+            {
+              ...EVENT,
+              id: "evt_other",
+              contract_id:
+                "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            },
+          ]}
+        />
+      </LocaleProvider>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("copy-selected-event-ids")).toBeDisabled()
+    );
+
+    fireEvent.click(screen.getByTestId("select-event-evt_other"));
+    view.rerender(
+      <LocaleProvider>
+        <EventsTable
+          events={[{ ...EVENT, id: "evt_replaced", tx_hash: "replaced" }]}
+        />
+      </LocaleProvider>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("copy-selected-event-ids")).toBeDisabled()
+    );
+  });
 });
