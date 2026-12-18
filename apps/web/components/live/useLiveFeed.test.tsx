@@ -7,7 +7,7 @@
  */
 
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 
@@ -79,6 +79,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    get: () => true,
+  });
   // The hidden-visibility test replaces this getter; put it back so test
   // order cannot affect the other cases.
   Object.defineProperty(document, "visibilityState", {
@@ -213,5 +218,119 @@ describe("useLiveFeed", () => {
     const before = mockGetRecentEvents.mock.calls.length;
     await new Promise((r) => setTimeout(r, 300));
     expect(mockGetRecentEvents.mock.calls.length).toBe(before);
+  });
+});
+
+function connectivity(online: boolean) {
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    get: () => online,
+  });
+  window.dispatchEvent(new Event(online ? "online" : "offline"));
+}
+
+describe("offline live feed", () => {
+  it("starts offline without requests, resumes once, and pauses again", async () => {
+    vi.useFakeTimers();
+    connectivity(false);
+    const view = render(<Harness refreshMs={1000} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(mockGetRecentEvents).not.toHaveBeenCalled();
+    await act(async () => {
+      connectivity(true);
+      connectivity(true);
+      connectivity(true);
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      connectivity(false);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      connectivity(true);
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(3);
+    view.unmount();
+    await act(async () => {
+      connectivity(true);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("aborts offline work and ignores stale responses after reconnect and unmount", async () => {
+    vi.useFakeTimers();
+    let resolveOld!: (value: { events: ReturnType<typeof event>[] }) => void;
+    mockGetRecentEvents.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        })
+    );
+    const view = render(<Harness refreshMs={1000} />);
+    const signal = mockGetRecentEvents.mock.calls[0][1] as AbortSignal;
+    expect(mockGetLiveActivity.mock.calls[0][1]).toBe(signal);
+    await act(async () => {
+      connectivity(false);
+    });
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      connectivity(true);
+    });
+    expect(screen.getByTestId("ids")).toHaveTextContent("evt_1");
+    await act(async () => {
+      resolveOld({ events: [event("stale")] });
+    });
+    expect(screen.getByTestId("ids")).not.toHaveTextContent("stale");
+    let resolvePending!: (value: {
+      events: ReturnType<typeof event>[];
+    }) => void;
+    mockGetRecentEvents.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve;
+        })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const pendingSignal = mockGetRecentEvents.mock.calls[2][1] as AbortSignal;
+    view.unmount();
+    expect(pendingSignal.aborted).toBe(true);
+    await act(async () => {
+      resolvePending({ events: [event("late")] });
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits for visibility when connectivity returns to a hidden tab", async () => {
+    vi.useFakeTimers();
+    connectivity(false);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    render(<Harness refreshMs={1000} />);
+    await act(async () => {
+      connectivity(true);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(mockGetRecentEvents).not.toHaveBeenCalled();
+    await act(async () => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mockGetRecentEvents).toHaveBeenCalledTimes(1);
   });
 });

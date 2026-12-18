@@ -8,7 +8,7 @@
 
 // Registers jest-dom matchers with vitest, including their types.
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResourceTrendChart } from "./ResourceTrendChart";
 import type { ResourceTrendPoint } from "@/lib/types";
@@ -76,4 +76,62 @@ describe("ResourceTrendChart", () => {
       "avg_fee",
     ]);
   });
+});
+
+it("downloads only the selected series and current window after switching windows", async () => {
+  let downloaded: Blob | undefined;
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL(blob: Blob) {
+        downloaded = blob;
+        return "blob:csv";
+      }
+      static revokeObjectURL = vi.fn();
+    }
+  );
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  try {
+    render(
+      <ResourceTrendChart
+        data={[POINT, { ...POINT, date: "2026-07-30", avg_cpu_insn: 0 }]}
+      />
+    );
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "7" } });
+    expect(screen.getByTestId("line-chart")).toHaveAttribute(
+      "data-points",
+      "7"
+    );
+    fireEvent.click(screen.getByLabelText("Avg memory (bytes)"));
+    fireEvent.click(screen.getByLabelText("Avg fee (stroops)"));
+    expect(screen.getAllByTestId("line")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const read = (blob: Blob) =>
+      new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(blob);
+      });
+    const csv = await read(downloaded!);
+    expect(csv.split("\r\n")).toHaveLength(9);
+    expect(csv).toContain(
+      "timestamp_utc,invocations_count,sample_status,avg_cpu_instructions"
+    );
+    expect(csv).toContain("2026-07-24T00:00:00.000Z,,missing,");
+    expect(csv).toContain("2026-07-30T00:00:00.000Z,2,observed,0");
+    expect(csv).not.toContain("2026-07-03");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(await read(downloaded!)).toContain(
+      "2026-07-03T00:00:00.000Z,2,observed,2000"
+    );
+    fireEvent.click(screen.getByLabelText("Avg CPU (insn)"));
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  } finally {
+    cleanup();
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
