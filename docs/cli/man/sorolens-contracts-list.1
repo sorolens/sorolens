@@ -14,10 +14,15 @@ List the contracts tracked by the Sorolens API on the selected network.
 
 .PP
 Use --network to choose the network (default: testnet), --limit to cap the
-number of rows, and --json for machine-readable output.
+number of rows, and --json for machine-readable output. Use --all-pages to
+follow next_cursor across pages and list every tracked contract.
 
 
 .SH OPTIONS
+\fB--all-pages\fP[=false]
+	Follow cursors to list every tracked contract
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for list
 
@@ -71,6 +76,7 @@ number of rows, and --json for machine-readable output.
 .EX
   sorolens contracts list
   sorolens contracts list --network mainnet --limit 10
+  sorolens contracts list --all-pages
   sorolens contracts list --json
 .EE
 

@@ -440,6 +440,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description:
+              "Export format (default json). markdown returns one heading per note.",
+            type: "string",
+            default: "json",
+          },
         ],
       },
       post: {
@@ -607,6 +616,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description:
               "Upper ledger bound (inclusive). Must not be below `from`.",
             type: "integer",
+          },
+          {
+            name: "in_successful_call",
+            in: "query",
+            required: false,
+            description:
+              "Filter by successful-call status, using the literal true or false. Omit for either status.",
+            type: "string",
           },
         ],
       },
@@ -796,6 +813,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             description: "Storage entry status filter.",
             type: "string",
+          },
+          {
+            name: "expiring_within",
+            in: "query",
+            required: false,
+            description:
+              "Nonnegative ledger horizon. Selects live entries whose live_until_ledger is inclusively between the contract's last synced ledger and that ledger plus the horizon, before cursor pagination. Missing or zero synced ledger yields an empty page. Zero horizon selects entries expiring at the synced ledger.",
+            type: "integer",
           },
         ],
       },
@@ -1216,6 +1241,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Group ID.",
             type: "string",
+          },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description: "Response format. Accept: text/csv also selects CSV.",
+            type: "string",
+            default: "json",
           },
         ],
       },
@@ -2067,6 +2100,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "path",
             required: true,
             description: "Contract ID (starts with C).",
+            type: "string",
+          },
+          {
+            name: "topic",
+            in: "query",
+            required: false,
+            description:
+              "Exact decoded topic name to match against event schemas.",
             type: "string",
           },
         ],
@@ -3005,6 +3046,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             type: "integer",
             default: "50",
           },
+          {
+            name: "tx_hash",
+            in: "query",
+            required: false,
+            description:
+              "Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.",
+            type: "string",
+          },
         ],
       },
     },
@@ -3026,6 +3075,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description: "Network filter; empty means all networks.",
+            type: "string",
+          },
+          {
+            name: "tx_hash",
+            in: "query",
+            required: false,
+            description:
+              "Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.",
             type: "string",
           },
         ],
@@ -3197,8 +3254,16 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description:
-              "Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history.",
+              "Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history.",
             type: "integer",
+          },
+          {
+            name: "history_since",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged.",
+            type: "string",
           },
         ],
       },
@@ -3312,6 +3377,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "topic",
+            in: "query",
+            required: false,
+            description:
+              "Exact decoded topic name to match against event schemas.",
+            type: "string",
+          },
         ],
       },
     },
@@ -3357,6 +3430,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             type: "integer",
             default: "50",
+          },
+          {
+            name: "key_xdr",
+            in: "query",
+            required: false,
+            description:
+              "Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged.",
+            type: "string",
           },
         ],
       },
@@ -3588,6 +3669,22 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description: "Maximum results to return (default 100).",
+            type: "integer",
+          },
+          {
+            name: "from",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive lower ledger bound for the flat=true feed; must not exceed to.",
+            type: "integer",
+          },
+          {
+            name: "to",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive upper ledger bound for the flat=true feed; must not precede from.",
             type: "integer",
           },
         ],
@@ -3926,6 +4023,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             description: "Number of trailing months to include (default 12).",
             type: "integer",
+          },
+          {
+            name: "through_month",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive YYYY-MM month to end the history window at.",
+            type: "string",
           },
         ],
       },

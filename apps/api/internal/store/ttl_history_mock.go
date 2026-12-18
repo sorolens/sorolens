@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 )
@@ -27,12 +28,12 @@ func (m *MockTTLHistoryStore) RecordTTLOperation(_ context.Context, op TTLOperat
 		}
 	}
 	m.seq++
-	op.ID = op.ContractID + "-" + op.TxHash
+	op.ID = fmt.Sprintf("%020d", m.seq)
 	m.ops = append(m.ops, op)
 	return nil
 }
 
-func (m *MockTTLHistoryStore) ListTTLHistory(_ context.Context, contractID, cursor string, limit int) ([]TTLOperation, string, error) {
+func (m *MockTTLHistoryStore) ListTTLHistory(_ context.Context, contractID, cursor string, limit int, keyXDR string) ([]TTLOperation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if limit <= 0 {
@@ -42,7 +43,7 @@ func (m *MockTTLHistoryStore) ListTTLHistory(_ context.Context, contractID, curs
 	}
 	var matched []TTLOperation
 	for _, op := range m.ops {
-		if op.ContractID != contractID {
+		if op.ContractID != contractID || (keyXDR != "" && op.KeyXDR != keyXDR) {
 			continue
 		}
 		if cursor != "" && op.ID >= cursor {
@@ -63,8 +64,8 @@ func (m *MockTTLHistoryStore) ListTTLHistory(_ context.Context, contractID, curs
 func (m *MockStore) RecordTTLOperation(ctx context.Context, op TTLOperation) error {
 	return m.ttlHistory().RecordTTLOperation(ctx, op)
 }
-func (m *MockStore) ListTTLHistory(ctx context.Context, contractID, cursor string, limit int) ([]TTLOperation, string, error) {
-	return m.ttlHistory().ListTTLHistory(ctx, contractID, cursor, limit)
+func (m *MockStore) ListTTLHistory(ctx context.Context, contractID, cursor string, limit int, keyXDR string) ([]TTLOperation, string, error) {
+	return m.ttlHistory().ListTTLHistory(ctx, contractID, cursor, limit, keyXDR)
 }
 
 func (m *MockStore) ttlHistory() *MockTTLHistoryStore {

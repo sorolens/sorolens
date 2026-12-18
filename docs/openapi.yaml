@@ -885,12 +885,22 @@ paths:
       description: |
         Returns a contract's markdown notes, newest first. Notes are open to
         read like the rest of the v0.1 surface; a contract with no notes gets
-        an empty list rather than an error.
+        an empty list rather than an error. Passing format=markdown (or
+        accepting text/markdown) returns a plain Markdown export instead of
+        JSON while keeping the same order and verbatim note bodies.
       operationId: listContractNotes
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, markdown]
+            default: json
+          description: Export format (default json). markdown returns one heading per note.
       responses:
         "200":
           description: The contract's notes, newest first
@@ -898,8 +908,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContractNoteList"
+            text/markdown:
+              schema:
+                type: string
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
     post:
@@ -1072,8 +1087,8 @@ paths:
         file is deterministic for an unchanged store.
 
         Unlike the JSON listing there is no cursor and no row cap: an export is
-        meant to be complete. The same `type`, `from` and `to` filters apply,
-        but `topic` and `in_successful_call` are not supported here.
+        meant to be complete. The same `type`, `from`, `to` and `in_successful_call` filters apply;
+        `topic` is not supported here.
 
         The header row is always present, so an unknown contract yields a
         file with no data rows rather than a 404. Free-text columns are
@@ -1107,6 +1122,12 @@ paths:
             format: int32
             minimum: 1
           description: Upper ledger bound (inclusive). Must not be below `from`.
+        - name: in_successful_call
+          in: query
+          required: false
+          description: Filter by successful-call status, using the literal true or false. Omit for either status.
+          schema:
+            type: boolean
       responses:
         "200":
           description: >
@@ -1320,6 +1341,19 @@ paths:
             type: string
             enum: [live, archived, deleted]
           description: Storage entry status filter.
+        - name: expiring_within
+          in: query
+          required: false
+          description: >-
+            Nonnegative ledger horizon. Selects live entries whose live_until_ledger is
+            inclusively between the contract's last synced ledger and that ledger plus
+            the horizon, before cursor pagination. Missing or zero synced ledger yields
+            an empty page. Zero horizon selects entries expiring at the synced ledger.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 4294967295
       responses:
         "200":
           description: Page of storage entries
@@ -2245,12 +2279,24 @@ paths:
     get:
       tags: [Groups]
       summary: Get a group with its member contracts
+      description: |
+        Returns the group and its member contracts. Pass `format=csv` or
+        `Accept: text/csv` to download the same membership as CSV, with one
+        row per member contract and a stable header.
       operationId: getGroup
       security:
         - IdentityHeaderAuth: []
       parameters:
         - $ref: "#/components/parameters/UserIDHeader"
         - $ref: "#/components/parameters/GroupID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+          description: "Response format. Accept: text/csv also selects CSV."
       responses:
         "200":
           description: Group detail with per-contract health and last activity
@@ -2258,10 +2304,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GroupDetail"
+            text/csv:
+              schema:
+                type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
     patch:
@@ -3424,10 +3475,17 @@ paths:
       description: >
         Returns inferred event schemas observed from indexed events emitted by
         the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
       responses:
         "200":
           description: The contract event schemas
@@ -5040,6 +5098,13 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Page of token transfers
@@ -5099,6 +5164,13 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ContractID"
         - $ref: "#/components/parameters/NetworkParam"
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Page of token transfers
@@ -5340,11 +5412,18 @@ paths:
         - name: history_limit
           in: query
           required: false
-          description: Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history.
+          description: Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history.
           schema:
             type: integer
             minimum: 1
             maximum: 720
+        - name: history_since
+          in: query
+          required: false
+          description: Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged.
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: The cached health score
@@ -5530,10 +5609,17 @@ paths:
       description: >
         Returns inferred event schemas observed from indexed events emitted by
         the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
       responses:
         "200":
           description: The contract event schemas
@@ -5609,6 +5695,12 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: key_xdr
+          in: query
+          required: false
+          description: Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged.
+          schema:
+            type: string
       responses:
         "200":
           description: Page of TTL operations
@@ -6061,6 +6153,24 @@ paths:
             minimum: 1
             maximum: 500
           description: Maximum results to return (default 100).
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower ledger bound for the flat=true feed; must not exceed to.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper ledger bound for the flat=true feed; must not precede from.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
       responses:
         "200":
           description: Alert groups (or raw alerts when flat=true)
@@ -6755,6 +6865,13 @@ paths:
             minimum: 1
             maximum: 24
           description: Number of trailing months to include (default 12).
+        - name: through_month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-[0-9]{2}$"
+          description: Inclusive YYYY-MM month to end the history window at.
       responses:
         "200":
           description: Monthly SLA history
@@ -7632,6 +7749,10 @@ components:
       type: object
       required: [ids, action]
       properties:
+        preview:
+          type: boolean
+          default: false
+          description: Validate and return eligible_ids and skipped_ids in request order without applying either action. Repeated IDs appear once; affected is zero.
         ids:
           type: array
           minItems: 1
@@ -7666,7 +7787,20 @@ components:
         affected:
           type: integer
           format: int64
-          description: Number of contracts actually changed (unknown IDs are ignored).
+          description: Number of contracts actually changed (unknown IDs are ignored). Always zero in preview mode.
+        preview:
+          type: boolean
+          description: Present and true for a preview response.
+        eligible_ids:
+          type: array
+          description: Existing contract IDs eligible for the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
+        skipped_ids:
+          type: array
+          description: Unknown contract IDs skipped by the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
 
     Event:
       type: object
@@ -9539,7 +9673,7 @@ components:
           format: date-time
         history:
           type: array
-          description: Recorded hourly snapshots, oldest first. Included when history_limit is requested.
+          description: Recorded hourly snapshots, oldest first. Included when history_limit or history_since is requested.
           items:
             type: object
             required: [computed_at, score]

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, MonoId } from "@sorolens/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { decodeTopic } from "@sorolens/xdr";
@@ -20,11 +20,15 @@ function EventRow({
   expanded,
   onToggle,
   onInspect,
+  selected,
+  onToggleSelect,
 }: {
   event: ContractEvent;
   expanded: boolean;
   onToggle: () => void;
   onInspect: (e: ContractEvent) => void;
+  selected: boolean;
+  onToggleSelect: () => void;
 }) {
   const decodedTopics = event.topic_decoded ?? decodeTopic(event.topic_xdr);
 
@@ -41,6 +45,16 @@ function EventRow({
       className="cursor-pointer border-b border-[var(--color-border)] transition-colors hover:bg-white/5"
       onClick={onToggle}
     >
+      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={onToggleSelect}
+          aria-label={`Select event ${event.id}`}
+          data-testid={`select-event-${event.id}`}
+          className="h-3.5 w-3.5 cursor-pointer accent-[var(--color-accent)]"
+        />
+      </td>
       <td className="px-4 py-3 font-mono text-xs">
         <MonoId value={event.tx_hash} headChars={8} tailChars={8} />
       </td>
@@ -101,7 +115,7 @@ function ExpandedEventRow({
   return (
     <tr className="bg-white/[0.02]">
       <td
-        colSpan={7}
+        colSpan={8}
         className="border-b border-[var(--color-border)] px-8 py-4"
       >
         <div className="space-y-3">
@@ -151,6 +165,8 @@ export function EventsTable({
 }: EventsTableProps) {
   const scrollElementRef = useRef<HTMLDivElement>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const previousEventsRef = useRef<ContractEvent[] | null>(null);
   const [inspectedEvent, setInspectedEvent] = useState<ContractEvent | null>(
     null
   );
@@ -163,6 +179,52 @@ export function EventsTable({
     initialRect: { width: 1024, height: 560 },
     overscan: 10,
   });
+
+  // Keep selections across appended pages, but clear them when the table
+  // switches contract or replaces its dataset.
+  useEffect(() => {
+    const previous = previousEventsRef.current;
+    if (previous && previous !== events) {
+      const previousContract = previous[0]?.contract_id ?? "";
+      const nextContract = events[0]?.contract_id ?? "";
+      const contractChanged = Boolean(
+        previousContract && nextContract && previousContract !== nextContract
+      );
+      const isAppend =
+        previous.length <= events.length &&
+        previous.every((event, index) => events[index]?.id === event.id);
+      if (contractChanged || !isAppend) {
+        setSelectedIds(new Set());
+      }
+    }
+    previousEventsRef.current = events;
+  }, [events]);
+
+  const selectedIdsInOrder = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const event of events) {
+      if (selectedIds.has(event.id) && !seen.has(event.id)) {
+        seen.add(event.id);
+        ordered.push(event.id);
+      }
+    }
+    return ordered;
+  }, [events, selectedIds]);
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const copySelectedIds = async () => {
+    if (selectedIdsInOrder.length === 0) return;
+    await navigator.clipboard.writeText(selectedIdsInOrder.join("\n"));
+  };
 
   // URL sync for inspected event (e.g. ?event=<id>)
   useEffect(() => {
@@ -205,6 +267,23 @@ export function EventsTable({
 
   return (
     <div className="rounded-lg bg-[var(--color-bg-card)]">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
+        <span className="text-xs text-[var(--color-text-secondary)]">
+          {selectedIdsInOrder.length} selected
+        </span>
+        <button
+          type="button"
+          onClick={copySelectedIds}
+          disabled={selectedIdsInOrder.length === 0}
+          aria-label="Copy selected IDs"
+          data-testid="copy-selected-event-ids"
+          className="rounded-md bg-[var(--color-bg-hover)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-50"
+        >
+          {selectedIdsInOrder.length > 0
+            ? `Copy selected IDs (${selectedIdsInOrder.length})`
+            : "Copy selected IDs"}
+        </button>
+      </div>
       <div
         ref={scrollElementRef}
         data-testid="events-table-scroll"
@@ -221,6 +300,7 @@ export function EventsTable({
             }
           >
             <tr className="border-b border-[var(--color-border)] text-left text-xs font-medium text-[var(--color-text-secondary)]">
+              <th className="px-4 py-3">Select</th>
               <th className="px-4 py-3">Transaction</th>
               <th className="px-4 py-3">Type</th>
               <th className="px-4 py-3">Topic</th>
@@ -236,7 +316,7 @@ export function EventsTable({
                 {(rowVirtualizer.getVirtualItems()[0]?.start ?? 0) > 0 && (
                   <tr aria-hidden="true">
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       style={{
                         height: rowVirtualizer.getVirtualItems()[0].start,
                       }}
@@ -247,10 +327,12 @@ export function EventsTable({
                   const event = events[row.index];
                   const expanded = expandedIds.has(event.id);
                   return (
-                    <Fragment key={event.id}>
+                    <Fragment key={`${event.id}-${row.index}`}>
                       <EventRow
                         event={event}
                         expanded={expanded}
+                        selected={selectedIds.has(event.id)}
+                        onToggleSelect={() => toggleSelected(event.id)}
                         onToggle={() =>
                           setExpandedIds((current) => {
                             const next = new Set(current);
@@ -273,7 +355,7 @@ export function EventsTable({
                 {rowVirtualizer.getVirtualItems().length > 0 && (
                   <tr aria-hidden="true">
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       style={{
                         height:
                           rowVirtualizer.getTotalSize() -
@@ -284,11 +366,13 @@ export function EventsTable({
                 )}
               </>
             ) : (
-              events.map((event) => (
-                <Fragment key={event.id}>
+              events.map((event, index) => (
+                <Fragment key={`${event.id}-${index}`}>
                   <EventRow
                     event={event}
                     expanded={expandedIds.has(event.id)}
+                    selected={selectedIds.has(event.id)}
+                    onToggleSelect={() => toggleSelected(event.id)}
                     onToggle={() =>
                       setExpandedIds((current) => {
                         const next = new Set(current);

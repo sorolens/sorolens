@@ -2,6 +2,9 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
+
+	"github.com/sorolens/sorolens/apps/api/internal/store"
 	"net/http"
 	"strings"
 )
@@ -23,9 +26,10 @@ type batchContractsArgs struct {
 }
 
 type batchContractsRequest struct {
-	IDs    []string           `json:"ids"`
-	Action string             `json:"action"`
-	Args   batchContractsArgs `json:"args"`
+	Preview bool               `json:"preview,omitempty"`
+	IDs     []string           `json:"ids"`
+	Action  string             `json:"action"`
+	Args    batchContractsArgs `json:"args"`
 }
 
 type batchContractsResponse struct {
@@ -79,6 +83,45 @@ func (h *Handler) BatchContracts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := strings.ToLower(strings.TrimSpace(req.Action))
+	label := ""
+	switch action {
+	case batchActionUntrack:
+	case batchActionTag:
+		if req.Args.Label == nil {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "args.label is required for action 'tag'")
+			return
+		}
+		label = strings.TrimSpace(*req.Args.Label)
+		if label == "" {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "args.label must not be empty")
+			return
+		}
+	default:
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "action must be one of: untrack, tag")
+		return
+	}
+
+	if req.Preview {
+		eligible, skipped := make([]string, 0, len(ids)), make([]string, 0)
+		for _, id := range ids {
+			_, err := h.Store.GetContract(r.Context(), id)
+			if errors.Is(err, store.ErrNotFound) {
+				skipped = append(skipped, id)
+			} else if err != nil {
+				h.Logger.Error("preview batch contracts", "err", err)
+				writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to preview contracts")
+				return
+			} else {
+				eligible = append(eligible, id)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"action": action, "requested": len(ids), "affected": 0, "preview": true,
+			"eligible_ids": eligible, "skipped_ids": skipped,
+		})
+		return
+	}
+
 	switch action {
 	case batchActionUntrack:
 		affected, err := h.Store.DeleteContracts(r.Context(), ids)
@@ -94,15 +137,6 @@ func (h *Handler) BatchContracts(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case batchActionTag:
-		if req.Args.Label == nil {
-			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "args.label is required for action 'tag'")
-			return
-		}
-		label := strings.TrimSpace(*req.Args.Label)
-		if label == "" {
-			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "args.label must not be empty")
-			return
-		}
 		affected, err := h.Store.SetContractLabel(r.Context(), ids, label)
 		if err != nil {
 			h.Logger.Error("batch tag contracts", "err", err)

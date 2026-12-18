@@ -20,6 +20,8 @@ def _get_kwargs(
     network: ListAlertsNetwork | Unset = UNSET,
     cursor: str | Unset = UNSET,
     limit: int | Unset = UNSET,
+    from_: int | Unset = UNSET,
+    to: int | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -43,6 +45,10 @@ def _get_kwargs(
     params["cursor"] = cursor
 
     params["limit"] = limit
+
+    params["from"] = from_
+
+    params["to"] = to
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -99,6 +105,8 @@ def sync_detailed(
     network: ListAlertsNetwork | Unset = UNSET,
     cursor: str | Unset = UNSET,
     limit: int | Unset = UNSET,
+    from_: int | Unset = UNSET,
+    to: int | Unset = UNSET,
 ) -> Response[Error | ListAlertsResponse200]:
     """List deduplicated alert groups
 
@@ -113,6 +121,8 @@ def sync_detailed(
         network (ListAlertsNetwork | Unset):
         cursor (str | Unset):
         limit (int | Unset):
+        from_ (int | Unset):
+        to (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -129,6 +139,8 @@ def sync_detailed(
         network=network,
         cursor=cursor,
         limit=limit,
+        from_=from_,
+        to=to,
     )
 
     response = client.get_httpx_client().request(
@@ -147,6 +159,8 @@ def sync(
     network: ListAlertsNetwork | Unset = UNSET,
     cursor: str | Unset = UNSET,
     limit: int | Unset = UNSET,
+    from_: int | Unset = UNSET,
+    to: int | Unset = UNSET,
 ) -> Error | ListAlertsResponse200 | None:
     """List deduplicated alert groups
 
@@ -161,6 +175,8 @@ def sync(
         network (ListAlertsNetwork | Unset):
         cursor (str | Unset):
         limit (int | Unset):
+        from_ (int | Unset):
+        to (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -178,6 +194,8 @@ def sync(
         network=network,
         cursor=cursor,
         limit=limit,
+        from_=from_,
+        to=to,
     ).parsed
 
 
@@ -190,6 +208,8 @@ async def asyncio_detailed(
     network: ListAlertsNetwork | Unset = UNSET,
     cursor: str | Unset = UNSET,
     limit: int | Unset = UNSET,
+    from_: int | Unset = UNSET,
+    to: int | Unset = UNSET,
 ) -> Response[Error | ListAlertsResponse200]:
     """List deduplicated alert groups
 
@@ -204,6 +224,8 @@ async def asyncio_detailed(
         network (ListAlertsNetwork | Unset):
         cursor (str | Unset):
         limit (int | Unset):
+        from_ (int | Unset):
+        to (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -220,6 +242,8 @@ async def asyncio_detailed(
         network=network,
         cursor=cursor,
         limit=limit,
+        from_=from_,
+        to=to,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -236,6 +260,8 @@ async def asyncio(
     network: ListAlertsNetwork | Unset = UNSET,
     cursor: str | Unset = UNSET,
     limit: int | Unset = UNSET,
+    from_: int | Unset = UNSET,
+    to: int | Unset = UNSET,
 ) -> Error | ListAlertsResponse200 | None:
     """List deduplicated alert groups
 
@@ -250,6 +276,8 @@ async def asyncio(
         network (ListAlertsNetwork | Unset):
         cursor (str | Unset):
         limit (int | Unset):
+        from_ (int | Unset):
+        to (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -268,5 +296,7 @@ async def asyncio(
             network=network,
             cursor=cursor,
             limit=limit,
+            from_=from_,
+            to=to,
         )
     ).parsed

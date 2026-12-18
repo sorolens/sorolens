@@ -12,6 +12,20 @@ import (
 //
 // Every counter is a pointer so "the node did not report it" (nil) stays
 // distinct from a genuine zero.
+// MetricSource identifies how a resource counter was reconstructed.
+type MetricSource string
+
+const (
+	// MetricSourceAggregate is a direct aggregate counter event.
+	MetricSourceAggregate MetricSource = "aggregate"
+	// MetricSourceSummed is built by summing split key/data/code counters.
+	MetricSourceSummed MetricSource = "summed"
+	// MetricSourceLegacy is a counter read from the legacy map payload.
+	MetricSourceLegacy MetricSource = "legacy"
+	// MetricSourceMissing means the stream did not report the counter.
+	MetricSourceMissing MetricSource = "missing"
+)
+
 type Summary struct {
 	// ContractID is the strkey of the root invocation's contract, when the
 	// fn_call event carried it.
@@ -23,6 +37,23 @@ type Summary struct {
 	MemByte         *int64
 	LedgerReadByte  *int64
 	LedgerWriteByte *int64
+
+	// Sources record how each counter above was selected.
+	CPUInsnSource         MetricSource
+	MemByteSource         MetricSource
+	LedgerReadByteSource  MetricSource
+	LedgerWriteByteSource MetricSource
+}
+
+// Sources returns each counter's source keyed by its metric name, for local
+// diagnostics and trace investigations.
+func (s Summary) Sources() map[string]MetricSource {
+	return map[string]MetricSource{
+		"cpu_insn":          s.CPUInsnSource,
+		"mem_byte":          s.MemByteSource,
+		"ledger_read_byte":  s.LedgerReadByteSource,
+		"ledger_write_byte": s.LedgerWriteByteSource,
+	}
 }
 
 // HasMetrics reports whether any resource counter was found.
@@ -52,10 +83,15 @@ func (s Summary) Empty() bool {
 // empty Summary and the caller keeps indexing without these fields.
 func Summarize(diagnosticEventsXDR []string) Summary {
 	var (
-		s        Summary
-		rootSeen bool
-		counters = make(map[string]int64)
+		s              Summary
+		rootSeen       bool
+		counters       = make(map[string]int64)
+		counterSources = make(map[string]MetricSource)
 	)
+	s.CPUInsnSource = MetricSourceMissing
+	s.MemByteSource = MetricSourceMissing
+	s.LedgerReadByteSource = MetricSourceMissing
+	s.LedgerWriteByteSource = MetricSourceMissing
 	for _, raw := range diagnosticEventsXDR {
 		ev, ok := decodeDiagnosticEvent(raw)
 		if !ok || ev.typ != contractEventDiagnostic {
@@ -71,24 +107,32 @@ func Summarize(diagnosticEventsXDR []string) Summary {
 		case topicCoreMetrics:
 			if name := firstSymbol(ev.topics[1:]); name != "" && ev.data.hasNum {
 				counters[name] = ev.data.num
+				counterSources[name] = MetricSourceAggregate
 			}
 			for k, v := range ev.data.entries {
 				if v.hasNum {
 					counters[k] = v.num
+					counterSources[k] = MetricSourceLegacy
 				}
 			}
 		}
 	}
 
-	s.CPUInsn = counter(counters, "cpu_insn")
-	s.MemByte = counter(counters, "mem_byte")
-	s.LedgerReadByte = counter(counters, "ledger_read_byte")
+	s.CPUInsn, s.CPUInsnSource = counterWithSource(counters, counterSources, "cpu_insn")
+	s.MemByte, s.MemByteSource = counterWithSource(counters, counterSources, "mem_byte")
+	s.LedgerReadByte, s.LedgerReadByteSource = counterWithSource(counters, counterSources, "ledger_read_byte")
 	if s.LedgerReadByte == nil {
 		s.LedgerReadByte = sumCounters(counters, "read_key_byte", "read_data_byte", "read_code_byte")
+		if s.LedgerReadByte != nil {
+			s.LedgerReadByteSource = MetricSourceSummed
+		}
 	}
-	s.LedgerWriteByte = counter(counters, "ledger_write_byte")
+	s.LedgerWriteByte, s.LedgerWriteByteSource = counterWithSource(counters, counterSources, "ledger_write_byte")
 	if s.LedgerWriteByte == nil {
 		s.LedgerWriteByte = sumCounters(counters, "write_key_byte", "write_data_byte", "write_code_byte")
+		if s.LedgerWriteByte != nil {
+			s.LedgerWriteByteSource = MetricSourceSummed
+		}
 	}
 	return s
 }
@@ -130,12 +174,16 @@ func FunctionNameFromTopics(topics []string, contractID string) (string, bool) {
 	return fn, true
 }
 
-func counter(m map[string]int64, name string) *int64 {
+func counterWithSource(m map[string]int64, sources map[string]MetricSource, name string) (*int64, MetricSource) {
 	v, ok := m[name]
 	if !ok {
-		return nil
+		return nil, MetricSourceMissing
 	}
-	return &v
+	src := sources[name]
+	if src == "" {
+		src = MetricSourceAggregate
+	}
+	return &v, src
 }
 
 func sumCounters(m map[string]int64, names ...string) *int64 {

@@ -8,7 +8,14 @@ export async function runCheck(options = {}) {
   const apiKey = options.apiKey ?? process.env.INPUT_API_KEY ?? process.env.API_KEY ?? '';
   const minTtlLedgers = Number(options.minTtlLedgers ?? process.env.INPUT_MIN_TTL_LEDGERS ?? process.env.MIN_TTL_LEDGERS ?? 0);
   const minHealthScore = Number(options.minHealthScore ?? process.env.INPUT_MIN_HEALTH_SCORE ?? process.env.MIN_HEALTH_SCORE ?? 0);
-  let currentLedger = options.currentLedger ?? (process.env.INPUT_CURRENT_LEDGER ? Number(process.env.INPUT_CURRENT_LEDGER) : null);
+  const overrideRaw = options.currentLedger ?? process.env.INPUT_CURRENT_LEDGER ?? process.env.CURRENT_LEDGER;
+  const hasOverride = overrideRaw !== undefined && overrideRaw !== null && String(overrideRaw).trim() !== '';
+  const parseLedger = (value) => {
+    if (value === undefined || value === null || String(value).trim() === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  let currentLedger = hasOverride ? parseLedger(overrideRaw) : null;
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const log = options.log ?? console.log;
@@ -36,13 +43,16 @@ export async function runCheck(options = {}) {
     throw new Error(`Failed to fetch contract stats: ${statsRes.status} ${statsRes.statusText}`);
   }
   const stats = await statsRes.json();
-  if (currentLedger === null || isNaN(currentLedger)) {
-    currentLedger = stats.last_synced_ledger ?? 0;
+  // An explicit override always wins. Otherwise use the API's synced ledger,
+  // but keep a missing or unusable value as unknown rather than falling back
+  // to ledger zero, which would make absolute expiries look healthy.
+  if (!hasOverride) {
+    currentLedger = parseLedger(stats.last_synced_ledger);
   }
-  log(`[sorolens-check] Current reference ledger: ${currentLedger}`);
+  log(`[sorolens-check] Current reference ledger: ${currentLedger ?? 'unknown'}`);
 
   const failures = [];
-  let minTtlFound = Infinity;
+  let minTtlFound = null;
   let storageCount = 0;
   let healthScore = null;
 
@@ -54,26 +64,45 @@ export async function runCheck(options = {}) {
     storageCount = entries.length;
     log(`[sorolens-check] Retrieved ${storageCount} storage entries`);
 
+    if (minTtlLedgers > 0 && entries.length === 0) {
+      failures.push('Unable to measure remaining TTL: contract returned no storage entries');
+    }
+
     for (const entry of entries) {
-      let ledgersRemaining = entry.ledgers_until_expiry;
-      if (ledgersRemaining == null && entry.live_until_ledger != null) {
-        ledgersRemaining = entry.live_until_ledger - currentLedger;
+      const label = `${entry.durability ?? 'unknown'}, key: ${entry.key_xdr?.slice(0, 16)}...`;
+      let ledgersRemaining = null;
+
+      if (entry.ledgers_until_expiry != null) {
+        const relative = Number(entry.ledgers_until_expiry);
+        if (Number.isFinite(relative)) {
+          ledgersRemaining = relative;
+        }
+      } else if (entry.live_until_ledger != null) {
+        const expiry = Number(entry.live_until_ledger);
+        if (currentLedger !== null && Number.isFinite(expiry)) {
+          ledgersRemaining = expiry - currentLedger;
+        } else if (minTtlLedgers > 0) {
+          failures.push(`Storage entry (${label}) has an absolute expiry but no usable reference ledger`);
+          continue;
+        }
       }
-      if (ledgersRemaining != null) {
-        if (ledgersRemaining < minTtlFound) {
-          minTtlFound = ledgersRemaining;
+
+      if (ledgersRemaining === null) {
+        if (minTtlLedgers > 0) {
+          failures.push(`Storage entry (${label}) has no readable expiry data; remaining TTL is unknown`);
         }
-        if (minTtlLedgers > 0 && ledgersRemaining < minTtlLedgers) {
-          failures.push(`Storage entry (${entry.durability ?? 'unknown'}, key: ${entry.key_xdr?.slice(0, 16)}...) has ${ledgersRemaining} ledgers remaining, below threshold ${minTtlLedgers}`);
-        }
+        continue;
+      }
+
+      if (minTtlFound === null || ledgersRemaining < minTtlFound) {
+        minTtlFound = ledgersRemaining;
+      }
+      if (minTtlLedgers > 0 && ledgersRemaining < minTtlLedgers) {
+        failures.push(`Storage entry (${label}) has ${ledgersRemaining} ledgers remaining, below threshold ${minTtlLedgers}`);
       }
     }
   } else if (minTtlLedgers > 0) {
     failures.push(`Failed to fetch contract storage: ${storageRes.status} ${storageRes.statusText}`);
-  }
-
-  if (minTtlFound === Infinity) {
-    minTtlFound = 0;
   }
 
   // 3. Check health score if minHealthScore > 0 or for metrics
@@ -95,7 +124,7 @@ export async function runCheck(options = {}) {
   const outputs = {
     status: passed ? 'passed' : 'failed',
     'health-score': healthScore != null ? String(healthScore) : '',
-    'min-ttl': String(minTtlFound),
+    'min-ttl': minTtlFound !== null ? String(minTtlFound) : '',
     'storage-count': String(storageCount),
   };
 
@@ -118,8 +147,8 @@ export async function runCheck(options = {}) {
       `| --- | --- | --- | --- |`,
       `| Status | **${passed ? 'PASSED ✅' : 'FAILED ❌'}** | - | ${passed ? '✅' : '❌'} |`,
       `| Storage Entries | ${storageCount} | - | ℹ️ |`,
-      `| Min Remaining TTL | ${minTtlFound} ledgers | ${minTtlLedgers > 0 ? minTtlLedgers + ' ledgers' : 'None'} | ${minTtlLedgers > 0 && minTtlFound < minTtlLedgers ? '❌' : '✅'} |`,
-      `| Health Score | ${healthScore != null ? healthScore : 'N/A'} | ${minHealthScore > 0 ? minHealthScore : 'None'} | ${minHealthScore > 0 && (healthScore == null || healthScore < minHealthScore) ? '❌' : '✅'} |`,
+      `| Min Remaining TTL | ${minTtlFound !== null ? `${minTtlFound} ledgers` : 'Unknown'} | ${minTtlLedgers > 0 ? minTtlLedgers + ' ledgers' : 'None'} | ${minTtlLedgers > 0 ? (minTtlFound !== null && minTtlFound >= minTtlLedgers ? '✅' : '❌') : 'ℹ️'} |`,
+      `| Health Score | ${healthScore != null ? healthScore : 'N/A'} | ${minHealthScore > 0 ? minHealthScore : 'None'} | ${minHealthScore > 0 ? (healthScore != null && healthScore >= minHealthScore ? '✅' : '❌') : 'ℹ️'} |`,
       '',
       ...(failures.length > 0 ? ['#### Failures:', ...failures.map((f) => `- ❌ ${f}`)] : ['All assertions passed.']),
       '',

@@ -1,10 +1,10 @@
 package handler
 
 import (
-	"github.com/sorolens/sorolens/apps/api/internal/cursor"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sorolens/sorolens/apps/api/internal/cursor"
 	"math"
 	"net/http"
 	"regexp"
@@ -455,22 +455,22 @@ func computeInvocationUtilisation(cpu, mem, read, write int64) *ResourceUtilisat
 
 func invocationFromStore(inv store.Invocation) invocationResponse {
 	return invocationResponse{
-		TxHash:             inv.TxHash,
-		ContractID:         inv.ContractID,
-		Network:            inv.Network,
-		Ledger:             inv.Ledger,
-		LedgerClosedAt:     inv.LedgerClosedAt,
-		Status:             inv.Status,
-		FunctionName:       inv.FunctionName,
-		ArgsDecoded:        inv.ArgsDecoded,
-		ResultDecoded:      inv.ResultDecoded,
-		ResultXDR:          inv.ResultXDR,
-		ResourceFeeCharged: inv.ResourceFeeCharged,
-		CPUInsn:            inv.CPUInsn,
-		MemByte:            inv.MemByte,
-		LedgerReadByte:     inv.LedgerReadByte,
-		LedgerWriteByte:    inv.LedgerWriteByte,
-		ApplicationOrder:   inv.ApplicationOrder,
+		TxHash:                inv.TxHash,
+		ContractID:            inv.ContractID,
+		Network:               inv.Network,
+		Ledger:                inv.Ledger,
+		LedgerClosedAt:        inv.LedgerClosedAt,
+		Status:                inv.Status,
+		FunctionName:          inv.FunctionName,
+		ArgsDecoded:           inv.ArgsDecoded,
+		ResultDecoded:         inv.ResultDecoded,
+		ResultXDR:             inv.ResultXDR,
+		ResourceFeeCharged:    inv.ResourceFeeCharged,
+		CPUInsn:               inv.CPUInsn,
+		MemByte:               inv.MemByte,
+		LedgerReadByte:        inv.LedgerReadByte,
+		LedgerWriteByte:       inv.LedgerWriteByte,
+		ApplicationOrder:      inv.ApplicationOrder,
 		Utilisation:           computeInvocationUtilisation(inv.CPUInsn, inv.MemByte, inv.LedgerReadByte, inv.LedgerWriteByte),
 		FailureCategory:       inv.FailureCategory,
 		FailureCode:           inv.FailureCode,
@@ -778,18 +778,10 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "from must not exceed to")
 		return
 	}
-	var inSuccess *bool
-	if param := r.URL.Query().Get("in_successful_call"); param != "" {
-		if param == "true" {
-			v := true
-			inSuccess = &v
-		} else if param == "false" {
-			v := false
-			inSuccess = &v
-		} else {
-			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "in_successful_call must be true or false")
-			return
-		}
+	inSuccess, err := successfulCallQuery(r)
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, err.Error())
+		return
 	}
 	limit := pageLimit(r, DefaultPageSize)
 	f := store.EventFilters{
@@ -1124,11 +1116,23 @@ func (h *Handler) ListStorageEntries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "status must be one of: live, archived, deleted")
 		return
 	}
+	var horizon *uint32
+	if r.URL.Query().Has("expiring_within") {
+		raw := r.URL.Query().Get("expiring_within")
+		value, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "expiring_within must be a nonnegative 32-bit ledger horizon")
+			return
+		}
+		parsed := uint32(value)
+		horizon = &parsed
+	}
 	limit := pageLimit(r, DefaultPageSize)
 	f := store.StorageFilters{
-		Durability: durability,
-		Status:     status,
-		Network:    network,
+		Durability:     durability,
+		Status:         status,
+		Network:        network,
+		ExpiringWithin: horizon,
 	}
 	entries, nextRaw, err := h.Store.ListStorageEntries(r.Context(), contractID, rawCursor, limit, f)
 	if err != nil {

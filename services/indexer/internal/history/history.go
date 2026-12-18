@@ -91,6 +91,26 @@ type Result struct {
 	Skipped bool `json:"skipped"`
 }
 
+// Progress reports one committed batch. FromLedger and ToLedger are the
+// clipped bounds of that batch; Batches, Events and Parked are cumulative
+// totals across the import so far.
+type Progress struct {
+	ContractID string `json:"contract_id"`
+	Network    string `json:"network"`
+	FromLedger uint32 `json:"from_ledger"`
+	ToLedger   uint32 `json:"to_ledger"`
+	Clipped    bool   `json:"clipped"`
+	Batches    int    `json:"batches"`
+	Events     int    `json:"events"`
+	Parked     int    `json:"parked"`
+	// BatchEvents and BatchParked are the counts from this batch alone.
+	BatchEvents int `json:"batch_events"`
+	BatchParked int `json:"batch_parked"`
+}
+
+// Aliases keep the callback payload easy to discover from either name.
+type ProgressEvent = Progress
+
 // Importer copies archived events into the store.
 type Importer struct {
 	Source Source
@@ -99,6 +119,10 @@ type Importer struct {
 	// DefaultBatchLedgers.
 	BatchLedgers uint32
 	Log          *slog.Logger
+	// Progress, when set, is called after each batch has been committed.
+	Progress func(Progress)
+	// OnProgress is an alias for Progress; either hook may be used.
+	OnProgress func(Progress)
 }
 
 // Import copies the contract's events in the requested range.
@@ -179,6 +203,24 @@ func (im *Importer) Import(ctx context.Context, req Request) (Result, error) {
 		res.Parked += len(parked)
 		log.Info("history import: batch stored", "contract", req.ContractID,
 			"from", from, "to", to, "events", len(events), "parked", len(parked))
+		progress := Progress{
+			ContractID:  req.ContractID,
+			Network:     target.Network,
+			FromLedger:  from,
+			ToLedger:    to,
+			Clipped:     res.Clipped,
+			Batches:     res.Batches,
+			Events:      res.Events,
+			Parked:      res.Parked,
+			BatchEvents: len(events),
+			BatchParked: len(parked),
+		}
+		if im.Progress != nil {
+			im.Progress(progress)
+		}
+		if im.OnProgress != nil {
+			im.OnProgress(progress)
+		}
 
 		if to >= res.ToLedger {
 			return res, nil

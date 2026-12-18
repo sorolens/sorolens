@@ -106,9 +106,12 @@ type InvocationFilters struct {
 
 // StorageFilters holds optional query filters for listing storage entries.
 type StorageFilters struct {
-	Durability string
-	Status     string
-	Network    string
+	// ExpiringWithin selects live entries in [synced ledger, synced ledger + horizon].
+	// Missing sync data produces an empty result, never an assumed ledger zero.
+	ExpiringWithin *uint32
+	Durability     string
+	Status         string
+	Network        string
 }
 
 // ContractStats holds per-contract aggregated statistics.
@@ -387,8 +390,9 @@ func (s *postgresStore) StreamEventsCSV(ctx context.Context, contractID string, 
 		  AND ($3 = '' OR type = $3)
 		  AND ($4 = 0   OR ledger >= $4)
 		  AND ($5 = 0   OR ledger <= $5)
+		  AND ($6::boolean IS NULL OR in_successful_call = $6)
 		ORDER BY ledger ASC, id ASC`,
-		contractID, f.Network, f.Type, f.From, f.To,
+		contractID, f.Network, f.Type, f.From, f.To, f.InSuccessfulCall,
 	)
 	if err != nil {
 		return fmt.Errorf("stream events csv: %w", err)
@@ -943,9 +947,16 @@ func (s *postgresStore) ListStorageEntries(ctx context.Context, contractID, curs
 		  AND ($3 = '' OR network = $3)
 		  AND ($4 = '' OR durability = $4)
 		  AND ($5 = '' OR status = $5)
+		  AND ($7::bigint IS NULL OR (
+		    status = 'live' AND live_until_ledger > 0 AND EXISTS (
+		      SELECT 1 FROM sync_state ss
+		      WHERE ss.contract_id = storage_entries.contract_id AND ss.last_ledger > 0
+		        AND live_until_ledger BETWEEN ss.last_ledger AND ss.last_ledger + $7::bigint
+		    )
+		  ))
 		ORDER BY key_xdr ASC
 		LIMIT $6`,
-		contractID, cursor, f.Network, f.Durability, f.Status, limit+1,
+		contractID, cursor, f.Network, f.Durability, f.Status, limit+1, f.ExpiringWithin,
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("list storage entries: %w", err)
