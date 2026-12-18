@@ -17,7 +17,10 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ImportContractsCsv, { buildRetryCsv, parseCsv } from "./ImportContractsCsv";
+import ImportContractsCsv, {
+  buildRetryCsv,
+  parseCsv,
+} from "./ImportContractsCsv";
 
 const mockTrackContract = vi.fn();
 
@@ -396,7 +399,9 @@ describe("ImportContractsCsv", () => {
       const { container } = renderModal();
       await upload(container, csvFile(`${ID},testnet,"Payments, Core"\n`));
       await waitFor(() => expect(rowCount()).toBe(1));
-      fireEvent.click(screen.getByRole("button", { name: "Import 1 contract" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Import 1 contract" })
+      );
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Imported" })).toBeVisible()
       );
@@ -432,7 +437,9 @@ describe("ImportContractsCsv", () => {
 
       await upload(mixedContainer, csvFile(mixedCsv, "batch.csv"));
       await waitFor(() => expect(rowCount()).toBe(3));
-      fireEvent.click(screen.getByRole("button", { name: "Import 2 contracts" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Import 2 contracts" })
+      );
 
       expect(
         await screen.findByText("Failed: Rate limit exceeded.")

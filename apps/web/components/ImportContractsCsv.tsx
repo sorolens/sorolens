@@ -102,7 +102,11 @@ export function buildRetryCsv(rows: CsvRow[]): string | null {
 
   for (const r of failedRows) {
     csvLines.push(
-      [escapeCell(r.contractId), escapeCell(r.network), escapeCell(r.label)].join(",")
+      [
+        escapeCell(r.contractId),
+        escapeCell(r.network),
+        escapeCell(r.label),
+      ].join(",")
     );
   }
 
@@ -462,10 +466,7 @@ export default function ImportContractsCsv({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute(
-      "download",
-      `retry_${fileName || "contracts.csv"}`
-    );
+    link.setAttribute("download", `retry_${fileName || "contracts.csv"}`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
