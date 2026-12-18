@@ -26,10 +26,11 @@ sorolens invocations <contract-id> [flags]
 ### Options
 
 ```
-      --fn string       Filter by function name
-  -h, --help            help for invocations
-      --limit int       Maximum number of invocations to list (default 50)
-      --status string   Filter by status (SUCCESS, FAILED, NOT_FOUND)
+      --failure-category string   Filter failed invocations by category (budget_exceeded, contract_error, auth_failure, storage, wasm_trap, other)
+      --fn string                 Filter by function name
+  -h, --help                      help for invocations
+      --limit int                 Maximum number of invocations to list (default 50)
+      --status string             Filter by status (SUCCESS, FAILED, NOT_FOUND)
 ```
 
 ### Options inherited from parent commands
