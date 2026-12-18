@@ -814,6 +814,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Storage entry status filter.",
             type: "string",
           },
+          {
+            name: "expiring_within",
+            in: "query",
+            required: false,
+            description:
+              "Nonnegative ledger horizon. Selects live entries whose live_until_ledger is inclusively between the contract's last synced ledger and that ledger plus the horizon, before cursor pagination. Missing or zero synced ledger yields an empty page. Zero horizon selects entries expiring at the synced ledger.",
+            type: "integer",
+          },
         ],
       },
     },
@@ -3661,6 +3669,22 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description: "Maximum results to return (default 100).",
+            type: "integer",
+          },
+          {
+            name: "from",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive lower ledger bound for the flat=true feed; must not exceed to.",
+            type: "integer",
+          },
+          {
+            name: "to",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive upper ledger bound for the flat=true feed; must not precede from.",
             type: "integer",
           },
         ],

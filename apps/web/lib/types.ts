@@ -238,6 +238,7 @@ export interface ContractTagsResponse {
 export type BatchContractsAction = "untrack" | "tag";
 
 export interface BatchContractsRequest {
+  preview?: boolean;
   ids: string[];
   action: BatchContractsAction;
   // args.label is the tag to apply for action "tag".
@@ -245,6 +246,9 @@ export interface BatchContractsRequest {
 }
 
 export interface BatchContractsResponse {
+  preview?: boolean;
+  eligible_ids?: string[];
+  skipped_ids?: string[];
   action: BatchContractsAction;
   requested: number;
   affected: number;

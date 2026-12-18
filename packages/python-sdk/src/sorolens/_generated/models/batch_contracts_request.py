@@ -24,11 +24,14 @@ class BatchContractsRequest:
         ids (list[str]): Contract IDs to act on (at most 100; duplicates are ignored).
         action (BatchContractsRequestAction): untrack permanently deletes the contracts and their indexed data; tag sets
             the label on each contract.
+        preview (bool | Unset): Validate and return eligible_ids and skipped_ids in request order without applying
+            either action. Repeated IDs appear once; affected is zero. Default: False.
         args (BatchContractsRequestArgs | Unset):
     """
 
     ids: list[str]
     action: BatchContractsRequestAction
+    preview: bool | Unset = False
     args: BatchContractsRequestArgs | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -36,6 +39,8 @@ class BatchContractsRequest:
         ids = self.ids
 
         action = self.action.value
+
+        preview = self.preview
 
         args: dict[str, Any] | Unset = UNSET
         if not isinstance(self.args, Unset):
@@ -49,6 +54,8 @@ class BatchContractsRequest:
                 "action": action,
             }
         )
+        if preview is not UNSET:
+            field_dict["preview"] = preview
         if args is not UNSET:
             field_dict["args"] = args
 
@@ -63,6 +70,8 @@ class BatchContractsRequest:
 
         action = BatchContractsRequestAction(d.pop("action"))
 
+        preview = d.pop("preview", UNSET)
+
         _args = d.pop("args", UNSET)
         args: BatchContractsRequestArgs | Unset
         if isinstance(_args, Unset):
@@ -73,6 +82,7 @@ class BatchContractsRequest:
         batch_contracts_request = cls(
             ids=ids,
             action=action,
+            preview=preview,
             args=args,
         )
 

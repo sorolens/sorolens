@@ -467,7 +467,7 @@ export function getContractStorage(
   if (params?.limit) search.set("limit", String(params.limit));
   if (params?.durability) search.set("durability", params.durability);
   if (params?.status) search.set("status", params.status);
-  if (params?.expiring_within)
+  if (params?.expiring_within !== undefined)
     search.set("expiring_within", String(params.expiring_within));
   const qs = search.toString();
   return fetchJson<StorageResponse>(

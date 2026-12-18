@@ -27,6 +27,17 @@ export function CallTracePanel({ initialTxHash = "" }: CallTracePanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [submittedHash, setSubmittedHash] = useState("");
+  const sequence = useRef(0);
+  const pendingHash = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   // Auto-load the prefilled transaction exactly once. The page derives it from
   // its newest event, which keeps changing as the live stream delivers events;
   // re-loading on every change would clobber a trace the user searched for.
@@ -47,18 +58,28 @@ export function CallTracePanel({ initialTxHash = "" }: CallTracePanelProps) {
 
   async function loadTrace(hash: string) {
     const normalized = hash.trim().toLowerCase();
+    if (pendingHash.current === normalized) return;
+    const request = ++sequence.current;
     if (!TX_HASH_RE.test(normalized)) {
+      pendingHash.current = null;
+      setLoading(false);
+      setSubmittedHash("");
       setError("Enter a 64-character transaction hash.");
       setTrace(null);
       return;
     }
 
+    pendingHash.current = normalized;
+    setSubmittedHash(normalized);
     setLoading(true);
+    setTrace(null);
     setError(null);
     try {
       const data = await getInvocationTrace(normalized);
+      if (request !== sequence.current || !mounted.current) return;
       setTrace(data);
     } catch (err) {
+      if (request !== sequence.current || !mounted.current) return;
       setTrace(null);
       if (err instanceof ApiError && err.status === 404) {
         setError("No invocation found for that transaction hash.");
@@ -66,7 +87,10 @@ export function CallTracePanel({ initialTxHash = "" }: CallTracePanelProps) {
         setError("Could not load the call trace. Please try again.");
       }
     } finally {
-      setLoading(false);
+      if (request === sequence.current && mounted.current) {
+        pendingHash.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -92,7 +116,7 @@ export function CallTracePanel({ initialTxHash = "" }: CallTracePanelProps) {
         />
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading && input.trim().toLowerCase() === submittedHash}
           aria-busy={loading}
           className="rounded-md bg-[var(--color-bg-hover)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-50"
         >
@@ -123,7 +147,7 @@ export function CallTracePanel({ initialTxHash = "" }: CallTracePanelProps) {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--color-text-secondary)]">
             <span className="font-mono">
-              <MonoId value={trace.tx_hash} headChars={8} tailChars={8} />
+              <MonoId value={submittedHash} headChars={8} tailChars={8} />
             </span>
             {trace.status && (
               <span
