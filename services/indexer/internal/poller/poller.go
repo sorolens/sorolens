@@ -389,6 +389,8 @@ func (p *Poller) runAnomalyDetection(ctx context.Context) {
 				"metric", a.Metric,
 				"observed", a.Observed,
 				"threshold", a.Expected,
+				"observed_hours", a.ObservedHours,
+				"expected_hours", a.ExpectedHours,
 			)
 		}
 	}

@@ -16,11 +16,19 @@ type fakeStore struct {
 	samples    map[string][]Sample
 	alerts     []Alert
 	failInsert bool
+
+	sampleCalls int
+	failSamples int
 }
 
 func (f *fakeStore) ListEnabledAlertRules(context.Context) ([]Rule, error) { return f.rules, nil }
 func (f *fakeStore) ListContracts(context.Context) ([]Contract, error)     { return f.contracts, nil }
 func (f *fakeStore) ContractMetricSamples(_ context.Context, contractID string, _, _ time.Time) ([]Sample, error) {
+	f.sampleCalls++
+	if f.failSamples > 0 {
+		f.failSamples--
+		return nil, io.ErrUnexpectedEOF
+	}
 	return f.samples[contractID], nil
 }
 func (f *fakeStore) InsertAlert(_ context.Context, a Alert) error {
@@ -153,6 +161,77 @@ func TestEngineDefaultsSeverityAndWindow(t *testing.T) {
 	}
 	if store.alerts[0].Severity != "Warning" {
 		t.Fatalf("severity = %q, want Warning", store.alerts[0].Severity)
+	}
+}
+
+func TestEngineMemoizesObservationReadsWithinAPass(t *testing.T) {
+	store := &fakeStore{
+		rules: []Rule{
+			{ID: 1, Name: "r1", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180},
+			{ID: 2, Name: "r2", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180, Severity: "Critical"},
+		},
+		samples: map[string][]Sample{"CABC": series(0.9, 0.9, 0.9)},
+	}
+	eng := testEngine(store)
+	if err := eng.EvaluatePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sampleCalls != 1 {
+		t.Fatalf("sample calls = %d, want 1 shared read", store.sampleCalls)
+	}
+	if len(store.alerts) != 2 {
+		t.Fatalf("alerts = %d, want one per rule", len(store.alerts))
+	}
+	// A later pass must not reuse the previous pass's cache.
+	if err := eng.EvaluatePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sampleCalls != 2 {
+		t.Fatalf("sample calls after second pass = %d, want 2", store.sampleCalls)
+	}
+}
+
+func TestEngineDoesNotShareReadsAcrossWindowsOrNetworks(t *testing.T) {
+	store := &fakeStore{
+		rules: []Rule{
+			{ID: 1, Name: "r1", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180, Network: "testnet"},
+			{ID: 2, Name: "r2", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 60, Network: "testnet"},
+			{ID: 3, Name: "r3", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180, Network: "mainnet"},
+		},
+		samples: map[string][]Sample{"CABC": series(0.9, 0.9, 0.9)},
+	}
+	if err := testEngine(store).EvaluatePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sampleCalls != 3 {
+		t.Fatalf("sample calls = %d, want 3 independent reads", store.sampleCalls)
+	}
+}
+
+func TestEngineDoesNotCacheTransientObservationFailures(t *testing.T) {
+	store := &fakeStore{
+		rules: []Rule{
+			{ID: 1, Name: "r1", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180},
+			{ID: 2, Name: "r2", Source: "error_rate > 0.5 for 3m", ContractID: "CABC", WindowSecs: 180},
+		},
+		samples:     map[string][]Sample{"CABC": series(0.9, 0.9, 0.9)},
+		failSamples: 1,
+	}
+	eng := testEngine(store)
+	if err := eng.EvaluatePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sampleCalls != 2 {
+		t.Fatalf("sample calls = %d, want retry on the second rule", store.sampleCalls)
+	}
+	if len(store.alerts) != 1 || store.alerts[0].Rule != "r2" {
+		t.Fatalf("alerts = %+v, want only r2 after retry", store.alerts)
+	}
+	if err := eng.EvaluatePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sampleCalls != 3 {
+		t.Fatalf("sample calls = %d, want one shared read on the next pass", store.sampleCalls)
 	}
 }
 
