@@ -885,12 +885,22 @@ paths:
       description: |
         Returns a contract's markdown notes, newest first. Notes are open to
         read like the rest of the v0.1 surface; a contract with no notes gets
-        an empty list rather than an error.
+        an empty list rather than an error. Passing format=markdown (or
+        accepting text/markdown) returns a plain Markdown export instead of
+        JSON while keeping the same order and verbatim note bodies.
       operationId: listContractNotes
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, markdown]
+            default: json
+          description: Export format (default json). markdown returns one heading per note.
       responses:
         "200":
           description: The contract's notes, newest first
@@ -898,8 +908,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContractNoteList"
+            text/markdown:
+              schema:
+                type: string
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
     post:
