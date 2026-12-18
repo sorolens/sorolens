@@ -159,3 +159,150 @@ describe("ScValTree", () => {
     );
   });
 });
+
+// Issue #970: local search over keys and scalar values.
+describe("ScValTree search (#970)", () => {
+  afterEach(cleanup);
+
+  const sym = (v: string): DecodedScVal => ({
+    type: "symbol",
+    value: v,
+    human: v,
+  });
+  const addr = (v: string): DecodedScVal => ({
+    type: "address",
+    value: v,
+    human: v,
+  });
+  const ACCOUNT = "GACCOUNTAAAA";
+
+  // payload: { from: ACCOUNT, to: ACCOUNT, memo: [ "note", { owner: ACCOUNT } ] }
+  const payload: DecodedScVal = {
+    type: "map",
+    human: "{...}",
+    value: [
+      { key: sym("from"), value: addr(ACCOUNT) },
+      { key: sym("to"), value: addr(ACCOUNT) },
+      {
+        key: sym("memo"),
+        value: {
+          type: "vec",
+          human: "[...]",
+          value: [
+            sym("note"),
+            {
+              type: "map",
+              human: "{...}",
+              value: [{ key: sym("owner"), value: addr(ACCOUNT) }],
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const MEMO = "value[2].value";
+  const INNER = "value[2].value[1]";
+
+  function renderTree() {
+    render(<ScValTree label="payload" decoded={payload} path="value" />);
+  }
+
+  const search = (text: string) =>
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search payload" }),
+      {
+        target: { value: text },
+      }
+    );
+  const activePath = () =>
+    document
+      .querySelector('[aria-current="true"]')
+      ?.closest("[data-testid^='scval-node-']")
+      ?.getAttribute("data-testid")
+      ?.replace("scval-node-", "");
+  const isOpen = (path: string) =>
+    screen
+      .getByTestId(`scval-node-${path}`)
+      .querySelector(":scope > div + div") !== null;
+  const toggle = (path: string) =>
+    fireEvent.click(
+      screen.getByTestId(`scval-node-${path}`).firstElementChild as HTMLElement
+    );
+
+  it("reaches two identical values at separate paths independently", () => {
+    renderTree();
+    search(ACCOUNT);
+
+    expect(screen.getByText("1 of 3")).toBeInTheDocument();
+    expect(activePath()).toBe("value[0].value");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    expect(activePath()).toBe("value[1].value");
+
+    // The third copy sits inside two collapsed containers, which open for it.
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(activePath()).toBe(`${INNER}[0].value`);
+    expect(isOpen(MEMO)).toBe(true);
+    expect(isOpen(INNER)).toBe(true);
+
+    // Wraps both ways.
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(activePath()).toBe("value[0].value");
+    fireEvent.click(screen.getByRole("button", { name: "Previous match" }));
+    expect(activePath()).toBe(`${INNER}[0].value`);
+
+    // Only one node is active at a time; the others are marked as matches.
+    expect(document.querySelectorAll('[data-match="active"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-match="match"]')).toHaveLength(2);
+  });
+
+  it("matches map keys as well as values", () => {
+    renderTree();
+    search("OWNER");
+
+    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    expect(activePath()).toBe(`${INNER}[0].key`);
+  });
+
+  it("restores the manual expansion state when the query is cleared", () => {
+    renderTree();
+    // By hand: open the memo vec, leave its inner map closed.
+    toggle(MEMO);
+    expect(isOpen(MEMO)).toBe(true);
+    expect(isOpen(INNER)).toBe(false);
+
+    search("owner");
+    expect(isOpen(INNER)).toBe(true);
+
+    search("");
+    expect(isOpen("value")).toBe(true);
+    expect(isOpen(MEMO)).toBe(true);
+    expect(isOpen(INNER)).toBe(false);
+    expect(document.querySelector("[data-match]")).toBeNull();
+  });
+
+  it("re-collapses a container the user had closed before searching", () => {
+    renderTree();
+    toggle("value");
+    expect(isOpen("value")).toBe(false);
+
+    search(ACCOUNT);
+    expect(isOpen("value")).toBe(true);
+
+    search("");
+    expect(isOpen("value")).toBe(false);
+  });
+
+  it("reports no matches and disables stepping", () => {
+    renderTree();
+    search("nothing-like-this");
+
+    expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next match" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Previous match" })
+    ).toBeDisabled();
+  });
+});
