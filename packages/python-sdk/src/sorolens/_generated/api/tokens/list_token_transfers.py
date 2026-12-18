@@ -22,6 +22,7 @@ def _get_kwargs(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
+    tx_hash: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -45,6 +46,8 @@ def _get_kwargs(
     params["to"] = to
 
     params["limit"] = limit
+
+    params["tx_hash"] = tx_hash
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -104,6 +107,7 @@ def sync_detailed(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
+    tx_hash: str | Unset = UNSET,
 ) -> Response[Error | ListTokenTransfersResponse200]:
     """List SEP-41 token transfers
 
@@ -118,6 +122,7 @@ def sync_detailed(
         from_ (int | Unset):
         to (int | Unset):
         limit (int | Unset):  Default: 50.
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -135,6 +140,7 @@ def sync_detailed(
         from_=from_,
         to=to,
         limit=limit,
+        tx_hash=tx_hash,
     )
 
     response = client.get_httpx_client().request(
@@ -154,6 +160,7 @@ def sync(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
+    tx_hash: str | Unset = UNSET,
 ) -> Error | ListTokenTransfersResponse200 | None:
     """List SEP-41 token transfers
 
@@ -168,6 +175,7 @@ def sync(
         from_ (int | Unset):
         to (int | Unset):
         limit (int | Unset):  Default: 50.
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -186,6 +194,7 @@ def sync(
         from_=from_,
         to=to,
         limit=limit,
+        tx_hash=tx_hash,
     ).parsed
 
 
@@ -199,6 +208,7 @@ async def asyncio_detailed(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
+    tx_hash: str | Unset = UNSET,
 ) -> Response[Error | ListTokenTransfersResponse200]:
     """List SEP-41 token transfers
 
@@ -213,6 +223,7 @@ async def asyncio_detailed(
         from_ (int | Unset):
         to (int | Unset):
         limit (int | Unset):  Default: 50.
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -230,6 +241,7 @@ async def asyncio_detailed(
         from_=from_,
         to=to,
         limit=limit,
+        tx_hash=tx_hash,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -247,6 +259,7 @@ async def asyncio(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
+    tx_hash: str | Unset = UNSET,
 ) -> Error | ListTokenTransfersResponse200 | None:
     """List SEP-41 token transfers
 
@@ -261,6 +274,7 @@ async def asyncio(
         from_ (int | Unset):
         to (int | Unset):
         limit (int | Unset):  Default: 50.
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -280,5 +294,6 @@ async def asyncio(
             from_=from_,
             to=to,
             limit=limit,
+            tx_hash=tx_hash,
         )
     ).parsed

@@ -778,18 +778,10 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "from must not exceed to")
 		return
 	}
-	var inSuccess *bool
-	if param := r.URL.Query().Get("in_successful_call"); param != "" {
-		if param == "true" {
-			v := true
-			inSuccess = &v
-		} else if param == "false" {
-			v := false
-			inSuccess = &v
-		} else {
-			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "in_successful_call must be true or false")
-			return
-		}
+	inSuccess, err := successfulCallQuery(r)
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, err.Error())
+		return
 	}
 	limit := pageLimit(r, DefaultPageSize)
 	f := store.EventFilters{

@@ -110,12 +110,14 @@ func condenseMockHealthInputs(m *MockStore, contractID string) HealthScoreInputs
 }
 
 func (m *MockStore) ListContractHealthScoreHistory(
-	_ context.Context, contractID string, limit int,
+	_ context.Context, contractID string, limit int, since *time.Time,
 ) ([]HealthScoreSample, error) {
 	buckets := m.healthScoreHistory[contractID]
 	samples := make([]HealthScoreSample, 0, len(buckets))
 	for _, sample := range buckets {
-		samples = append(samples, sample)
+		if since == nil || !sample.ComputedAt.Before(*since) {
+			samples = append(samples, sample)
+		}
 	}
 	sort.Slice(samples, func(i, j int) bool {
 		return samples[i].ComputedAt.Before(samples[j].ComputedAt)

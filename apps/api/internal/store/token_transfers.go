@@ -34,6 +34,7 @@ type TokenHolder struct {
 
 // TokenTransferFilters holds optional filters for ListTokenTransfers.
 type TokenTransferFilters struct {
+	TxHash       string
 	Network      string
 	TransferType string
 	From         uint32
@@ -117,9 +118,10 @@ func (s *postgresStore) ListTokenTransfers(ctx context.Context, contractID, curs
 		  AND ($4 = 0   OR ledger >= $4)
 		  AND ($5 = 0   OR ledger <= $5)
 		  AND ($6 = ''  OR id < $6::bigint)
+		  AND ($8 = ''  OR tx_hash = $8)
 		ORDER BY ledger DESC, id DESC
 		LIMIT $7`,
-		contractID, f.Network, f.TransferType, f.From, f.To, cursor, limit+1,
+		contractID, f.Network, f.TransferType, f.From, f.To, cursor, limit+1, f.TxHash,
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("list token transfers: %w", err)
