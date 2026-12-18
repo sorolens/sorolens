@@ -162,6 +162,39 @@ class SorolensClientTest {
         }
     }
 
+    @Test
+    void listContractStorageEncodesQueryAndHandlesEmptyFinalPage() throws Exception {
+        List<String> rawQueries = new ArrayList<>();
+        String baseUrl = start(exchange -> {
+            rawQueries.add(exchange.getRequestURI().getRawQuery());
+            if (rawQueries.size() == 1) {
+                respond(
+                        exchange,
+                        200,
+                        "{\"storage\":[{\"key\":\"opaque+key/1==\",\"durability\":\"persistent\",\"live_until_ledger\":null}],\"next_cursor\":\"cur+1\",\"has_more\":true}");
+            } else {
+                respond(
+                        exchange,
+                        200,
+                        "{\"storage\":[],\"next_cursor\":null,\"has_more\":false}");
+            }
+        });
+
+        try (SorolensClient client = builder(baseUrl).build()) {
+            List<JsonNode> entries = new ArrayList<>();
+            for (JsonNode entry : client.storage("C123", 10, "testnet", "persistent")) {
+                entries.add(entry);
+            }
+            assertEquals(1, entries.size());
+            assertEquals("opaque+key/1==", entries.get(0).path("key").asText());
+            assertTrue(entries.get(0).path("live_until_ledger").isNull());
+        }
+
+        assertEquals(2, rawQueries.size());
+        assertEquals("limit=10&network=testnet&durability=persistent", rawQueries.get(0));
+        assertEquals("cursor=cur%2B1&limit=10&network=testnet&durability=persistent", rawQueries.get(1));
+    }
+
     @FunctionalInterface
     private interface Handler {
         void handle(HttpExchange exchange) throws IOException;

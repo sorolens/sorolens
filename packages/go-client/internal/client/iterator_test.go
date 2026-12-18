@@ -520,3 +520,75 @@ func TestIterator_CursorAccess(t *testing.T) {
 	}
 }
 
+
+func TestPageIterator_CollectN(t *testing.T) {
+	t.Run("three rows across two pages leaves row four available", func(t *testing.T) {
+		calls := 0
+		it := NewPageIterator(context.Background(), func(_ context.Context, cursor string) ([]int, string, error) {
+			calls++
+			switch cursor {
+			case "":
+				return []int{1, 2}, "p2", nil
+			case "p2":
+				return []int{3, 4}, "", nil
+			default:
+				return nil, "", nil
+			}
+		}, "")
+
+		got, err := it.CollectN(3)
+		if err != nil {
+			t.Fatalf("CollectN(3) error = %v", err)
+		}
+		if len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+			t.Fatalf("CollectN(3) = %v, want [1 2 3]", got)
+		}
+		if calls != 2 {
+			t.Fatalf("calls = %d, want 2", calls)
+		}
+
+		if !it.Next() {
+			t.Fatalf("expected row 4 to remain available, err=%v", it.Err())
+		}
+		if it.Item() != 4 {
+			t.Fatalf("it.Item() = %d, want 4", it.Item())
+		}
+		if it.Next() {
+			t.Fatalf("expected iterator to be exhausted, got %d", it.Item())
+		}
+	})
+
+	t.Run("zero limit makes no requests and partial errors remain visible", func(t *testing.T) {
+		calls := 0
+		it := NewPageIterator(context.Background(), func(_ context.Context, _ string) ([]int, string, error) {
+			calls++
+			return nil, "", errors.New("boom")
+		}, "")
+
+		got, err := it.CollectN(0)
+		if err != nil {
+			t.Fatalf("CollectN(0) error = %v", err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("CollectN(0) = %v, want empty", got)
+		}
+		if calls != 0 {
+			t.Fatalf("calls = %d, want 0", calls)
+		}
+
+		itErr := NewPageIterator(context.Background(), func(_ context.Context, cursor string) ([]int, string, error) {
+			if cursor == "" {
+				return []int{1, 2}, "p2", nil
+			}
+			return nil, "", errors.New("page 2 failed")
+		}, "")
+
+		got, err = itErr.CollectN(5)
+		if err == nil || err.Error() != "page 2 failed" {
+			t.Fatalf("CollectN(5) error = %v, want page 2 failed", err)
+		}
+		if len(got) != 2 || got[0] != 1 || got[1] != 2 {
+			t.Fatalf("CollectN(5) partial = %v, want [1 2]", got)
+		}
+	})
+}
