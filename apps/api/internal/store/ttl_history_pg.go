@@ -23,7 +23,7 @@ func (s *postgresStore) RecordTTLOperation(ctx context.Context, op TTLOperation)
 	return nil
 }
 
-func (s *postgresStore) ListTTLHistory(ctx context.Context, contractID, cursor string, limit int) ([]TTLOperation, string, error) {
+func (s *postgresStore) ListTTLHistory(ctx context.Context, contractID, cursor string, limit int, keyXDR string) ([]TTLOperation, string, error) {
 	if limit <= 0 {
 		limit = 50
 	} else if limit > 200 {
@@ -35,9 +35,10 @@ func (s *postgresStore) ListTTLHistory(ctx context.Context, contractID, cursor s
 		FROM ttl_history
 		WHERE contract_id = $1
 		  AND ($2 = '' OR id < $2)
+		  AND ($4 = '' OR key_xdr = $4)
 		ORDER BY id DESC
 		LIMIT $3`,
-		contractID, cursor, limit+1,
+		contractID, cursor, limit+1, keyXDR,
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("list ttl history: %w", err)

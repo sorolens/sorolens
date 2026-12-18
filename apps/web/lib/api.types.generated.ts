@@ -446,7 +446,7 @@ export interface paths {
     /**
      * Export contract events as CSV
      * @description Streams every matching event as CSV instead of paginating them, so a large contract can be handed to a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and the file is deterministic for an unchanged store.
-     *     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported here.
+     *     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
      *     The header row is always present, so an unknown contract yields a file with no data rows rather than a 404. Free-text columns are prefixed with an apostrophe when they start with a character a spreadsheet would treat as a formula.
      */
     get: operations["exportContractEventsCSV"];
@@ -4571,7 +4571,7 @@ export interface components {
       };
       /** Format: date-time */
       computed_at: string;
-      /** @description Recorded hourly snapshots, oldest first. Included when history_limit is requested. */
+      /** @description Recorded hourly snapshots, oldest first. Included when history_limit or history_since is requested. */
       history?: {
         /** Format: date-time */
         computed_at: string;
@@ -5910,6 +5910,8 @@ export interface operations {
         from?: number;
         /** @description Upper ledger bound (inclusive). Must not be below `from`. */
         to?: number;
+        /** @description Filter by successful-call status, using the literal true or false. Omit for either status. */
+        in_successful_call?: boolean;
       };
       header?: never;
       path: {
@@ -9564,6 +9566,8 @@ export interface operations {
         /** @description Upper ledger bound (inclusive). */
         to?: number;
         limit?: number;
+        /** @description Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase. */
+        tx_hash?: string;
       };
       header?: never;
       path: {
@@ -9612,6 +9616,8 @@ export interface operations {
       query?: {
         /** @description Network filter; empty means all networks. */
         network?: components["parameters"]["NetworkParam"];
+        /** @description Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase. */
+        tx_hash?: string;
       };
       header?: never;
       path: {
@@ -9790,8 +9796,10 @@ export interface operations {
   getContractHealthScore: {
     parameters: {
       query?: {
-        /** @description Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history. */
+        /** @description Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history. */
         history_limit?: number;
+        /** @description Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged. */
+        history_since?: string;
       };
       header?: never;
       path: {
@@ -10066,6 +10074,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged. */
+        key_xdr?: string;
       };
       header?: never;
       path: {
