@@ -12,6 +12,7 @@ import {
   removeWidget,
   reorderWidget,
   resizeWidget,
+  sanitizeLayout,
   saveLayout,
   widgetDefinition,
   type WidgetId,
@@ -38,10 +39,14 @@ const WIDGET_COMPONENTS: Record<WidgetId, () => React.JSX.Element> = {
  * The layout is owned by `lib/dashboardLayout` and persisted locally, so it
  * survives reloads without an account. Widgets are independent: each one is
  * wrapped in its own error boundary and own data fetch.
+ *
+ * The layout before the last edit is kept (validated) so that edit can be
+ * undone (#973); the restored layout is persisted like any other edit.
  */
 export function DashboardGrid() {
   const [layout, setLayout] = useState<WidgetLayout[]>(DEFAULT_LAYOUT);
   const [hydrated, setHydrated] = useState(false);
+  const [previous, setPrevious] = useState<WidgetLayout[] | null>(null);
   const dragFrom = useRef<number | null>(null);
 
   // Read storage after mount so the server-rendered default and the first
@@ -57,7 +62,16 @@ export function DashboardGrid() {
   }, [layout, hydrated]);
 
   function update(next: WidgetLayout[]) {
+    // A no-op (moving the first widget up, say) is not an edit to undo.
+    if (JSON.stringify(next) === JSON.stringify(layout)) return;
+    setPrevious(sanitizeLayout(layout));
     setLayout(next);
+  }
+
+  function undo() {
+    if (!previous) return;
+    setLayout(sanitizeLayout(previous));
+    setPrevious(null);
   }
 
   function onDrop(target: number) {
@@ -69,7 +83,7 @@ export function DashboardGrid() {
 
   function reset() {
     clearLayout();
-    setLayout(defaultLayout());
+    update(defaultLayout());
   }
 
   const missing = availableWidgets(layout);
@@ -81,13 +95,23 @@ export function DashboardGrid() {
           Drag a widget by its card, or use the arrow buttons, to reorder it.
           Layouts are saved in this browser.
         </p>
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm hover:border-[var(--color-accent)]"
-        >
-          Reset layout
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!previous}
+            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm hover:border-[var(--color-accent)] disabled:opacity-40"
+          >
+            Undo last change
+          </button>
+          <button
+            type="button"
+            onClick={reset}
+            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm hover:border-[var(--color-accent)]"
+          >
+            Reset layout
+          </button>
+        </div>
       </div>
 
       {layout.length === 0 ? (
