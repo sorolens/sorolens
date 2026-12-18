@@ -18,6 +18,7 @@ def _get_kwargs(
     type_: str | Unset = UNSET,
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
+    in_successful_call: bool | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -33,6 +34,8 @@ def _get_kwargs(
     params["from"] = from_
 
     params["to"] = to
+
+    params["in_successful_call"] = in_successful_call
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -89,6 +92,7 @@ def sync_detailed(
     type_: str | Unset = UNSET,
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
+    in_successful_call: bool | Unset = UNSET,
 ) -> Response[Error | str]:
     """Export contract events as CSV
 
@@ -96,8 +100,7 @@ def sync_detailed(
     a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and
     the file is deterministic for an unchanged store.
     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The
-    same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported
-    here.
+    same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
     The header row is always present, so an unknown contract yields a file with no data rows rather than
     a 404. Free-text columns are prefixed with an apostrophe when they start with a character a
     spreadsheet would treat as a formula.
@@ -108,6 +111,7 @@ def sync_detailed(
         type_ (str | Unset):
         from_ (int | Unset):
         to (int | Unset):
+        in_successful_call (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -123,6 +127,7 @@ def sync_detailed(
         type_=type_,
         from_=from_,
         to=to,
+        in_successful_call=in_successful_call,
     )
 
     response = client.get_httpx_client().request(
@@ -140,6 +145,7 @@ def sync(
     type_: str | Unset = UNSET,
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
+    in_successful_call: bool | Unset = UNSET,
 ) -> Error | str | None:
     """Export contract events as CSV
 
@@ -147,8 +153,7 @@ def sync(
     a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and
     the file is deterministic for an unchanged store.
     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The
-    same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported
-    here.
+    same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
     The header row is always present, so an unknown contract yields a file with no data rows rather than
     a 404. Free-text columns are prefixed with an apostrophe when they start with a character a
     spreadsheet would treat as a formula.
@@ -159,6 +164,7 @@ def sync(
         type_ (str | Unset):
         from_ (int | Unset):
         to (int | Unset):
+        in_successful_call (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -175,6 +181,7 @@ def sync(
         type_=type_,
         from_=from_,
         to=to,
+        in_successful_call=in_successful_call,
     ).parsed
 
 
@@ -186,6 +193,7 @@ async def asyncio_detailed(
     type_: str | Unset = UNSET,
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
+    in_successful_call: bool | Unset = UNSET,
 ) -> Response[Error | str]:
     """Export contract events as CSV
 
@@ -193,8 +201,7 @@ async def asyncio_detailed(
     a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and
     the file is deterministic for an unchanged store.
     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The
-    same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported
-    here.
+    same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
     The header row is always present, so an unknown contract yields a file with no data rows rather than
     a 404. Free-text columns are prefixed with an apostrophe when they start with a character a
     spreadsheet would treat as a formula.
@@ -205,6 +212,7 @@ async def asyncio_detailed(
         type_ (str | Unset):
         from_ (int | Unset):
         to (int | Unset):
+        in_successful_call (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -220,6 +228,7 @@ async def asyncio_detailed(
         type_=type_,
         from_=from_,
         to=to,
+        in_successful_call=in_successful_call,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -235,6 +244,7 @@ async def asyncio(
     type_: str | Unset = UNSET,
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
+    in_successful_call: bool | Unset = UNSET,
 ) -> Error | str | None:
     """Export contract events as CSV
 
@@ -242,8 +252,7 @@ async def asyncio(
     a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and
     the file is deterministic for an unchanged store.
     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The
-    same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported
-    here.
+    same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
     The header row is always present, so an unknown contract yields a file with no data rows rather than
     a 404. Free-text columns are prefixed with an apostrophe when they start with a character a
     spreadsheet would treat as a formula.
@@ -254,6 +263,7 @@ async def asyncio(
         type_ (str | Unset):
         from_ (int | Unset):
         to (int | Unset):
+        in_successful_call (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -271,5 +281,6 @@ async def asyncio(
             type_=type_,
             from_=from_,
             to=to,
+            in_successful_call=in_successful_call,
         )
     ).parsed

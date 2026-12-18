@@ -27,7 +27,7 @@ class HealthScore:
         components (HealthScoreComponents):
         computed_at (datetime.datetime):
         history (list[HealthScoreHistoryItem] | Unset): Recorded hourly snapshots, oldest first. Included when
-            history_limit is requested.
+            history_limit or history_since is requested.
     """
 
     contract_id: str

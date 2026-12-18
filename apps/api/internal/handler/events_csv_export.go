@@ -39,11 +39,17 @@ func (h *Handler) ExportEventsCSV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "from and to must be positive integers and from must not exceed to")
 		return
 	}
+	inSuccess, err := successfulCallQuery(r)
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, err.Error())
+		return
+	}
 	f := store.EventFilters{
-		Type:    r.URL.Query().Get("type"),
-		Network: network,
-		From:    from,
-		To:      to,
+		InSuccessfulCall: inSuccess,
+		Type:             r.URL.Query().Get("type"),
+		Network:          network,
+		From:             from,
+		To:               to,
 	}
 
 	// Content-Disposition carries the contract id, which is attacker-controlled
@@ -139,4 +145,17 @@ func eventsCSVFilename(contractID string) string {
 		safe = "contract"
 	}
 	return safe + "-events.csv"
+}
+
+// successfulCallQuery preserves the listing's strict true/false spelling.
+func successfulCallQuery(r *http.Request) (*bool, error) {
+	value := r.URL.Query().Get("in_successful_call")
+	if value == "" {
+		return nil, nil
+	}
+	if value != "true" && value != "false" {
+		return nil, fmt.Errorf("in_successful_call must be true or false")
+	}
+	parsed := value == "true"
+	return &parsed, nil
 }
