@@ -22,9 +22,11 @@ var contractsListCmd = &cobra.Command{
 	Long: `List the contracts tracked by the Sorolens API on the selected network.
 
 Use --network to choose the network (default: testnet), --limit to cap the
-number of rows, and --json for machine-readable output.`,
+number of rows, and --json for machine-readable output. Use --all-pages to
+follow next_cursor across pages and list every tracked contract.`,
 	Example: `  sorolens contracts list
   sorolens contracts list --network mainnet --limit 10
+  sorolens contracts list --all-pages
   sorolens contracts list --json`,
 	Args: cobra.NoArgs,
 	RunE: runContractsList,
@@ -40,10 +42,14 @@ var contractsGetCmd = &cobra.Command{
 	RunE: runContractsGet,
 }
 
-var contractsLimit int
+var (
+	contractsLimit    int
+	contractsAllPages bool
+)
 
 func init() {
 	contractsListCmd.Flags().IntVar(&contractsLimit, "limit", 50, "Maximum number of contracts to list")
+	contractsListCmd.Flags().BoolVar(&contractsAllPages, "all-pages", false, "Follow cursors to list every tracked contract")
 	contractsCmd.AddCommand(contractsListCmd, contractsGetCmd)
 	rootCmd.AddCommand(contractsCmd)
 }
@@ -58,19 +64,40 @@ func runContractsList(cmd *cobra.Command, _ []string) error {
 
 	c := newClient(globalConfig.Timeout)
 	stop := startSpinner("Fetching contracts...")
-	resp, err := c.ListContracts(cmd.Context(), client.ListContractsOpts{
+	defer stop()
+
+	opts := client.ListContractsOpts{
 		Network: globalConfig.Network,
 		Limit:   contractsLimit,
-	})
-	stop()
-	if err != nil {
-		return err
 	}
-
-	// The API caps pages on its own; never print more than requested.
-	contracts := resp.Contracts
-	if len(contracts) > contractsLimit {
-		contracts = contracts[:contractsLimit]
+	var contracts []client.Contract
+	if contractsAllPages {
+		seen := map[string]bool{"": true}
+		for {
+			resp, err := c.ListContracts(cmd.Context(), opts)
+			if err != nil {
+				return err
+			}
+			contracts = append(contracts, resp.Contracts...)
+			if resp.NextCursor == "" {
+				break
+			}
+			if seen[resp.NextCursor] {
+				return fmt.Errorf("contracts: pagination cursor %q repeated", resp.NextCursor)
+			}
+			seen[resp.NextCursor] = true
+			opts.Cursor = resp.NextCursor
+		}
+	} else {
+		resp, err := c.ListContracts(cmd.Context(), opts)
+		if err != nil {
+			return err
+		}
+		contracts = resp.Contracts
+		// The API caps pages on its own; never print more than requested.
+		if len(contracts) > contractsLimit {
+			contracts = contracts[:contractsLimit]
+		}
 	}
 
 	if globalConfig.JSON {
