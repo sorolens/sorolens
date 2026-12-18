@@ -1514,7 +1514,7 @@ export interface paths {
     };
     /**
      * Inferred and declared event schemas for a contract (v2)
-     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs.
+     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
      */
     get: operations["v2ContractEventSchemas"];
     put?: never;
@@ -2693,7 +2693,7 @@ export interface paths {
     };
     /**
      * Get inferred and declared event schemas for a contract
-     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs.
+     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
      */
     get: operations["getContractEventSchemas"];
     put?: never;
@@ -8114,7 +8114,10 @@ export interface operations {
   };
   v2ContractEventSchemas: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Exact decoded topic name to match against event schemas. */
+        topic?: string;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10022,7 +10025,10 @@ export interface operations {
   };
   getContractEventSchemas: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Exact decoded topic name to match against event schemas. */
+        topic?: string;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */

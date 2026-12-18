@@ -120,6 +120,51 @@ func TestBigQueryReaderPollsAndPages(t *testing.T) {
 	}
 }
 
+func TestBigQueryReaderStopsOnRepeatedPageToken(t *testing.T) {
+	ref := map[string]string{"projectId": "billing", "jobId": "job-cycle", "location": "US"}
+	var mu sync.Mutex
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.RawQuery)
+		n := len(calls)
+		mu.Unlock()
+		var body map[string]any
+		switch {
+		case r.Method == http.MethodPost:
+			body = map[string]any{"jobComplete": false, "jobReference": ref}
+		case n == 2:
+			body = map[string]any{"jobComplete": true, "jobReference": ref, "pageToken": "A",
+				"schema": map[string]any{"fields": hubbleSchema},
+				"rows":   []any{bqRow("100", "7", "0")}}
+		case r.URL.Query().Get("pageToken") == "A":
+			body = map[string]any{"jobComplete": true, "jobReference": ref, "pageToken": "B",
+				"schema": map[string]any{"fields": hubbleSchema},
+				"rows":   []any{bqRow("101", "8", "0")}}
+		default:
+			body = map[string]any{"jobComplete": true, "jobReference": ref, "pageToken": "A",
+				"schema": map[string]any{"fields": hubbleSchema},
+				"rows":   []any{bqRow("102", "9", "0")}}
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	defer srv.Close()
+
+	r := &BigQueryReader{Endpoint: srv.URL, BillingProject: "billing", Tokens: staticToken("tok"), PollInterval: time.Millisecond}
+	rows, err := r.Rows(context.Background(), "SELECT 1", nil)
+	if err == nil || !strings.Contains(err.Error(), "page token") || !strings.Contains(err.Error(), "repeated") {
+		t.Fatalf("err = %v, want repeated page token error", err)
+	}
+	if rows != nil {
+		t.Fatalf("rows = %+v, want nil on a page-token cycle", rows)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 4 {
+		t.Fatalf("calls = %v, want POST plus three page results without refetching A", calls)
+	}
+}
+
 func TestBigQueryReaderReportsAPIErrors(t *testing.T) {
 	srv, _, _ := fakeBigQuery(t)
 	r := &BigQueryReader{Endpoint: srv.URL, BillingProject: "billing", Tokens: staticToken("wrong")}

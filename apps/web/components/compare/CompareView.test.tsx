@@ -242,6 +242,55 @@ describe("CompareView", () => {
     await waitFor(() => expect(screen.getAllByText("—").length).toBe(4));
   });
 
+  it("shows signed differences relative to the chosen baseline and clears them", async () => {
+    render(<CompareView initialIds={[ID_A, ID_B]} initialWindow="7d" />);
+
+    const baseline = await screen.findByLabelText("Baseline contract");
+    expect(screen.queryByTestId("difference-event_count")).toBeNull();
+
+    fireEvent.change(baseline, { target: { value: ID_A } });
+    await waitFor(() =>
+      expect(screen.getByTestId("difference-event_count")).toHaveTextContent(
+        "-90 (-90%)"
+      )
+    );
+    expect(screen.getAllByTestId("compare-baseline-badge")).toHaveLength(1);
+
+    fireEvent.change(baseline, { target: { value: ID_B } });
+    await waitFor(() =>
+      expect(screen.getByTestId("difference-event_count")).toHaveTextContent(
+        "+90 (+900%)"
+      )
+    );
+
+    fireEvent.change(baseline, { target: { value: "" } });
+    await waitFor(() =>
+      expect(screen.queryByTestId("difference-event_count")).toBeNull()
+    );
+    expect(screen.queryByTestId("compare-baseline-badge")).toBeNull();
+  });
+
+  it("never renders NaN or infinity for missing or zero baseline values", async () => {
+    mockGetCompare.mockResolvedValue({
+      window: "7d",
+      contracts: [
+        entry({ avg_cpu: null, avg_fee: 0 }),
+        entry({ id: ID_B, label: "Beta", avg_cpu: 100, avg_fee: 50 }),
+      ],
+    });
+    const { container } = render(
+      <CompareView initialIds={[ID_A, ID_B]} initialWindow="7d" />
+    );
+    const baseline = await screen.findByLabelText("Baseline contract");
+    fireEvent.change(baseline, { target: { value: ID_A } });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("difference-avg_fee")).toHaveTextContent("+50")
+    );
+    expect(screen.queryByTestId("difference-avg_cpu")).toBeNull();
+    expect(container.textContent).not.toMatch(/NaN|Infinity/);
+  });
+
   it("surfaces malformed ids from the URL instead of failing silently", () => {
     render(
       <CompareView

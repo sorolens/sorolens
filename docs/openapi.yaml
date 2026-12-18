@@ -3475,10 +3475,17 @@ paths:
       description: >
         Returns inferred event schemas observed from indexed events emitted by
         the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
       responses:
         "200":
           description: The contract event schemas
@@ -5602,10 +5609,17 @@ paths:
       description: >
         Returns inferred event schemas observed from indexed events emitted by
         the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
       responses:
         "200":
           description: The contract event schemas
