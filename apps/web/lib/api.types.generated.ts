@@ -376,7 +376,9 @@ export interface paths {
      * List a contract's notes
      * @description Returns a contract's markdown notes, newest first. Notes are open to
      *     read like the rest of the v0.1 surface; a contract with no notes gets
-     *     an empty list rather than an error.
+     *     an empty list rather than an error. Passing format=markdown (or
+     *     accepting text/markdown) returns a plain Markdown export instead of
+     *     JSON while keeping the same order and verbatim note bodies.
      */
     get: operations["listContractNotes"];
     put?: never;
@@ -921,7 +923,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get a group with its member contracts */
+    /**
+     * Get a group with its member contracts
+     * @description Returns the group and its member contracts. Pass `format=csv` or
+     *     `Accept: text/csv` to download the same membership as CSV, with one
+     *     row per member contract and a stable header.
+     */
     get: operations["getGroup"];
     put?: never;
     post?: never;
@@ -5745,7 +5752,10 @@ export interface operations {
   };
   listContractNotes: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Export format (default json). markdown returns one heading per note. */
+        format?: "json" | "markdown";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -5762,9 +5772,11 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ContractNoteList"];
+          "text/markdown": string;
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -6924,7 +6936,10 @@ export interface operations {
   };
   getGroup: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Response format. Accept: text/csv also selects CSV. */
+        format?: "json" | "csv";
+      };
       header: {
         /** @description Caller user ID. */
         "X-User-ID": components["parameters"]["UserIDHeader"];
@@ -6944,10 +6959,12 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["GroupDetail"];
+          "text/csv": string;
         };
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -11052,6 +11069,8 @@ export interface operations {
       query?: {
         /** @description Number of trailing months to include (default 12). */
         months?: number;
+        /** @description Inclusive YYYY-MM month to end the history window at. */
+        through_month?: string;
       };
       header?: never;
       path: {

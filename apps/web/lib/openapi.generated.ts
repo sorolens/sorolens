@@ -440,6 +440,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description:
+              "Export format (default json). markdown returns one heading per note.",
+            type: "string",
+            default: "json",
+          },
         ],
       },
       post: {
@@ -1232,6 +1241,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Group ID.",
             type: "string",
+          },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description: "Response format. Accept: text/csv also selects CSV.",
+            type: "string",
+            default: "json",
           },
         ],
       },
@@ -3990,6 +4007,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             description: "Number of trailing months to include (default 12).",
             type: "integer",
+          },
+          {
+            name: "through_month",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive YYYY-MM month to end the history window at.",
+            type: "string",
           },
         ],
       },

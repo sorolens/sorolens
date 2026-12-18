@@ -7,7 +7,8 @@ List tracked contracts
 List the contracts tracked by the Sorolens API on the selected network.
 
 Use --network to choose the network (default: testnet), --limit to cap the
-number of rows, and --json for machine-readable output.
+number of rows, and --json for machine-readable output. Use --all-pages to
+follow next_cursor across pages and list every tracked contract.
 
 ```
 sorolens contracts list [flags]
@@ -18,12 +19,14 @@ sorolens contracts list [flags]
 ```
   sorolens contracts list
   sorolens contracts list --network mainnet --limit 10
+  sorolens contracts list --all-pages
   sorolens contracts list --json
 ```
 
 ### Options
 
 ```
+      --all-pages   Follow cursors to list every tracked contract
   -h, --help        help for list
       --limit int   Maximum number of contracts to list (default 50)
 ```

@@ -152,6 +152,7 @@ from .get_contract_resource_trend_v2_response_200_points_item import (
 )
 from .get_contract_uptime_window import GetContractUptimeWindow
 from .get_global_stats_response_200 import GetGlobalStatsResponse200
+from .get_group_format import GetGroupFormat
 from .get_ledger_network import GetLedgerNetwork
 from .get_ledger_response_200 import GetLedgerResponse200
 from .get_ledger_response_200_top_contracts_item import (
@@ -218,6 +219,7 @@ from .list_contract_health_checks_response_200 import (
 from .list_contract_invocations_network import ListContractInvocationsNetwork
 from .list_contract_invocations_response_200 import ListContractInvocationsResponse200
 from .list_contract_invocations_status import ListContractInvocationsStatus
+from .list_contract_notes_format import ListContractNotesFormat
 from .list_contract_storage_durability import ListContractStorageDurability
 from .list_contract_storage_network import ListContractStorageNetwork
 from .list_contract_storage_response_200 import ListContractStorageResponse200
@@ -545,6 +547,7 @@ __all__ = (
     "GetContractResourceTrendV2Response200PointsItem",
     "GetContractUptimeWindow",
     "GetGlobalStatsResponse200",
+    "GetGroupFormat",
     "GetLedgerNetwork",
     "GetLedgerResponse200",
     "GetLedgerResponse200TopContractsItem",
@@ -607,6 +610,7 @@ __all__ = (
     "ListContractInvocationsNetwork",
     "ListContractInvocationsResponse200",
     "ListContractInvocationsStatus",
+    "ListContractNotesFormat",
     "ListContractStorageDurability",
     "ListContractStorageNetwork",
     "ListContractStorageResponse200",
