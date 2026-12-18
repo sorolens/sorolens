@@ -17,7 +17,7 @@ class PageIteratorTest {
         AtomicInteger calls = new AtomicInteger();
         PageIterator<String> it = new PageIterator<>(cursor -> {
             calls.incrementAndGet();
-            return new Page<>(List.of(), "c1", true);
+            return new Page<>(List.of(), "c1");
         }, "c1");
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, it::hasNext);
@@ -31,12 +31,12 @@ class PageIteratorTest {
         PageIterator<String> it = new PageIterator<>(cursor -> {
             calls.incrementAndGet();
             if (cursor == null) {
-                return new Page<>(List.of("a"), "c1", true);
+                return new Page<>(List.of("a"), "c1");
             }
             if ("c1".equals(cursor)) {
-                return new Page<>(List.of("b"), "c2", true);
+                return new Page<>(List.of("b"), "c2");
             }
-            return new Page<>(List.of(), "c1", true);
+            return new Page<>(List.of(), "c1");
         });
 
         assertTrue(it.hasNext());
@@ -54,9 +54,9 @@ class PageIteratorTest {
         PageIterator<String> it = new PageIterator<>(cursor -> {
             calls.incrementAndGet();
             if (cursor == null) {
-                return new Page<>(List.of(), "c1", true);
+                return new Page<>(List.of(), "c1");
             }
-            return new Page<>(List.of("item-1"), null, false);
+            return new Page<>(List.of("item-1"), null);
         });
 
         assertTrue(it.hasNext());
