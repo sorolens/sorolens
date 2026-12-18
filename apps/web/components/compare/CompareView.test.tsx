@@ -285,9 +285,7 @@ describe("CompareView", () => {
     fireEvent.change(baseline, { target: { value: ID_A } });
 
     await waitFor(() =>
-      expect(screen.getByTestId("difference-avg_fee")).toHaveTextContent(
-        "+50"
-      )
+      expect(screen.getByTestId("difference-avg_fee")).toHaveTextContent("+50")
     );
     expect(screen.queryByTestId("difference-avg_cpu")).toBeNull();
     expect(container.textContent).not.toMatch(/NaN|Infinity/);

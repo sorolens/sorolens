@@ -46,9 +46,9 @@ describe("WatchdogTimeline", () => {
     expect(entries[1]).toHaveTextContent("1 check");
     expect(entries[2]).toHaveTextContent("Healthy");
     expect(entries[2]).toHaveAttribute("data-ongoing", "true");
-    expect(within(entries[2]).getByTestId("timeline-ongoing")).toHaveTextContent(
-      "Ongoing"
-    );
+    expect(
+      within(entries[2]).getByTestId("timeline-ongoing")
+    ).toHaveTextContent("Ongoing");
     expect(within(entries[0]).queryByTestId("timeline-ongoing")).toBeNull();
   });
 

@@ -147,7 +147,8 @@ export function formatSignedDifference(
   spec: CompareMetricSpec
 ): string {
   const magnitude = spec.format(Math.abs(difference.absolute));
-  const sign = difference.absolute > 0 ? "+" : difference.absolute < 0 ? "-" : "";
+  const sign =
+    difference.absolute > 0 ? "+" : difference.absolute < 0 ? "-" : "";
   const signed = `${sign}${magnitude}`;
   if (difference.percent === null) return signed;
   const pct = difference.percent * 100;
