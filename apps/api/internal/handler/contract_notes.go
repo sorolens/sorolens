@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -92,9 +93,18 @@ func (h *Handler) contractForNote(w http.ResponseWriter, r *http.Request, contra
 // ListContractNotes handles GET /api/v1/contracts/{id}/notes.
 //
 // Returns the contract's notes newest-first. A contract with no notes returns
-// an empty list rather than an error.
+// an empty list rather than an error. Passing ?format=markdown (or accepting
+// text/markdown) returns a plain Markdown document instead of JSON while
+// keeping the same visibility rules, order and verbatim note bodies.
 func (h *Handler) ListContractNotes(w http.ResponseWriter, r *http.Request) {
 	contractID := chi.URLParam(r, "id")
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format != "" && format != "json" && format != "markdown" {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "format must be one of: json, markdown")
+		return
+	}
+	wantsMarkdown := format == "markdown" ||
+		(format == "" && strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/markdown"))
 	if !h.contractForNote(w, r, contractID) {
 		return
 	}
@@ -104,11 +114,57 @@ func (h *Handler) ListContractNotes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to list notes")
 		return
 	}
+	if wantsMarkdown {
+		body := renderContractNotesMarkdown(contractID, notes)
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", noteMarkdownFilename(contractID)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(body))
+		return
+	}
 	out := make([]contractNoteResponse, 0, len(notes))
 	for _, n := range notes {
 		out = append(out, noteResponse(n))
 	}
 	writeJSON(w, http.StatusOK, contractNotesResponse{ContractID: contractID, Notes: out})
+}
+
+// renderContractNotesMarkdown builds the plain Markdown export. Each note gets
+// its own heading and emits its body verbatim so original line breaks survive;
+// an empty list still yields a valid document with just the contract heading.
+func renderContractNotesMarkdown(contractID string, notes []store.ContractNote) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Contract notes: %s\n", contractID)
+	if len(notes) == 0 {
+		b.WriteString("\n_No notes._\n")
+		return b.String()
+	}
+	for _, n := range notes {
+		fmt.Fprintf(&b, "\n## Note %s\n\n", n.ID)
+		fmt.Fprintf(&b, "- Author: %s\n", n.Author)
+		fmt.Fprintf(&b, "- Created: %s\n", n.CreatedAt.UTC().Format(time.RFC3339))
+		fmt.Fprintf(&b, "- Updated: %s\n\n", n.UpdatedAt.UTC().Format(time.RFC3339))
+		b.WriteString(n.Body)
+		if !strings.HasSuffix(n.Body, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+func noteMarkdownFilename(contractID string) string {
+	safe := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, contractID)
+	if safe == "" {
+		safe = "contract"
+	}
+	return safe + "-notes.md"
 }
 
 // CreateContractNote handles POST /api/v1/contracts/{id}/notes.

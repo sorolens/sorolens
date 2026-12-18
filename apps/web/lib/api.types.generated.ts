@@ -376,7 +376,9 @@ export interface paths {
      * List a contract's notes
      * @description Returns a contract's markdown notes, newest first. Notes are open to
      *     read like the rest of the v0.1 surface; a contract with no notes gets
-     *     an empty list rather than an error.
+     *     an empty list rather than an error. Passing format=markdown (or
+     *     accepting text/markdown) returns a plain Markdown export instead of
+     *     JSON while keeping the same order and verbatim note bodies.
      */
     get: operations["listContractNotes"];
     put?: never;
@@ -5739,7 +5741,10 @@ export interface operations {
   };
   listContractNotes: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Export format (default json). markdown returns one heading per note. */
+        format?: "json" | "markdown";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -5756,9 +5761,11 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ContractNoteList"];
+          "text/markdown": string;
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
