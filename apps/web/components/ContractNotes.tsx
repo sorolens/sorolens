@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ContractNote } from "@/lib/types";
 import { renderMarkdown } from "@/lib/markdown";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 /** Mirrors the API limit (store.MaxContractNoteBodyLen). */
 const MAX_NOTE_LENGTH = 8192;
@@ -25,7 +26,7 @@ interface ContractNotesProps {
    */
   currentUserId: string;
   onCreate: (body: string) => void;
-  onUpdate: (id: string, body: string) => void;
+  onUpdate: (id: string, body: string) => void | Promise<void>;
   onDelete: (id: string) => void;
 }
 
@@ -50,6 +51,14 @@ export function ContractNotes({
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [originalBody, setOriginalBody] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<
+    { type: "edit"; id: string } | { type: "cancel" } | null
+  >(null);
+  const busy = saving || editSaving;
+  const dirty = editingId !== null && editDraft !== originalBody;
 
   const submitDraft = () => {
     if (!draft.trim()) {
@@ -68,13 +77,53 @@ export function ContractNotes({
   const startEditing = (note: ContractNote) => {
     setEditingId(note.id);
     setEditDraft(note.body);
+    setOriginalBody(note.body);
+    setEditError(null);
+    setPendingNavigation(null);
   };
 
-  const submitEdit = (id: string) => {
-    if (!editDraft.trim() || editDraft.length > MAX_NOTE_LENGTH) return;
-    onUpdate(id, editDraft);
+  const closeEditing = () => {
     setEditingId(null);
     setEditDraft("");
+    setOriginalBody("");
+    setEditError(null);
+    setPendingNavigation(null);
+  };
+
+  const navigate = (action: NonNullable<typeof pendingNavigation>) => {
+    if (action.type === "edit") {
+      const target = notes.find((note) => note.id === action.id);
+      if (target) startEditing(target);
+      else closeEditing();
+    } else closeEditing();
+  };
+
+  const requestNavigation = (action: NonNullable<typeof pendingNavigation>) => {
+    if (busy) return;
+    if (dirty) setPendingNavigation(action);
+    else navigate(action);
+  };
+
+  const submitEdit = async (id: string) => {
+    if (busy) return;
+    if (!editDraft.trim()) {
+      setEditError(EMPTY_DRAFT_MESSAGE);
+      return;
+    }
+    if (editDraft.length > MAX_NOTE_LENGTH) {
+      setEditError(TOO_LONG_MESSAGE);
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await onUpdate(id, editDraft);
+      closeEditing();
+    } catch {
+      setEditError("The note could not be saved. Your draft is preserved.");
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const message = draftError ?? error;
@@ -92,7 +141,7 @@ export function ContractNotes({
           id="note-body"
           data-testid="note-input"
           value={draft}
-          disabled={saving}
+          disabled={busy}
           onChange={(e) => {
             setDraft(e.target.value);
             setDraftError(null);
@@ -110,7 +159,7 @@ export function ContractNotes({
             type="button"
             data-testid="note-submit"
             onClick={submitDraft}
-            disabled={saving}
+            disabled={busy}
             className="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Add note
@@ -169,8 +218,10 @@ export function ContractNotes({
                         type="button"
                         data-testid="note-edit"
                         aria-label={`Edit note ${note.id}`}
-                        disabled={saving}
-                        onClick={() => startEditing(note)}
+                        disabled={busy}
+                        onClick={() =>
+                          requestNavigation({ type: "edit", id: note.id })
+                        }
                         className="rounded px-2 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-border)] hover:text-[var(--color-text-primary)] disabled:cursor-not-allowed"
                       >
                         Edit
@@ -179,7 +230,7 @@ export function ContractNotes({
                         type="button"
                         data-testid="note-delete"
                         aria-label={`Delete note ${note.id}`}
-                        disabled={saving}
+                        disabled={busy}
                         onClick={() => onDelete(note.id)}
                         className="rounded px-2 py-1 text-[var(--color-danger-text)] transition-colors hover:bg-[var(--color-danger-bg)] disabled:cursor-not-allowed"
                       >
@@ -195,17 +246,29 @@ export function ContractNotes({
                       data-testid="note-edit-input"
                       aria-label="Edit note body"
                       value={editDraft}
+                      disabled={busy}
                       rows={4}
                       spellCheck={false}
-                      onChange={(e) => setEditDraft(e.target.value)}
+                      onChange={(e) => {
+                        setEditDraft(e.target.value);
+                        setEditError(null);
+                      }}
                       className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
                     />
+                    {editError && (
+                      <p
+                        role="alert"
+                        className="mt-2 text-xs text-[var(--color-danger-text)]"
+                      >
+                        {editError}
+                      </p>
+                    )}
                     <div className="mt-2 flex gap-2">
                       <button
                         type="button"
                         data-testid="note-save"
-                        disabled={saving}
-                        onClick={() => submitEdit(note.id)}
+                        disabled={busy}
+                        onClick={() => void submitEdit(note.id)}
                         className="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Save
@@ -213,10 +276,8 @@ export function ContractNotes({
                       <button
                         type="button"
                         data-testid="note-cancel"
-                        onClick={() => {
-                          setEditingId(null);
-                          setEditDraft("");
-                        }}
+                        disabled={busy}
+                        onClick={() => requestNavigation({ type: "cancel" })}
                         className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)]"
                       >
                         Cancel
@@ -239,6 +300,18 @@ export function ContractNotes({
           })}
         </ul>
       )}
+      <ConfirmDialog
+        isOpen={pendingNavigation !== null}
+        title="Discard unsaved changes?"
+        description="Your changes to this note have not been saved."
+        confirmText="Discard changes"
+        cancelText="Keep editing"
+        isLoading={busy}
+        onClose={() => setPendingNavigation(null)}
+        onConfirm={() => {
+          if (pendingNavigation) navigate(pendingNavigation);
+        }}
+      />
     </div>
   );
 }
