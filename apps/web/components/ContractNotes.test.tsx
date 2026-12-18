@@ -1,5 +1,11 @@
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContractNotes } from "./ContractNotes";
 import type { ContractNote } from "@/lib/types";
@@ -188,5 +194,86 @@ describe("ContractNotes", () => {
       />
     );
     expect(screen.getByText(/Loading notes/i)).toBeDefined();
+  });
+});
+
+describe("unsaved note edits", () => {
+  afterEach(cleanup);
+
+  it("keeps the draft on dismissal and switches only after discard", () => {
+    const first = note();
+    const second = note({ id: "second", body: "Second note" });
+    renderNotes([first, second]);
+    fireEvent.click(screen.getByLabelText(`Edit note ${first.id}`));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: "Unsaved draft" },
+    });
+    fireEvent.click(screen.getByLabelText("Edit note second"));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByTestId("note-edit-input")).toHaveValue("Unsaved draft");
+    fireEvent.click(screen.getByLabelText("Edit note second"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByTestId("note-edit-input")).toHaveValue("Second note");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("guards cancel, but allows it once the original body is restored", () => {
+    const original = note();
+    renderNotes([original]);
+    fireEvent.click(screen.getByTestId("note-edit"));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByTestId("note-cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: original.body },
+    });
+    fireEvent.click(screen.getByTestId("note-cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("note-edit-input")).toBeNull();
+  });
+
+  it("discards a cancelled draft only after confirmation", () => {
+    renderNotes([note()]);
+    fireEvent.click(screen.getByTestId("note-edit"));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByTestId("note-cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByTestId("note-edit-input")).toBeNull();
+  });
+
+  it("removes the dirty guard after a successful save", async () => {
+    renderNotes([note()]);
+    fireEvent.click(screen.getByTestId("note-edit"));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: "Saved" },
+    });
+    fireEvent.click(screen.getByTestId("note-save"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("note-edit-input")).toBeNull()
+    );
+    fireEvent.click(screen.getByTestId("note-edit"));
+    fireEvent.click(screen.getByTestId("note-cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("retains the draft and guard when an asynchronous save fails", async () => {
+    const { onUpdate } = renderNotes([note()]);
+    onUpdate.mockRejectedValueOnce(new Error("Failed"));
+    fireEvent.click(screen.getByTestId("note-edit"));
+    fireEvent.change(screen.getByTestId("note-edit-input"), {
+      target: { value: "Keep this" },
+    });
+    fireEvent.click(screen.getByTestId("note-save"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("draft is preserved")
+    );
+    expect(screen.getByTestId("note-edit-input")).toHaveValue("Keep this");
+    fireEvent.click(screen.getByTestId("note-cancel"));
+    expect(screen.getByRole("dialog")).toBeVisible();
   });
 });

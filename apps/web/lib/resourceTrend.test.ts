@@ -6,7 +6,11 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { getResourceTrend } from "./resourceTrend";
+import {
+  getResourceTrend,
+  resourceTrendWindow,
+  resourceTrendCsv,
+} from "./resourceTrend";
 
 const mockGetContractResourceTrend = vi.fn();
 
@@ -55,5 +59,56 @@ describe("getResourceTrend", () => {
     await getResourceTrend("CCONTRACT");
 
     expect(mockGetContractResourceTrend).toHaveBeenCalledWith("CCONTRACT", 30);
+  });
+});
+
+describe("resource CSV coverage", () => {
+  it("uses UTC timestamps, explicit gaps and unit headers without losing real zeros", () => {
+    const data = [
+      {
+        date: "2026-07-01",
+        count: 1,
+        avg_cpu_insn: 0,
+        avg_mem_byte: 0,
+        avg_fee: 0,
+      },
+      {
+        date: "2026-07-03",
+        count: 0,
+        avg_cpu_insn: 0,
+        avg_mem_byte: 0,
+        avg_fee: 0,
+      },
+    ];
+    expect(
+      resourceTrendCsv(resourceTrendWindow(data, 7), [
+        "avg_fee",
+        "avg_cpu_insn",
+      ])
+    ).toBe(
+      "timestamp_utc,invocations_count,sample_status,avg_cpu_instructions,avg_fee_stroops\r\n" +
+        "2026-07-01T00:00:00.000Z,1,observed,0,0\r\n" +
+        "2026-07-02T00:00:00.000Z,,missing,,\r\n" +
+        "2026-07-03T00:00:00.000Z,0,no_invocations,,\r\n"
+    );
+  });
+
+  it("uses a calendar window and ignores invalid dates", () => {
+    const point = { count: 1, avg_cpu_insn: 1, avg_mem_byte: 2, avg_fee: 3 };
+    const data = [
+      { ...point, date: "2026-07-01" },
+      { ...point, date: "2026-07-30" },
+      { ...point, date: "2026-02-30" },
+    ];
+    expect(resourceTrendWindow(data, 7).map(({ date }) => date)).toEqual([
+      "2026-07-24",
+      "2026-07-25",
+      "2026-07-26",
+      "2026-07-27",
+      "2026-07-28",
+      "2026-07-29",
+      "2026-07-30",
+    ]);
+    expect(resourceTrendWindow(data, 30)).toHaveLength(30);
   });
 });

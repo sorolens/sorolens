@@ -26,8 +26,15 @@ test("contract detail renders header, stats and activity sections", async ({
   await expect(page.getByText("Event Volume")).toBeVisible();
   await expect(page.getByText("Invocations").first()).toBeVisible();
 
-  // Both charts are derived from paged events/invocations and rendered.
-  await expect(page.locator(".recharts-wrapper")).toHaveCount(2);
+  // Activity and the resource trend are all rendered on the overview.
+  await expect(page.locator(".recharts-wrapper")).toHaveCount(3);
+  const resources = page
+    .getByRole("heading", { name: "Resource usage", exact: true })
+    .locator("..");
+  await expect(resources.locator(".recharts-wrapper")).toHaveCount(1);
+  await expect(
+    resources.getByRole("button", { name: "Export CSV", exact: true })
+  ).toBeVisible();
 });
 
 test("contract detail renders Events and Storage TTL sections", async ({
