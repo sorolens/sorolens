@@ -33,7 +33,9 @@ type ContractSpecStore interface {
 }
 
 // cacheContractSpec fetches, parses, and caches a contract's SEP-48 interface
-// spec the first time the contract is indexed.
+// spec. A cached row is reused only while its recorded Wasm hash matches the
+// contract's current on-chain hash; an upgrade triggers a refresh, while a
+// failed refresh keeps the last usable spec in place.
 //
 // It is best-effort by design, matching the acceptance criterion that a
 // parsing failure "logs a warning and does not break indexing": every failure
@@ -41,21 +43,18 @@ type ContractSpecStore interface {
 // contract with no spec section, or a store write error — logs and returns
 // without surfacing an error to the caller.
 //
-// The work runs only once per contract (subsequent passes see the cached row
-// and return immediately), at the cost of two extra getLedgerEntries calls on
-// that first pass: one for the contract instance (to resolve the Wasm hash)
-// and one for the ContractCode entry holding the Wasm itself.
+// Each version is fetched and parsed once: later passes resolve the contract's
+// current hash and reuse the cached spec when it still matches.
 func (p *Poller) cacheContractSpec(ctx context.Context, rpc RPCClient, contract Contract) {
 	ss, ok := p.store.(ContractSpecStore)
 	if !ok {
 		return
 	}
 
-	if _, found, err := ss.GetContractSpec(ctx, contract.ID); err != nil {
+	cached, found, err := ss.GetContractSpec(ctx, contract.ID)
+	if err != nil {
 		p.log.Warn("spec: cache lookup failed (continuing)",
 			"contract_id", contract.ID, "err", err)
-		return
-	} else if found {
 		return
 	}
 
@@ -63,6 +62,9 @@ func (p *Poller) cacheContractSpec(ctx context.Context, rpc RPCClient, contract 
 	if err != nil {
 		p.log.Warn("spec: resolve wasm hash failed (continuing)",
 			"contract_id", contract.ID, "err", err)
+		return
+	}
+	if found && cached.WasmHash == wasmHash {
 		return
 	}
 

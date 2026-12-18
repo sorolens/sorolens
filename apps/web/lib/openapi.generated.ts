@@ -3976,6 +3976,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Number of trailing months to include (default 12).",
             type: "integer",
           },
+          {
+            name: "through_month",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive YYYY-MM month to end the history window at.",
+            type: "string",
+          },
         ],
       },
     },

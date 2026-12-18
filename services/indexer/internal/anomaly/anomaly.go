@@ -66,6 +66,12 @@ type Anomaly struct {
 	Observed float64
 	// Expected is the sigma-adjusted threshold (mean + sigma*std).
 	Expected float64
+	// ObservedHours is the number of distinct hourly buckets present in the
+	// baseline window. Duplicate timestamps count once, and an observed zero
+	// still counts as present.
+	ObservedHours int
+	// ExpectedHours is the number of hourly buckets the baseline window spans.
+	ExpectedHours int
 }
 
 // metricSpec wires one Sample field to its metric name.
@@ -92,6 +98,7 @@ func Detect(samples []Sample, cfg Config) []Anomaly {
 
 	history := samples[:len(samples)-1]
 	trailing := samples[len(samples)-1]
+	observedHours, expectedHours := baselineCoverage(history, trailing.At)
 
 	var out []Anomaly
 	for _, m := range metrics {
@@ -101,15 +108,44 @@ func Detect(samples []Sample, cfg Config) []Anomaly {
 		liftFloor := mean * cfg.MinLift
 		if observed > threshold && observed > liftFloor {
 			out = append(out, Anomaly{
-				Metric:   m.name,
-				At:       trailing.At,
-				Observed: observed,
-				Expected: threshold,
-				Message:  fmt.Sprintf("%s spike: trailing %s window value %.2f exceeds baseline mean %.2f + %.1fσ (%.2f)", m.name, trailing.At.Format("15:04"), observed, mean, cfg.Sigma, threshold),
+				Metric:        m.name,
+				At:            trailing.At,
+				Observed:      observed,
+				Expected:      threshold,
+				ObservedHours: observedHours,
+				ExpectedHours: expectedHours,
+				Message: fmt.Sprintf("%s spike: trailing %s window value %.2f exceeds baseline mean %.2f + %.1fσ (%.2f); baseline coverage %d/%d hours",
+					m.name, trailing.At.Format("15:04"), observed, mean, cfg.Sigma, threshold, observedHours, expectedHours),
 			})
 		}
 	}
 	return out
+}
+
+// baselineCoverage reports how many distinct hourly buckets the history
+// actually contains and how many hourly slots the baseline window spans
+// before the trailing sample. Missing hours leave the bucket absent, while a
+// recorded zero is still a present observation.
+func baselineCoverage(history []Sample, trailingAt time.Time) (observed, expected int) {
+	if len(history) == 0 {
+		return 0, 0
+	}
+	seen := make(map[time.Time]struct{}, len(history))
+	var earliest time.Time
+	for i := range history {
+		h := history[i].At.UTC().Truncate(time.Hour)
+		seen[h] = struct{}{}
+		if earliest.IsZero() || h.Before(earliest) {
+			earliest = h
+		}
+	}
+	observed = len(seen)
+	trailingHour := trailingAt.UTC().Truncate(time.Hour)
+	if !trailingHour.After(earliest) {
+		return observed, observed
+	}
+	expected = int(trailingHour.Sub(earliest) / time.Hour)
+	return observed, expected
 }
 
 // rollingStats returns the mean and population standard deviation of a metric
