@@ -1020,6 +1020,15 @@ func (p *Poller) applyDiagnostics(inv *Invocation, diagnosticEventsXDR []string,
 		}
 	}
 
+	if sum.HasMetrics() {
+		p.log.Debug("reconstructed invocation resource metrics",
+			"tx_hash", inv.TxHash,
+			"cpu_insn_source", string(sum.CPUInsnSource),
+			"mem_byte_source", string(sum.MemByteSource),
+			"ledger_read_byte_source", string(sum.LedgerReadByteSource),
+			"ledger_write_byte_source", string(sum.LedgerWriteByteSource),
+		)
+	}
 	if len(diagnosticEventsXDR) > 0 && sum.Empty() {
 		p.log.Debug("diagnostic events present but undecodable; leaving function and metrics empty",
 			"tx_hash", inv.TxHash,

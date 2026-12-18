@@ -8,23 +8,36 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error import Error
+from ...models.get_group_format import GetGroupFormat
 from ...models.group_detail import GroupDetail
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: UUID,
     *,
+    format_: GetGroupFormat | Unset = GetGroupFormat.JSON,
     x_user_id: str,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
     headers["X-User-ID"] = x_user_id
+
+    params: dict[str, Any] = {}
+
+    json_format_: str | Unset = UNSET
+    if not isinstance(format_, Unset):
+        json_format_ = format_.value
+
+    params["format"] = json_format_
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/api/v1/groups/{id}".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     _kwargs["headers"] = headers
@@ -48,6 +61,11 @@ def _parse_response(
         response_404 = Error.from_dict(response.json())
 
         return response_404
+
+    if response.status_code == 422:
+        response_422 = Error.from_dict(response.json())
+
+        return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
@@ -75,12 +93,18 @@ def sync_detailed(
     id: UUID,
     *,
     client: AuthenticatedClient,
+    format_: GetGroupFormat | Unset = GetGroupFormat.JSON,
     x_user_id: str,
 ) -> Response[Error | GroupDetail]:
     """Get a group with its member contracts
 
+     Returns the group and its member contracts. Pass `format=csv` or
+    `Accept: text/csv` to download the same membership as CSV, with one
+    row per member contract and a stable header.
+
     Args:
         id (UUID):
+        format_ (GetGroupFormat | Unset):  Default: GetGroupFormat.JSON.
         x_user_id (str):
 
     Raises:
@@ -93,6 +117,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        format_=format_,
         x_user_id=x_user_id,
     )
 
@@ -107,12 +132,18 @@ def sync(
     id: UUID,
     *,
     client: AuthenticatedClient,
+    format_: GetGroupFormat | Unset = GetGroupFormat.JSON,
     x_user_id: str,
 ) -> Error | GroupDetail | None:
     """Get a group with its member contracts
 
+     Returns the group and its member contracts. Pass `format=csv` or
+    `Accept: text/csv` to download the same membership as CSV, with one
+    row per member contract and a stable header.
+
     Args:
         id (UUID):
+        format_ (GetGroupFormat | Unset):  Default: GetGroupFormat.JSON.
         x_user_id (str):
 
     Raises:
@@ -126,6 +157,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        format_=format_,
         x_user_id=x_user_id,
     ).parsed
 
@@ -134,12 +166,18 @@ async def asyncio_detailed(
     id: UUID,
     *,
     client: AuthenticatedClient,
+    format_: GetGroupFormat | Unset = GetGroupFormat.JSON,
     x_user_id: str,
 ) -> Response[Error | GroupDetail]:
     """Get a group with its member contracts
 
+     Returns the group and its member contracts. Pass `format=csv` or
+    `Accept: text/csv` to download the same membership as CSV, with one
+    row per member contract and a stable header.
+
     Args:
         id (UUID):
+        format_ (GetGroupFormat | Unset):  Default: GetGroupFormat.JSON.
         x_user_id (str):
 
     Raises:
@@ -152,6 +190,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        format_=format_,
         x_user_id=x_user_id,
     )
 
@@ -164,12 +203,18 @@ async def asyncio(
     id: UUID,
     *,
     client: AuthenticatedClient,
+    format_: GetGroupFormat | Unset = GetGroupFormat.JSON,
     x_user_id: str,
 ) -> Error | GroupDetail | None:
     """Get a group with its member contracts
 
+     Returns the group and its member contracts. Pass `format=csv` or
+    `Accept: text/csv` to download the same membership as CSV, with one
+    row per member contract and a stable header.
+
     Args:
         id (UUID):
+        format_ (GetGroupFormat | Unset):  Default: GetGroupFormat.JSON.
         x_user_id (str):
 
     Raises:
@@ -184,6 +229,7 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            format_=format_,
             x_user_id=x_user_id,
         )
     ).parsed
