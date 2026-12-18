@@ -80,6 +80,54 @@ func TestSummarize_SumsSplitByteCountersWhenAggregatesMissing(t *testing.T) {
 	wantCounter(t, "cpu_insn", s.CPUInsn, 2837152)
 }
 
+func typedCoreMetric(name string, value uint64) string {
+	return encodeDiagEvent(diagOpts{
+		contractEventType: contractEventDiagnostic,
+		topics:            [][]byte{scSym(topicCoreMetrics), scSym(name)},
+		data:              scU64(value),
+	})
+}
+
+func TestSummarize_ReportsMetricSources(t *testing.T) {
+	stream := []string{
+		fnCall(contractID(0xAA), "mix"),
+		typedCoreMetric("cpu_insn", 100),
+		coreMetrics("mem_byte", 77), // legacy map payload
+		coreMetrics("ledger_read_byte", 333),
+		typedCoreMetric("write_key_byte", 1),
+		typedCoreMetric("write_data_byte", 2),
+		typedCoreMetric("write_code_byte", 0),
+	}
+	s := Summarize(stream)
+	wantCounter(t, "cpu_insn", s.CPUInsn, 100)
+	wantCounter(t, "mem_byte", s.MemByte, 77)
+	wantCounter(t, "ledger_read_byte", s.LedgerReadByte, 333)
+	wantCounter(t, "ledger_write_byte", s.LedgerWriteByte, 3)
+	if s.CPUInsnSource != MetricSourceAggregate {
+		t.Errorf("cpu source = %q, want aggregate", s.CPUInsnSource)
+	}
+	if s.MemByteSource != MetricSourceLegacy {
+		t.Errorf("mem source = %q, want legacy", s.MemByteSource)
+	}
+	if s.LedgerReadByteSource != MetricSourceLegacy {
+		t.Errorf("read source = %q, want legacy", s.LedgerReadByteSource)
+	}
+	if s.LedgerWriteByteSource != MetricSourceSummed {
+		t.Errorf("write source = %q, want summed", s.LedgerWriteByteSource)
+	}
+	sources := s.Sources()
+	if sources["cpu_insn"] != MetricSourceAggregate || sources["ledger_write_byte"] != MetricSourceSummed {
+		t.Errorf("Sources() = %v", sources)
+	}
+
+	missing := Summarize([]string{fnCall(contractID(0xAA), "empty")})
+	if missing.CPUInsn != nil || missing.CPUInsnSource != MetricSourceMissing ||
+		missing.MemByteSource != MetricSourceMissing || missing.LedgerReadByteSource != MetricSourceMissing ||
+		missing.LedgerWriteByteSource != MetricSourceMissing {
+		t.Errorf("missing sources = %+v", missing)
+	}
+}
+
 func TestSummarize_LegacyMapPayload(t *testing.T) {
 	stream := []string{
 		fnCall(contractID(0xAA), "swap"),

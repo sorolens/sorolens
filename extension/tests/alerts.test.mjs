@@ -221,6 +221,86 @@ test("severity-filtered alerts still count towards unread", async () => {
   assert.equal(result.state.unread, 1);
 });
 
+test("a watched alert on page two is delivered once and retried after a page failure", async () => {
+  const state = {
+    lastCheckedAt: NOW - 10 * 60_000,
+    seen: [],
+    unread: 0,
+    failures: 0,
+    backoffMinutes: 0,
+  };
+  const newAlert = alert({
+    tx_hash: "f".repeat(64),
+    timestamp: "2026-11-19T11:59:30Z",
+  });
+  const pages = {
+    "": {
+      alerts: [
+        alert({
+          contract_id: OTHER_CONTRACT_ID,
+          tx_hash: "1".repeat(64),
+          timestamp: "2026-11-19T11:59:50Z",
+        }),
+      ],
+      nextCursor: "page-2",
+    },
+    "page-2": { alerts: [newAlert], nextCursor: "" },
+  };
+  let failSecondPage = true;
+  const calls = [];
+  const client = {
+    listWatchlist: async () => [CONTRACT_ID],
+    listAlertsFlat: async ({ cursor = "" } = {}) => {
+      calls.push(cursor);
+      if (cursor === "page-2" && failSecondPage) {
+        failSecondPage = false;
+        throw new Error("transient second-page failure");
+      }
+      return pages[cursor];
+    },
+  };
+
+  const notifications = [];
+  await assert.rejects(
+    () =>
+      pollOnce({
+        client,
+        settings: settings(),
+        state,
+        now: NOW,
+        notify: (a) => notifications.push(alertKey(a)),
+      }),
+    /second-page/
+  );
+  assert.equal(notifications.length, 0);
+  assert.deepEqual(calls, ["", "page-2"]);
+
+  const retry = await pollOnce({
+    client,
+    settings: settings(),
+    state,
+    now: NOW,
+    notify: (a) => notifications.push(alertKey(a)),
+    setUnread: () => undefined,
+  });
+  assert.deepEqual(calls, ["", "page-2", "", "page-2"]);
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0], alertKey(newAlert));
+  assert.equal(retry.newAlerts.length, 1);
+  assert.equal(retry.state.lastCheckedAt, NOW);
+
+  const again = await pollOnce({
+    client,
+    settings: settings(),
+    state: retry.state,
+    now: NOW + 5 * 60_000,
+    notify: (a) => notifications.push(alertKey(a)),
+    setUnread: () => undefined,
+  });
+  assert.equal(notifications.length, 1);
+  assert.equal(again.newAlerts.length, 0);
+});
+
 test("an empty watchlist clears the badge and the seen memory", async () => {
   const badges = [];
   const result = await pollOnce({

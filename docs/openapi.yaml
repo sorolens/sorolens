@@ -2266,12 +2266,24 @@ paths:
     get:
       tags: [Groups]
       summary: Get a group with its member contracts
+      description: |
+        Returns the group and its member contracts. Pass `format=csv` or
+        `Accept: text/csv` to download the same membership as CSV, with one
+        row per member contract and a stable header.
       operationId: getGroup
       security:
         - IdentityHeaderAuth: []
       parameters:
         - $ref: "#/components/parameters/UserIDHeader"
         - $ref: "#/components/parameters/GroupID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+          description: "Response format. Accept: text/csv also selects CSV."
       responses:
         "200":
           description: Group detail with per-contract health and last activity
@@ -2279,10 +2291,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GroupDetail"
+            text/csv:
+              schema:
+                type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
     patch:

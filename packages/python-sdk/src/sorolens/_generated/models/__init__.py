@@ -152,6 +152,7 @@ from .get_contract_resource_trend_v2_response_200_points_item import (
 )
 from .get_contract_uptime_window import GetContractUptimeWindow
 from .get_global_stats_response_200 import GetGlobalStatsResponse200
+from .get_group_format import GetGroupFormat
 from .get_ledger_network import GetLedgerNetwork
 from .get_ledger_response_200 import GetLedgerResponse200
 from .get_ledger_response_200_top_contracts_item import (
@@ -546,6 +547,7 @@ __all__ = (
     "GetContractResourceTrendV2Response200PointsItem",
     "GetContractUptimeWindow",
     "GetGlobalStatsResponse200",
+    "GetGroupFormat",
     "GetLedgerNetwork",
     "GetLedgerResponse200",
     "GetLedgerResponse200TopContractsItem",

@@ -1234,6 +1234,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Group ID.",
             type: "string",
           },
+          {
+            name: "format",
+            in: "query",
+            required: false,
+            description: "Response format. Accept: text/csv also selects CSV.",
+            type: "string",
+            default: "json",
+          },
         ],
       },
       patch: {

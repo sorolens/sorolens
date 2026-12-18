@@ -70,6 +70,8 @@ type Invocation struct {
 	LedgerReadByte     int64          `json:"ledger_read_byte"`
 	LedgerWriteByte    int64          `json:"ledger_write_byte"`
 	ApplicationOrder   int            `json:"application_order"`
+	FailureCategory    string         `json:"failure_category,omitempty"`
+	FailureCode        string         `json:"failure_code,omitempty"`
 }
 
 // InvocationDetail mirrors GET /api/v1/contracts/{id}/invocations/{tx_hash}:

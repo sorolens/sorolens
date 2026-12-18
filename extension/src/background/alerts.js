@@ -10,6 +10,20 @@ import { storageGet, storageSet } from "../shared/browser.js";
 
 export const ALERT_POLL_ALARM = "sorolens:alert-poll";
 
+// Safety cap for one poll's backwards scan of the flat feed.
+const MAX_FEED_PAGES = 50;
+
+/** Accepts either the paginated adapter shape or a plain array of alerts. */
+function readFeedPage(page) {
+  if (Array.isArray(page)) return { alerts: page, nextCursor: "" };
+  if (!page || typeof page !== "object") {
+    return { alerts: [], nextCursor: "" };
+  }
+  const alerts = Array.isArray(page.alerts) ? page.alerts : [];
+  const nextCursor = page.nextCursor || page.next_cursor || "";
+  return { alerts, nextCursor: String(nextCursor || "") };
+}
+
 /** @typedef {{ lastCheckedAt: number, seen: string[], unread: number, failures: number, backoffMinutes: number }} AlertState */
 
 /** @returns {AlertState} */
@@ -200,7 +214,32 @@ export async function pollOnce({
     return { state: next, newAlerts: [] };
   }
 
-  const alerts = await client.listAlertsFlat({ limit: ALERTS.fetchLimit });
+  // The feed is newest first. A burst of unrelated alerts can push a watched
+  // alert off page one, so keep reading until the page reaches the previous
+  // poll boundary (or the feed ends). State is written only after this loop
+  // succeeds, so a failure on any page leaves the old checkpoint for retry.
+  const alerts = [];
+  let cursor = "";
+  const seenCursors = new Set();
+  for (let pageNo = 0; pageNo < MAX_FEED_PAGES; pageNo += 1) {
+    const page = await client.listAlertsFlat({
+      limit: ALERTS.fetchLimit,
+      ...(cursor ? { cursor } : {}),
+    });
+    const parsed = readFeedPage(page);
+    alerts.push(...parsed.alerts);
+    const reachedBoundary =
+      current.lastCheckedAt === 0 ||
+      parsed.alerts.some((alert) => {
+        const ts = alertTimestamp(alert);
+        return ts > 0 && ts <= current.lastCheckedAt;
+      });
+    if (!parsed.nextCursor || reachedBoundary || seenCursors.has(parsed.nextCursor)) {
+      break;
+    }
+    seenCursors.add(parsed.nextCursor);
+    cursor = parsed.nextCursor;
+  }
   const candidates = filterWatchedAlerts(alerts, watched);
   const baseline = current.lastCheckedAt === 0;
   const newAlerts = baseline
