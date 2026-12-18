@@ -4,6 +4,28 @@ import { useState } from "react";
 import { truncateMiddle } from "@/lib/format";
 import type { StorageEntry } from "@/lib/types";
 
+export function normalizeStorageEntries(
+  entries: StorageEntry[],
+  lastSyncedLedger: number | null | undefined,
+): StorageEntry[] {
+  return entries.map((entry) => {
+    if (entry.ledgers_until_expiry != null) {
+      return entry;
+    }
+    if (
+      entry.live_until_ledger != null &&
+      lastSyncedLedger != null &&
+      lastSyncedLedger > 0
+    ) {
+      return {
+        ...entry,
+        ledgers_until_expiry: entry.live_until_ledger - lastSyncedLedger,
+      };
+    }
+    return entry;
+  });
+}
+
 interface StoragePanelProps {
   entries: StorageEntry[];
   currentLedger: number;
@@ -13,11 +35,11 @@ interface StoragePanelProps {
 }
 
 function getUrgency(ledgersUntilExpiry: number | null): {
-  severity: "safe" | "warning" | "danger";
+  severity: "safe" | "warning" | "danger" | "unknown";
   pct: number;
 } {
   if (ledgersUntilExpiry == null) {
-    return { severity: "safe", pct: 0 };
+    return { severity: "unknown", pct: 0 };
   }
 
   const MAX_THRESHOLD = 120960; // ~7 days at 5s/ledger
@@ -36,7 +58,7 @@ function getUrgency(ledgersUntilExpiry: number | null): {
   return { severity: "safe", pct };
 }
 
-const severityOrder = { danger: 0, warning: 1, safe: 2 };
+const severityOrder = { danger: 0, warning: 1, safe: 2, unknown: 3 };
 
 function StorageRow({
   entry,
@@ -51,7 +73,9 @@ function StorageRow({
       ? "bg-[var(--color-danger)]"
       : urgency.severity === "warning"
         ? "bg-[var(--color-warning)]"
-        : "bg-[var(--color-safe)]";
+        : urgency.severity === "unknown"
+          ? "bg-[var(--color-border)]"
+          : "bg-[var(--color-safe)]";
 
   return (
     <tr className="border-b border-[var(--color-border)] transition-colors hover:bg-white/5">
