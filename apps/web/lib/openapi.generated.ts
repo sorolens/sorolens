@@ -608,6 +608,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
               "Upper ledger bound (inclusive). Must not be below `from`.",
             type: "integer",
           },
+          {
+            name: "in_successful_call",
+            in: "query",
+            required: false,
+            description:
+              "Filter by successful-call status, using the literal true or false. Omit for either status.",
+            type: "string",
+          },
         ],
       },
     },
@@ -3013,6 +3021,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             type: "integer",
             default: "50",
           },
+          {
+            name: "tx_hash",
+            in: "query",
+            required: false,
+            description:
+              "Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.",
+            type: "string",
+          },
         ],
       },
     },
@@ -3034,6 +3050,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description: "Network filter; empty means all networks.",
+            type: "string",
+          },
+          {
+            name: "tx_hash",
+            in: "query",
+            required: false,
+            description:
+              "Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.",
             type: "string",
           },
         ],
@@ -3205,8 +3229,16 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "query",
             required: false,
             description:
-              "Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history.",
+              "Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history.",
             type: "integer",
+          },
+          {
+            name: "history_since",
+            in: "query",
+            required: false,
+            description:
+              "Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged.",
+            type: "string",
           },
         ],
       },
@@ -3373,6 +3405,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             type: "integer",
             default: "50",
+          },
+          {
+            name: "key_xdr",
+            in: "query",
+            required: false,
+            description:
+              "Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged.",
+            type: "string",
           },
         ],
       },

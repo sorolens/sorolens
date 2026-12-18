@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -46,6 +47,9 @@ func (m *MockStore) ListTokenTransfers(_ context.Context, contractID, cursor str
 		if t.ContractID != contractID {
 			continue
 		}
+		if f.TxHash != "" && t.TxHash != f.TxHash {
+			continue
+		}
 		if f.Network != "" && t.Network != f.Network {
 			continue
 		}
@@ -58,8 +62,14 @@ func (m *MockStore) ListTokenTransfers(_ context.Context, contractID, cursor str
 		if f.To != 0 && t.Ledger > f.To {
 			continue
 		}
-		if cursor != "" && fmt.Sprintf("%d", t.ID) >= cursor {
-			continue
+		if cursor != "" {
+			after, err := strconv.ParseInt(cursor, 10, 64)
+			if err != nil {
+				return nil, "", err
+			}
+			if t.ID >= after {
+				continue
+			}
 		}
 		out = append(out, t)
 	}

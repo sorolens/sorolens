@@ -18,6 +18,7 @@ def _get_kwargs(
     id: str,
     *,
     network: ListTokenTransfersV2Network | Unset = UNSET,
+    tx_hash: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -27,6 +28,8 @@ def _get_kwargs(
         json_network = network.value
 
     params["network"] = json_network
+
+    params["tx_hash"] = tx_hash
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -81,6 +84,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     network: ListTokenTransfersV2Network | Unset = UNSET,
+    tx_hash: str | Unset = UNSET,
 ) -> Response[Error | ListTokenTransfersV2Response200]:
     """List SEP-41 token transfers (v2)
 
@@ -89,6 +93,7 @@ def sync_detailed(
     Args:
         id (str):
         network (ListTokenTransfersV2Network | Unset):
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -101,6 +106,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         id=id,
         network=network,
+        tx_hash=tx_hash,
     )
 
     response = client.get_httpx_client().request(
@@ -115,6 +121,7 @@ def sync(
     *,
     client: AuthenticatedClient,
     network: ListTokenTransfersV2Network | Unset = UNSET,
+    tx_hash: str | Unset = UNSET,
 ) -> Error | ListTokenTransfersV2Response200 | None:
     """List SEP-41 token transfers (v2)
 
@@ -123,6 +130,7 @@ def sync(
     Args:
         id (str):
         network (ListTokenTransfersV2Network | Unset):
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -136,6 +144,7 @@ def sync(
         id=id,
         client=client,
         network=network,
+        tx_hash=tx_hash,
     ).parsed
 
 
@@ -144,6 +153,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     network: ListTokenTransfersV2Network | Unset = UNSET,
+    tx_hash: str | Unset = UNSET,
 ) -> Response[Error | ListTokenTransfersV2Response200]:
     """List SEP-41 token transfers (v2)
 
@@ -152,6 +162,7 @@ async def asyncio_detailed(
     Args:
         id (str):
         network (ListTokenTransfersV2Network | Unset):
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -164,6 +175,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         id=id,
         network=network,
+        tx_hash=tx_hash,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -176,6 +188,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     network: ListTokenTransfersV2Network | Unset = UNSET,
+    tx_hash: str | Unset = UNSET,
 ) -> Error | ListTokenTransfersV2Response200 | None:
     """List SEP-41 token transfers (v2)
 
@@ -184,6 +197,7 @@ async def asyncio(
     Args:
         id (str):
         network (ListTokenTransfersV2Network | Unset):
+        tx_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -198,5 +212,6 @@ async def asyncio(
             id=id,
             client=client,
             network=network,
+            tx_hash=tx_hash,
         )
     ).parsed
