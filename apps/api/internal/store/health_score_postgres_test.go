@@ -202,7 +202,7 @@ func TestHealthScoreHistoryPostgres(t *testing.T) {
 		}
 	}
 
-	history, err := s.ListContractHealthScoreHistory(ctx, id, 2)
+	history, err := s.ListContractHealthScoreHistory(ctx, id, 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,11 +210,25 @@ func TestHealthScoreHistoryPostgres(t *testing.T) {
 		t.Fatalf("want hourly scores [82, 90] in time order, got %+v", history)
 	}
 
-	latest, err := s.ListContractHealthScoreHistory(ctx, id, 1)
+	latest, err := s.ListContractHealthScoreHistory(ctx, id, 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(latest) != 1 || latest[0].Score != 90 {
 		t.Fatalf("want only the latest score 90, got %+v", latest)
+	}
+	cutoff := base.Add(40 * time.Minute)
+	filtered, err := s.ListContractHealthScoreHistory(ctx, id, 2, &cutoff)
+	if err != nil || len(filtered) != 2 || filtered[0].Score != 82 || filtered[1].Score != 90 {
+		t.Fatalf("inclusive cutoff: history %+v, err %v", filtered, err)
+	}
+	cutoff = base.Add(2 * time.Hour)
+	filtered, err = s.ListContractHealthScoreHistory(ctx, id, 2, &cutoff)
+	if err != nil || len(filtered) != 0 {
+		t.Fatalf("empty cutoff history: %+v, err %v", filtered, err)
+	}
+	current, err := s.GetContractHealthScore(ctx, id)
+	if err != nil || current.Score != 90 {
+		t.Fatalf("cutoff changed current score: %+v, err %v", current, err)
 	}
 }
