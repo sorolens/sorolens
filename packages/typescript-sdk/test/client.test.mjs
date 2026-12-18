@@ -106,3 +106,32 @@ test("streams SSE and skips replayed ids", async () => {
   assert.deepEqual(ids, ["1", "2", "3"]);
   assert.equal(aborted, true);
 });
+
+test("streamEvents cancels promptly during reconnect backoff without starting another fetch", async () => {
+  let fetches = 0;
+  const fetchImpl = async () => {
+    fetches += 1;
+    throw new Error("network down");
+  };
+
+  const controller = new AbortController();
+  const client = new SorolensClient({ baseUrl: "https://api.test", fetch: fetchImpl });
+
+  const start = Date.now();
+  const timer = setTimeout(() => controller.abort(), 25);
+  try {
+    for await (const _event of client.streamEvents({
+      signal: controller.signal,
+      initialBackoffMs: 10_000,
+      maxBackoffMs: 10_000,
+    })) {
+      // no events expected
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  const elapsed = Date.now() - start;
+
+  assert.equal(fetches, 1);
+  assert.ok(elapsed < 1000, `expected prompt abort, took ${elapsed}ms`);
+});
