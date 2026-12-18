@@ -168,9 +168,7 @@ describe("EventsTable copy JSON button", () => {
 
     fireEvent.click(screen.getByTestId("select-event-evt_3"));
     fireEvent.click(screen.getByTestId("copy-selected-event-ids"));
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("evt_1\nevt_3")
-    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("evt_1\nevt_3"));
   });
 
   it("copies a duplicate selected row ID only once", async () => {
@@ -194,7 +192,8 @@ describe("EventsTable copy JSON button", () => {
             {
               ...EVENT,
               id: "evt_other",
-              contract_id: "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+              contract_id:
+                "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
             },
           ]}
         />
