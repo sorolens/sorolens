@@ -146,6 +146,28 @@ class SorolensClientTest {
         assertEquals(null, RetryPolicy.parseRetryAfter("nonsense"));
     }
 
+    @Test
+    void exceptionRetainsRequestIdAndSupportsLegacyConstructor() throws Exception {
+        SorolensException legacy = new SorolensException(500, "boom", "{}");
+        assertTrue(legacy.requestId().isEmpty());
+
+        startServer(exchange -> {
+            exchange.getResponseHeaders().add("X-Request-Id", "req_abc123");
+            byte[] payload = "{\"error\":{\"message\":\"not found\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(404, payload.length);
+            exchange.getResponseBody().write(payload);
+            exchange.close();
+        });
+
+        SorolensClient client = SorolensClient.builder()
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                .build();
+
+        SorolensException ex = assertThrows(SorolensException.class, () -> client.listContracts());
+        assertEquals(404, ex.statusCode());
+        assertEquals("req_abc123", ex.requestId().orElse(null));
+    }
+
     @FunctionalInterface
     private interface Handler {
         void handle(HttpExchange exchange) throws IOException;

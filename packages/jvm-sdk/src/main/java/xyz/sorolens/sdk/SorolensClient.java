@@ -177,13 +177,14 @@ public final class SorolensClient implements AutoCloseable {
     private JsonNode handle(HttpResponse<String> response) {
         int status = response.statusCode();
         String body = response.body() == null ? "" : response.body();
+        String requestId = response.headers().firstValue("X-Request-Id").orElse(null);
         if (status < 200 || status > 299) {
-            throw new SorolensException(status, errorMessage(status, body), body);
+            throw new SorolensException(status, errorMessage(status, body), body, requestId);
         }
         try {
             return body.isBlank() ? mapper.createObjectNode() : mapper.readTree(body);
         } catch (IOException e) {
-            throw new SorolensException(status, "invalid JSON response: " + e.getMessage(), body);
+            throw new SorolensException(status, "invalid JSON response: " + e.getMessage(), body, requestId);
         }
     }
 

@@ -36,6 +36,11 @@ type RetryConfig struct {
 	// Defaults to 10s.
 	RetryAfterCap time.Duration
 
+	// MaxTotalDelay is an optional upper bound on the cumulative planned wait
+	// time across all retries for a single request. Zero or negative disables
+	// the budget.
+	MaxTotalDelay time.Duration
+
 	// RetryableStatusCodes is the set of HTTP status codes that trigger a retry.
 	// Defaults to 429 (Too Many Requests), 502 (Bad Gateway), 503 (Service Unavailable),
 	// and 504 (Gateway Timeout).
@@ -119,6 +124,7 @@ func (r *RetryRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 
 	var lastResp *http.Response
 	var lastErr error
+	var totalWait time.Duration
 	backoff := cfg.InitialBackoff
 	if backoff <= 0 {
 		backoff = 100 * time.Millisecond
@@ -143,6 +149,11 @@ func (r *RetryRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 			if cfg.MaxBackoff > 0 && wait > cfg.MaxBackoff {
 				wait = cfg.MaxBackoff
 			}
+
+			if cfg.MaxTotalDelay > 0 && totalWait+wait > cfg.MaxTotalDelay {
+				return lastResp, lastErr
+			}
+			totalWait += wait
 
 			if cfg.OnRetry != nil {
 				cfg.OnRetry(attempt, req, lastResp, lastErr, wait)

@@ -17,7 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ImportContractsCsv, { parseCsv } from "./ImportContractsCsv";
+import ImportContractsCsv, { buildRetryCsv, parseCsv } from "./ImportContractsCsv";
 
 const mockTrackContract = vi.fn();
 
@@ -376,5 +376,88 @@ describe("ImportContractsCsv", () => {
     pending.resolve({ id: ID });
     await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("button", { name: "Importing…" })).toBeNull();
+  });
+
+  it("downloads a retry CSV with only failed rows and quoted labels, and offers none on all-success", async () => {
+    const capturedBlobs: Blob[] = [];
+    const createObjectURL = vi.fn((blob: Blob) => {
+      capturedBlobs.push(blob);
+      return "blob:retry-url";
+    });
+    const revokeObjectURL = vi.fn();
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL as typeof URL.createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+
+    try {
+      // 1. All-success batch offers no retry file.
+      mockTrackContract.mockResolvedValue({ id: ID });
+      const { container } = renderModal();
+      await upload(container, csvFile(`${ID},testnet,"Payments, Core"\n`));
+      await waitFor(() => expect(rowCount()).toBe(1));
+      fireEvent.click(screen.getByRole("button", { name: "Import 1 contract" }));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Imported" })).toBeVisible()
+      );
+      expect(screen.queryByTestId("download-retry-csv-btn")).toBeNull();
+      expect(
+        buildRetryCsv([
+          {
+            line: 1,
+            contractId: ID,
+            network: "testnet",
+            label: "Payments, Core",
+            error: null,
+            status: "ok",
+            message: null,
+          },
+        ])
+      ).toBeNull();
+
+      cleanup();
+
+      // 2. Mixed batch: one succeeds, one fails API, one invalid.
+      mockTrackContract
+        .mockResolvedValueOnce({ id: ID })
+        .mockRejectedValueOnce(new Error("Rate limit exceeded."));
+
+      const { container: mixedContainer } = renderModal();
+      const mixedCsv = [
+        "contract_id,network,label",
+        `${ID},testnet,"Success, Label"`,
+        `${OTHER_ID},testnet,"Retry ""Quoted"", Label"`,
+        "bad-id,testnet,Invalid Row",
+      ].join("\n");
+
+      await upload(mixedContainer, csvFile(mixedCsv, "batch.csv"));
+      await waitFor(() => expect(rowCount()).toBe(3));
+      fireEvent.click(screen.getByRole("button", { name: "Import 2 contracts" }));
+
+      expect(
+        await screen.findByText("Failed: Rate limit exceeded.")
+      ).toBeVisible();
+
+      const retryBtn = screen.getByTestId("download-retry-csv-btn");
+      expect(retryBtn).toBeVisible();
+      fireEvent.click(retryBtn);
+
+      expect(capturedBlobs).toHaveLength(1);
+      const retryText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(capturedBlobs[0]);
+      });
+      const parsed = parseCsv(retryText);
+      expect(parsed).toEqual([
+        ["contract_id", "network", "label"],
+        [OTHER_ID, "testnet", 'Retry "Quoted", Label'],
+        ["bad-id", "testnet", "Invalid Row"],
+      ]);
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });
