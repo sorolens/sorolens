@@ -1072,8 +1072,8 @@ paths:
         file is deterministic for an unchanged store.
 
         Unlike the JSON listing there is no cursor and no row cap: an export is
-        meant to be complete. The same `type`, `from` and `to` filters apply,
-        but `topic` and `in_successful_call` are not supported here.
+        meant to be complete. The same `type`, `from`, `to` and `in_successful_call` filters apply;
+        `topic` is not supported here.
 
         The header row is always present, so an unknown contract yields a
         file with no data rows rather than a 404. Free-text columns are
@@ -1107,6 +1107,12 @@ paths:
             format: int32
             minimum: 1
           description: Upper ledger bound (inclusive). Must not be below `from`.
+        - name: in_successful_call
+          in: query
+          required: false
+          description: Filter by successful-call status, using the literal true or false. Omit for either status.
+          schema:
+            type: boolean
       responses:
         "200":
           description: >
@@ -5053,6 +5059,13 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Page of token transfers
@@ -5112,6 +5125,13 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ContractID"
         - $ref: "#/components/parameters/NetworkParam"
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Page of token transfers
@@ -5353,11 +5373,18 @@ paths:
         - name: history_limit
           in: query
           required: false
-          description: Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history.
+          description: Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history.
           schema:
             type: integer
             minimum: 1
             maximum: 720
+        - name: history_since
+          in: query
+          required: false
+          description: Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged.
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: The cached health score
@@ -5622,6 +5649,12 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: key_xdr
+          in: query
+          required: false
+          description: Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged.
+          schema:
+            type: string
       responses:
         "200":
           description: Page of TTL operations
@@ -9587,7 +9620,7 @@ components:
           format: date-time
         history:
           type: array
-          description: Recorded hourly snapshots, oldest first. Included when history_limit is requested.
+          description: Recorded hourly snapshots, oldest first. Included when history_limit or history_since is requested.
           items:
             type: object
             required: [computed_at, score]

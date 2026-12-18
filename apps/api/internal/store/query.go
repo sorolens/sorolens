@@ -390,8 +390,9 @@ func (s *postgresStore) StreamEventsCSV(ctx context.Context, contractID string, 
 		  AND ($3 = '' OR type = $3)
 		  AND ($4 = 0   OR ledger >= $4)
 		  AND ($5 = 0   OR ledger <= $5)
+		  AND ($6::boolean IS NULL OR in_successful_call = $6)
 		ORDER BY ledger ASC, id ASC`,
-		contractID, f.Network, f.Type, f.From, f.To,
+		contractID, f.Network, f.Type, f.From, f.To, f.InSuccessfulCall,
 	)
 	if err != nil {
 		return fmt.Errorf("stream events csv: %w", err)

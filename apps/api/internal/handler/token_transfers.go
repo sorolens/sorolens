@@ -60,6 +60,12 @@ func (h *Handler) ListTokenTransfers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	txHash := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tx_hash")))
+	if r.URL.Query().Has("tx_hash") && !txHashRegex.MatchString(txHash) {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "tx_hash must be 64 hexadecimal characters")
+		return
+	}
+
 	transferType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
 	if transferType != "" {
 		valid := map[string]bool{"transfer": true, "mint": true, "burn": true, "clawback": true, "approve": true}
@@ -89,6 +95,7 @@ func (h *Handler) ListTokenTransfers(w http.ResponseWriter, r *http.Request) {
 
 	f := store.TokenTransferFilters{
 		Network:      network,
+		TxHash:       txHash,
 		TransferType: transferType,
 		From:         from,
 		To:           to,

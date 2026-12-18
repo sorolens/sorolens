@@ -507,10 +507,7 @@ func (m *MockStore) ListEvents(_ context.Context, contractID, cursor string, lim
 		if cursor != "" && e.ID <= cursor {
 			continue
 		}
-		if f.Network != "" && e.Network != f.Network {
-			continue
-		}
-		if f.Type != "" && e.Type != f.Type {
+		if !matchesEventFilters(e, f) {
 			continue
 		}
 		if f.Topic != "" && !topicDecodedContains(e.TopicDecoded, f.Topic) {

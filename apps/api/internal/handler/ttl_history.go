@@ -51,7 +51,7 @@ func (h *Handler) ListTTLHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ops, nextRaw, err := h.Store.ListTTLHistory(r.Context(), contractID, rawCursor, pageLimit(r, DefaultPageSize))
+	ops, nextRaw, err := h.Store.ListTTLHistory(r.Context(), contractID, rawCursor, pageLimit(r, DefaultPageSize), r.URL.Query().Get("key_xdr"))
 	if err != nil {
 		h.Logger.Error("list ttl history", "err", err, "contract_id", contractID)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to list TTL history")
