@@ -37,7 +37,7 @@ type HealthScoreStore interface {
 	// contract, or ErrNotFound when the indexer has not computed one yet.
 	GetContractHealthScore(ctx context.Context, contractID string) (ContractHealthScore, error)
 	// ListContractHealthScoreHistory returns the latest samples, oldest first.
-	ListContractHealthScoreHistory(ctx context.Context, contractID string, limit int) ([]HealthScoreSample, error)
+	ListContractHealthScoreHistory(ctx context.Context, contractID string, limit int, since *time.Time) ([]HealthScoreSample, error)
 }
 
 // ---- postgres implementation ----------------------------------------------
@@ -151,7 +151,7 @@ func (s *postgresStore) GetContractHealthScore(ctx context.Context, contractID s
 }
 
 func (s *postgresStore) ListContractHealthScoreHistory(
-	ctx context.Context, contractID string, limit int,
+	ctx context.Context, contractID string, limit int, since *time.Time,
 ) ([]HealthScoreSample, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT computed_at, score
@@ -159,10 +159,11 @@ func (s *postgresStore) ListContractHealthScoreHistory(
 			SELECT bucket_at, computed_at, score
 			FROM contract_health_score_history
 			WHERE contract_id = $1
+			  AND ($3::timestamptz IS NULL OR computed_at >= $3)
 			ORDER BY bucket_at DESC
 			LIMIT $2
 		) AS recent
-		ORDER BY bucket_at ASC`, contractID, limit)
+		ORDER BY bucket_at ASC`, contractID, limit, since)
 	if err != nil {
 		return nil, fmt.Errorf("query health score history: %w", err)
 	}
