@@ -132,4 +132,58 @@ describe('sorolens-check action', () => {
       /contract-id is required/
     );
   });
+
+  test('rejects a non-numeric min-ttl-ledgers before any request', async () => {
+    let requests = 0;
+    const fetchImpl = async () => {
+      requests += 1;
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
+    };
+    await assert.rejects(
+      () => runCheck({ contractId, minTtlLedgers: 'lots', fetchImpl }),
+      /min-ttl-ledgers must be a non-negative integer, got "lots"/
+    );
+    assert.equal(requests, 0);
+  });
+
+  test('rejects a negative min-ttl-ledgers before any request', async () => {
+    let requests = 0;
+    const fetchImpl = async () => {
+      requests += 1;
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
+    };
+    await assert.rejects(
+      () => runCheck({ contractId, minTtlLedgers: -1, fetchImpl }),
+      /min-ttl-ledgers must be a non-negative integer, got "-1"/
+    );
+    assert.equal(requests, 0);
+  });
+
+  test('rejects a min-health-score above 100 before any request', async () => {
+    let requests = 0;
+    const fetchImpl = async () => {
+      requests += 1;
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
+    };
+    await assert.rejects(
+      () => runCheck({ contractId, minHealthScore: 101, fetchImpl }),
+      /min-health-score must be at most 100, got 101/
+    );
+    assert.equal(requests, 0);
+  });
+
+  test('keeps zero as the disabled threshold', async () => {
+    const fetchImpl = mockFetch({
+      '/stats': { body: { last_synced_ledger: 1000 } },
+      '/storage': { body: { storage: [] } },
+      '/health-score': { body: { score: 50 } },
+    });
+    const outputs = await runCheck({
+      contractId,
+      minTtlLedgers: 0,
+      minHealthScore: 0,
+      fetchImpl,
+    });
+    assert.equal(outputs.status, 'passed');
+  });
 });
