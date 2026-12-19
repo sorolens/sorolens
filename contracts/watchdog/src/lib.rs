@@ -716,7 +716,8 @@ impl WatchdogContract {
         let total = registry.len();
         let mut page = Vec::new(&env);
         if start < total {
-            for i in start..core::cmp::min(start + limit, total) {
+            let end = start.saturating_add(limit).min(total);
+            for i in start..end {
                 if let Some(id) = registry.get(i) {
                     let key = DataKey::Health(id.clone());
                     if let Some(record) = env.storage().persistent().get::<_, ContractHealth>(&key)
@@ -1623,6 +1624,36 @@ mod test {
 
         // Test beyond end page
         let (page, total) = client.get_monitored_page(&10, &5);
+        assert_eq!(page.len(), 0);
+        assert_eq!(total, 5);
+    }
+
+    #[test]
+    fn get_monitored_page_clamps_bounds_to_remaining_entries() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        for _ in 0u32..5u32 {
+            let id = Address::generate(&env);
+            client.register_contract(&owner, &id, &symbol_short!("test"), &60u64);
+        }
+        let all = client.get_all_monitored();
+
+        // A maximum limit from a nonzero start must not overflow the page end;
+        // it returns exactly the records remaining from `start`.
+        let (page, total) = client.get_monitored_page(&2, &u32::MAX);
+        assert_eq!(total, 5);
+        assert_eq!(page.len(), 3);
+        for i in 0u32..page.len() {
+            assert_eq!(
+                page.get(i).unwrap().contract_id,
+                all.get(i + 2).unwrap().contract_id
+            );
+        }
+
+        // A zero limit and a start beyond the registry both yield an empty page
+        // while preserving the original total.
+        let (page, total) = client.get_monitored_page(&10, &0);
         assert_eq!(page.len(), 0);
         assert_eq!(total, 5);
     }
