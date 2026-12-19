@@ -90,6 +90,29 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+export function buildRetryCsv(rows: CsvRow[]): string | null {
+  const failedRows = rows.filter(
+    (r) => r.status === "invalid" || r.status === "error"
+  );
+  if (failedRows.length === 0) return null;
+
+  const escapeCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const headers = ["contract_id", "network", "label"];
+  const csvLines = [headers.join(",")];
+
+  for (const r of failedRows) {
+    csvLines.push(
+      [
+        escapeCell(r.contractId),
+        escapeCell(r.network),
+        escapeCell(r.label),
+      ].join(",")
+    );
+  }
+
+  return csvLines.join("\n");
+}
+
 const HEADER_HINTS = [
   "contract_id",
   "contractid",
@@ -433,6 +456,23 @@ export default function ImportContractsCsv({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadRetryCsv = () => {
+    const csv = buildRetryCsv(rows);
+    if (!csv) return;
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `retry_${fileName || "contracts.csv"}`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const statusCell = (row: CsvRow) => {
     switch (row.status) {
       case "ready":
@@ -612,6 +652,14 @@ export default function ImportContractsCsv({
                   className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-card)] px-3 py-1 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)]"
                 >
                   Download error report ({invalidCount})
+                </button>
+                <button
+                  type="button"
+                  data-testid="download-retry-csv-btn"
+                  onClick={handleDownloadRetryCsv}
+                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-card)] px-3 py-1 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)]"
+                >
+                  Download retry CSV ({invalidCount})
                 </button>
               </div>
             )}

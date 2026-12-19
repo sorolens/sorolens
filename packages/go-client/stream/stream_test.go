@@ -301,3 +301,80 @@ func TestParseRetryAfter(t *testing.T) {
 		t.Fatalf("garbage = %v, want 0", got)
 	}
 }
+
+func TestStreamStatsReconnectAndReplay(t *testing.T) {
+	var connCount atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		n := connCount.Add(1)
+		if n == 1 {
+			_, _ = fmt.Fprint(w, "id: ev-1\ndata: {\"ok\":1}\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return
+		}
+		// Replay ev-1, then deliver ev-2.
+		_, _ = fmt.Fprint(w, "id: ev-1\ndata: {\"ok\":1}\n\nid: ev-2\ndata: {\"ok\":2}\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	s, err := StreamEvents(ctx, Options{
+		BaseURL:        srv.URL,
+		InitialBackoff: 5 * time.Millisecond,
+		MaxBackoff:     10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("StreamEvents: %v", err)
+	}
+
+	// Concurrent Stats() reader to exercise the race detector.
+	doneReading := make(chan struct{})
+	go func() {
+		defer close(doneReading)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+				_ = s.Stats()
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+
+	var got []string
+	for len(got) < 2 {
+		select {
+		case ev := <-s.Events:
+			got = append(got, ev.ID)
+		case err := <-s.Errors:
+			t.Fatalf("unexpected stream error: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for events, got %v", got)
+		}
+	}
+
+	s.Close()
+	cancel()
+	<-doneReading
+
+	stats := s.Stats()
+	if stats.AcceptedEvents != 2 {
+		t.Fatalf("AcceptedEvents = %d, want 2", stats.AcceptedEvents)
+	}
+	if stats.SuppressedReplays != 1 {
+		t.Fatalf("SuppressedReplays = %d, want 1", stats.SuppressedReplays)
+	}
+	if stats.ReconnectAttempts < 1 {
+		t.Fatalf("ReconnectAttempts = %d, want >= 1", stats.ReconnectAttempts)
+	}
+}
