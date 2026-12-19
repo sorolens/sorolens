@@ -199,18 +199,10 @@ function readScVal(bytes: Uint8Array, offset: number): [unknown, number] {
       }
     }
 
-    case 18: {
-      // SCV_ADDRESS
-      // XDR union SCAddress: 4-byte ScAddressType discriminant + 32-byte payload.
-      const [addrType, typeOff] = readI32(bytes, off);
-      const addrBytes = bytes.slice(typeOff, typeOff + 32);
-      if (addrType === 0) {
-        // ScAddressType::SC_ADDRESS_TYPE_ACCOUNT - G... address
-        return ["<account:" + bytesToHex(addrBytes) + ">", typeOff + 32];
-      }
-      // ScAddressType::SC_ADDRESS_TYPE_CONTRACT - C... address
-      return ["<contract:" + bytesToHex(addrBytes) + ">", typeOff + 32];
-    }
+    case 18:
+      // SCV_ADDRESS - the ScAddress union has a different payload size per
+      // arm, so reuse the typed reader instead of assuming 32 bytes.
+      return readAddress(bytes, off);
 
     case 19: {
       // SCV_CONTRACT_INSTANCE
@@ -333,9 +325,19 @@ function readAddress(bytes: Uint8Array, offset: number): [string, number] {
       return [encodeStrKey(STRKEY_CONTRACT, id), end];
     }
     case 2: {
-      // SC_ADDRESS_TYPE_MUXED_ACCOUNT: uint64 id, then ed25519 key
-      const [idBytes, keyOff] = readFixed(bytes, off, 8);
-      const [key, end] = readFixed(bytes, keyOff, 32);
+      // SC_ADDRESS_TYPE_MUXED_ACCOUNT: MuxedAccount union
+      const [keyType, keyOff] = readI32(bytes, off);
+      if (keyType === 0) {
+        // KEY_TYPE_ED25519: a plain key with no multiplex id - G... address
+        const [key, end] = readFixed(bytes, keyOff, 32);
+        return [encodeStrKey(STRKEY_ACCOUNT, key), end];
+      }
+      if (keyType !== 0x100) {
+        throw new Error(`unknown muxed account key type ${keyType}`);
+      }
+      // KEY_TYPE_MUXED_ED25519: uint64 id, then ed25519 key
+      const [idBytes, idOff] = readFixed(bytes, keyOff, 8);
+      const [key, end] = readFixed(bytes, idOff, 32);
       const payload = new Uint8Array(40);
       payload.set(key);
       payload.set(idBytes, 32);
