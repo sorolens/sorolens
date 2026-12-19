@@ -199,7 +199,17 @@ export function transfersToCsv(
   decimals: number
 ): string {
   return toCsv([
-    ["kind", "from", "to", "amount", "tx_hash", "ledger", "ledger_closed_at"],
+    [
+      "kind",
+      "from",
+      "to",
+      "amount",
+      "tx_hash",
+      "ledger",
+      "ledger_closed_at",
+      "id",
+      "amount_raw",
+    ],
     ...transfers.map((t) => [
       t.kind,
       t.from ?? "",
@@ -208,6 +218,8 @@ export function transfersToCsv(
       t.tx_hash,
       t.ledger,
       t.ledger_closed_at,
+      t.id,
+      t.amount,
     ]),
   ]);
 }
