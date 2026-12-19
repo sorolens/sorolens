@@ -83,6 +83,62 @@ describe("ContractForecastChart", () => {
     );
   });
 
+  it("tabulates the plotted series for the selected metric and horizon", async () => {
+    getContractForecast.mockImplementation(
+      async (_id: string, horizon: number) => ({
+        ...forecast,
+        series: [
+          {
+            metric: "fees",
+            horizon,
+            daily_count: 1,
+            points: [
+              { date: `fees-${horizon}`, value: 100, lower: 0, upper: null },
+            ],
+          },
+          {
+            metric: "events",
+            horizon,
+            daily_count: 1,
+            points: [{ date: `events-${horizon}`, value: 7, upper: 9 }],
+          },
+        ],
+      })
+    );
+    render(<ContractForecastChart contractId="contract-1" />);
+    const cells = async (date: string) =>
+      Array.from(
+        (await screen.findByRole("rowheader", { name: date, hidden: true }))
+          .parentElement!.children,
+        (cell) => cell.textContent
+      );
+
+    expect(await cells("fees-30")).toEqual([
+      "fees-30",
+      "100",
+      "0",
+      "Not available",
+    ]);
+    expect(screen.getByText(/fees forecast in stroops/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Events" }));
+    expect(await cells("events-30")).toEqual([
+      "events-30",
+      "7",
+      "Not available",
+      "9",
+    ]);
+
+    fireEvent.change(screen.getByLabelText("Forecast horizon"), {
+      target: { value: "7" },
+    });
+    expect(await cells("events-7")).toHaveLength(4);
+    expect(
+      screen.queryByRole("rowheader", { name: "events-30", hidden: true })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/7-day horizon/)).toBeInTheDocument();
+  });
+
   it("shows an insufficient-data state", async () => {
     getContractForecast.mockResolvedValue({
       ...forecast,

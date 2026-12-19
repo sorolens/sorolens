@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DataTable, MonoId } from "@sorolens/ui";
 import type { Column } from "@sorolens/ui";
 import { getContractInvocations } from "@/lib/api";
@@ -118,9 +118,18 @@ export function ContractInvocationsPanel({ contractId }: Props) {
   const [functionFilter, setFunctionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
+  // Each first-page load starts a new generation (one per contract and filter
+  // set). Responses from an older generation are dropped.
+  const generation = useRef(0);
+  const pendingCursor = useRef<string | null>(null);
+
   const loadInvocations = useCallback(
     async (fnName?: string, status?: string) => {
+      const request = ++generation.current;
+      pendingCursor.current = null;
       setLoading(true);
+      setLoadingMore(false);
+      setNextCursor(null);
       setError(null);
       setMoreError(null);
       try {
@@ -129,12 +138,14 @@ export function ContractInvocationsPanel({ contractId }: Props) {
           function_name: fnName?.trim() || undefined,
           status: status || undefined,
         });
+        if (request !== generation.current) return;
         setInvocations(res.invocations ?? []);
         setNextCursor(res.next_cursor || null);
       } catch (err) {
+        if (request !== generation.current) return;
         setError(errorMessage(err, "Failed to load invocations."));
       } finally {
-        setLoading(false);
+        if (request === generation.current) setLoading(false);
       }
     },
     [contractId]
@@ -145,7 +156,10 @@ export function ContractInvocationsPanel({ contractId }: Props) {
   }, [loadInvocations, functionFilter, statusFilter]);
 
   const handleLoadMore = async () => {
-    if (!nextCursor || loadingMore) return;
+    // The ref, unlike state, also blocks a second call in the same tick.
+    if (!nextCursor || pendingCursor.current === nextCursor) return;
+    pendingCursor.current = nextCursor;
+    const request = generation.current;
     setLoadingMore(true);
     setMoreError(null);
     try {
@@ -155,12 +169,17 @@ export function ContractInvocationsPanel({ contractId }: Props) {
         function_name: functionFilter.trim() || undefined,
         status: statusFilter || undefined,
       });
+      if (request !== generation.current) return;
       setInvocations((prev) => [...prev, ...(res.invocations ?? [])]);
       setNextCursor(res.next_cursor || null);
     } catch (err) {
+      if (request !== generation.current) return;
       setMoreError(errorMessage(err, "Failed to load more invocations."));
     } finally {
-      setLoadingMore(false);
+      if (request === generation.current) {
+        pendingCursor.current = null;
+        setLoadingMore(false);
+      }
     }
   };
 

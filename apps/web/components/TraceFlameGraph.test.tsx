@@ -8,6 +8,7 @@
 
 import * as matchers from "@testing-library/jest-dom/matchers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -169,6 +170,42 @@ describe("TraceFlameGraph", () => {
     const bare: TraceNode = { ...ROOT, children: [], cpu: 0, fee_share: 0 };
     render(<TraceFlameGraph root={bare} hasEdges={false} />);
     expect(screen.getByTestId("flamegraph-empty")).toBeDefined();
+  });
+
+  it("navigates a branching trace from the keyboard", () => {
+    render(<TraceFlameGraph root={ROOT} hasEdges />);
+    const items = screen.getAllByRole("treeitem");
+    expect(items.filter((el) => el.tabIndex === 0)).toEqual([items[0]]);
+
+    const press = (key: string) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      return (document.activeElement as HTMLElement).dataset.frame;
+    };
+    act(() => items[0].focus());
+    expect(press("ArrowRight")).toBe("0.0");
+    expect(press("ArrowRight")).toBe("0.0.0");
+    expect(document.activeElement).toHaveAccessibleName(
+      /mint, span 0\.0\.0, .*called by transfer, span 0\.0$/
+    );
+    expect(press("ArrowRight")).toBe("0.0.0");
+    expect(press("ArrowDown")).toBe("0.1");
+    expect(press("ArrowUp")).toBe("0.0.0");
+    expect(press("ArrowLeft")).toBe("0.0");
+    expect(press("End")).toBe("0.1");
+    expect(press("Home")).toBe("0");
+    expect(document.activeElement).toHaveAccessibleName(/root frame$/);
+    expect(items.filter((el) => el.tabIndex === 0)).toEqual([items[0]]);
+  });
+
+  it("keeps focus on a valid frame when the trace changes", () => {
+    const { rerender } = render(<TraceFlameGraph root={ROOT} hasEdges />);
+    act(() => screen.getAllByRole("treeitem")[2].focus());
+
+    rerender(<TraceFlameGraph root={{ ...ROOT, children: [] }} hasEdges />);
+
+    const [root] = screen.getAllByRole("treeitem");
+    expect(document.activeElement).toBe(root);
+    expect(root.tabIndex).toBe(0);
   });
 
   it("flags a truncated tree", () => {
