@@ -60,6 +60,13 @@ const sc = {
   ],
   account: (key: number[]) => [...u32(18), ...u32(0), ...u32(0), ...key],
   contract: (id: number[]) => [...u32(18), ...u32(1), ...id],
+  muxed: (id: bigint, key: number[]) => [
+    ...u32(18),
+    ...u32(2),
+    ...u32(0x100),
+    ...uint(id, 8),
+    ...key,
+  ],
   instance: (wasmHash: number[], storage: [number[], number[]][]) => [
     ...u32(19),
     ...u32(0),
@@ -169,6 +176,18 @@ describe("decode - every ScVal type", () => {
     expect(decode(b64(sc.contract(ZERO32))).value).toBe(
       "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4"
     );
+  });
+
+  it("decodes a muxed address without shifting the following vec item", () => {
+    const decoded = decode(b64(sc.vec([sc.muxed(7n, ZERO32), sc.u32(9)])));
+    const items = decoded.value as {
+      type: string;
+      value: unknown;
+      human: string;
+    }[];
+    expect(items[0].type).toBe("address");
+    expect(items[0].human).toMatch(/^M/);
+    expect(items[1]).toEqual({ type: "u32", value: 9, human: "9" });
   });
 
   it("decodes nested vecs and maps", () => {
