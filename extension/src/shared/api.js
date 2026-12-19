@@ -245,8 +245,8 @@ export class SorolensClient {
   }
 
   /**
-   * `GET /api/v1/alerts?flat=true` — the raw alert feed, newest first.
-   * Optionally scoped to one contract.
+   * `GET /api/v1/alerts?flat=true` – the raw alert feed, newest first.
+   * Optionally scoped to one contract and to the configured network.
    *
    * Exposes the response cursor so callers can read past the first page.
    *
@@ -258,6 +258,7 @@ export class SorolensClient {
       params: {
         flat: "true",
         limit: String(limit),
+        ...(this.network ? { network: this.network } : {}),
         ...(cursor ? { cursor } : {}),
         ...(contractId ? { contract_id: contractId } : {}),
       },

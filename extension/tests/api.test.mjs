@@ -246,6 +246,34 @@ test("listAlertsFlat sends the cursor and exposes the next cursor", async () => 
   }
 });
 
+test("listAlertsFlat sends the network only when one is selected", async () => {
+  const cases = [
+    { network: "mainnet", expected: "mainnet" },
+    { network: "testnet", expected: "testnet" },
+    { network: "", expected: null },
+  ];
+  for (const { network, expected } of cases) {
+    const fetchStub = installFetch(() => jsonResponse(200, { alerts: [] }));
+    try {
+      await client({ network }).listAlertsFlat({
+        contractId: CONTRACT_ID,
+        limit: 5,
+        cursor: "page-2",
+      });
+      assert.equal(fetchStub.calls.length, 1);
+      const params = fetchStub.calls[0].url.searchParams;
+      assert.equal(params.get("network"), expected);
+      // The other filters are unaffected by the network.
+      assert.equal(params.get("flat"), "true");
+      assert.equal(params.get("limit"), "5");
+      assert.equal(params.get("cursor"), "page-2");
+      assert.equal(params.get("contract_id"), CONTRACT_ID);
+    } finally {
+      fetchStub.restore();
+    }
+  }
+});
+
 test("describeError explains the common HTTP failures", () => {
   assert.equal(
     describeError(new SorolensApiError("nope", { status: 401 })),
