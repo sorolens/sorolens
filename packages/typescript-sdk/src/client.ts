@@ -172,7 +172,7 @@ export class SorolensClient {
 
   /** Async iterator over every contract, following `next_cursor`. */
   async *contracts(params: ListParams = {}): AsyncGenerator<JsonObject> {
-    yield* this.paginate((cursor) => this.listContracts({ ...params, ...(cursor ? { cursor } : {}) }));
+    yield* this.paginate((cursor) => this.listContracts({ ...params, ...(cursor ? { cursor } : {}) }), params.cursor);
   }
 
   /** Operation-named alias for {@link listEvents}. */
@@ -189,6 +189,7 @@ export class SorolensClient {
   async *events(contractId: string, params: ListParams = {}): AsyncGenerator<JsonObject> {
     yield* this.paginate((cursor) =>
       this.listEvents(contractId, { ...params, ...(cursor ? { cursor } : {}) }),
+      params.cursor,
     );
   }
 
@@ -196,16 +197,29 @@ export class SorolensClient {
   async *invocations(contractId: string, params: ListParams = {}): AsyncGenerator<JsonObject> {
     yield* this.paginate((cursor) =>
       this.listInvocations(contractId, { ...params, ...(cursor ? { cursor } : {}) }),
+      params.cursor,
     );
   }
 
-  private async *paginate(fetchPage: (cursor?: string) => Promise<Page<JsonObject>>): AsyncGenerator<JsonObject> {
+  private async *paginate(
+    fetchPage: (cursor?: string) => Promise<Page<JsonObject>>,
+    initialCursor?: string,
+  ): AsyncGenerator<JsonObject> {
+    // Cursors this walk has already requested, including the caller's.
+    const seen = new Set<string>(initialCursor ? [initialCursor] : []);
     let cursor: string | undefined;
     while (true) {
       const page = await fetchPage(cursor);
       yield* page.items;
       if (!page.nextCursor) return;
+      if (seen.has(page.nextCursor)) {
+        throw new Error(
+          `the API returned cursor ${JSON.stringify(page.nextCursor)} twice; stopping to avoid a loop. ` +
+            "Restart the walk without a cursor, and report the API response if it repeats.",
+        );
+      }
       cursor = page.nextCursor;
+      seen.add(cursor);
     }
   }
 
