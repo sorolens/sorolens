@@ -7,6 +7,8 @@ builds:
     binary: sorolens
     ldflags:
       - -X github.com/sorolens/sorolens/cli/cmd.Version={{.Version}}
+      - -X github.com/sorolens/sorolens/cli/cmd.GitSHA={{.Commit}}
+      - -X github.com/sorolens/sorolens/cli/cmd.BuiltAt={{.Date}}
     goos:
       - linux
       - darwin
