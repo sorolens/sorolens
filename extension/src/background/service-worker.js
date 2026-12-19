@@ -61,10 +61,20 @@ async function createClient() {
   };
 }
 
+function settingsScope(settings) {
+  const network = (settings && settings.network) || DEFAULT_NETWORK;
+  const apiBaseUrl = (settings && settings.apiBaseUrl) || "";
+  return `${network}|${apiBaseUrl}`;
+}
+
+function statusCacheKey(contractId, settings) {
+  return `${settingsScope(settings)}|${contractId}`;
+}
+
 /** @param {import("../shared/api.js").TrackingStatus} status */
-function toCached(status) {
+function toCached(status, settings) {
   return {
-    contractId: status.contractId,
+    contractId: statusCacheKey(status.contractId, settings),
     tracked: status.tracked,
     inWatchlist: status.inWatchlist,
     checkedAt: Date.now(),
@@ -82,12 +92,15 @@ function toCached(status) {
  */
 async function resolveStatuses(contractIds, { force = false } = {}) {
   const { client, settings } = await createClient();
+  const scope = settingsScope(settings);
   const cache = await readStatusCache();
   const results = [];
   const missing = [];
 
   for (const contractId of contractIds) {
-    const cached = force ? null : readFreshEntry(cache, contractId);
+    const cached = force
+      ? null
+      : readFreshEntry(cache, statusCacheKey(contractId, settings));
     if (cached) {
       results.push({
         contractId,
@@ -109,8 +122,13 @@ async function resolveStatuses(contractIds, { force = false } = {}) {
     results.push(...settled);
   }
 
-  if (results.length > 0) {
-    await writeStatusCache(cache, results.map(toCached));
+  const latestSettings = await getSettings();
+  if (results.length > 0 && settingsScope(latestSettings) === scope) {
+    const latestCache = await readStatusCache();
+    await writeStatusCache(
+      latestCache,
+      results.map((status) => toCached(status, settings))
+    );
   }
 
   // Preserve the caller's ordering.
@@ -271,8 +289,10 @@ async function onContextMenuClick(info, tab) {
       watchlist: settings.trackWatchlist,
     });
     const status = await client.getTrackingStatus(contractId);
-    const cache = await readStatusCache();
-    await writeStatusCache(cache, [toCached(status)]);
+    if (settingsScope(await getSettings()) === settingsScope(settings)) {
+      const cache = await readStatusCache();
+      await writeStatusCache(cache, [toCached(status, settings)]);
+    }
     if (tab && typeof tab.id === "number") {
       await refreshBadge(tab.id, outcome.inWatchlist ? 1 : 0);
     }
@@ -361,8 +381,10 @@ async function handleMessage(message, sender) {
           watchlist: settings.trackWatchlist,
         });
         const status = await client.getTrackingStatus(contractId);
-        const cache = await readStatusCache();
-        await writeStatusCache(cache, [toCached(status)]);
+        if (settingsScope(await getSettings()) === settingsScope(settings)) {
+          const cache = await readStatusCache();
+          await writeStatusCache(cache, [toCached(status, settings)]);
+        }
         return { ok: true, outcome, status };
       } catch (error) {
         return { ok: false, error: describeError(error) };
@@ -372,12 +394,14 @@ async function handleMessage(message, sender) {
     case MESSAGE.untrack: {
       const contractId = normalizeContractId(message.contractId || "");
       if (!contractId) return { ok: false, error: "Invalid contract ID" };
-      const { client } = await createClient();
+      const { client, settings } = await createClient();
       try {
         await client.untrack(contractId);
         const status = await client.getTrackingStatus(contractId);
-        const cache = await readStatusCache();
-        await writeStatusCache(cache, [toCached(status)]);
+        if (settingsScope(await getSettings()) === settingsScope(settings)) {
+          const cache = await readStatusCache();
+          await writeStatusCache(cache, [toCached(status, settings)]);
+        }
         return { ok: true, status };
       } catch (error) {
         return { ok: false, error: describeError(error) };

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -98,4 +99,58 @@ func txError(err error, txHash, contractID string) error {
 		}
 	}
 	return err
+}
+
+// TraceFrame represents a node in an invocation call tree.
+type TraceFrame struct {
+	ContractID   string        `json:"contract_id"`
+	FunctionName string        `json:"function_name"`
+	Children     []*TraceFrame `json:"children,omitempty"`
+}
+
+// CallSummary aggregates repeated calls to the same (ContractID, FunctionName).
+type CallSummary struct {
+	ContractID   string `json:"contract_id"`
+	FunctionName string `json:"function_name"`
+	Count        int    `json:"count"`
+}
+
+// summarizeTraceFrames walks a trace tree and counts each frame once per
+// (ContractID, FunctionName) pair, returning results in deterministic order.
+func summarizeTraceFrames(root *TraceFrame) []CallSummary {
+	if root == nil {
+		return nil
+	}
+	type key struct {
+		contractID   string
+		functionName string
+	}
+	counts := make(map[key]int)
+	var walk func(f *TraceFrame)
+	walk = func(f *TraceFrame) {
+		if f == nil {
+			return
+		}
+		counts[key{contractID: f.ContractID, functionName: f.FunctionName}]++
+		for _, child := range f.Children {
+			walk(child)
+		}
+	}
+	walk(root)
+
+	out := make([]CallSummary, 0, len(counts))
+	for k, n := range counts {
+		out = append(out, CallSummary{
+			ContractID:   k.contractID,
+			FunctionName: k.functionName,
+			Count:        n,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ContractID != out[j].ContractID {
+			return out[i].ContractID < out[j].ContractID
+		}
+		return out[i].FunctionName < out[j].FunctionName
+	})
+	return out
 }

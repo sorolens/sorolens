@@ -59,9 +59,8 @@ export function normalizeAlertState(raw) {
   return state;
 }
 
-/** Stable identity for one alert, used for notification de-duplication. */
-export function alertKey(alert) {
-  if (!alert || typeof alert !== "object") return "";
+/** Legacy composite key for alerts without a stable API ID or pre-upgrade state. */
+function legacyAlertKey(alert) {
   return [
     alert.contract_id || "",
     alert.tx_hash || "",
@@ -70,6 +69,16 @@ export function alertKey(alert) {
     alert.rule || "",
     alert.timestamp || "",
   ].join("|");
+}
+
+/** Stable identity for one alert, used for notification de-duplication. */
+export function alertKey(alert) {
+  if (!alert || typeof alert !== "object") return "";
+  const id = alert.id !== undefined && alert.id !== null ? String(alert.id).trim() : "";
+  if (id) {
+    return `${alert.contract_id || ""}|id:${id}`;
+  }
+  return legacyAlertKey(alert);
 }
 
 /** @returns {number} epoch ms, or 0 when the timestamp is missing/invalid. */
@@ -98,7 +107,7 @@ export function selectNewAlerts(alerts, { since = 0, seen = [] } = {}) {
   return (alerts || [])
     .filter((alert) => {
       const key = alertKey(alert);
-      if (!key || known.has(key)) return false;
+      if (!key || known.has(key) || known.has(legacyAlertKey(alert))) return false;
       if (!since) return false;
       return alertTimestamp(alert) > since;
     })

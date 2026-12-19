@@ -294,3 +294,67 @@ test("testConnection surfaces an unreachable API", async () => {
     }
   );
 });
+
+test("status cache partitions by network and ignores slow obsolete responses", async () => {
+  let activeNetwork = "testnet";
+  let resolveSlowTestnet;
+  const slowTestnet = new Promise((resolve) => {
+    resolveSlowTestnet = resolve;
+  });
+
+  await withEnvironment(
+    {
+      api: async (url) => {
+        if (url.endsWith(STATUS_PATH)) {
+          if (activeNetwork === "testnet") {
+            await slowTestnet;
+            return jsonResponse(200, {
+              tracked: true,
+              in_watchlist: true,
+              network: "testnet",
+            });
+          }
+          return jsonResponse(200, {
+            tracked: false,
+            in_watchlist: false,
+            network: "mainnet",
+          });
+        }
+        return jsonResponse(404, {});
+      },
+    },
+    async () => {
+      // Start a slow request on testnet.
+      const pendingTestnet = handleMessage(
+        { type: MESSAGE.status, contractId: CONTRACT_ID },
+        {}
+      );
+
+      // Switch to mainnet while testnet is still in flight.
+      activeNetwork = "mainnet";
+      await handleMessage(
+        { type: MESSAGE.saveSettings, patch: { network: "mainnet" } },
+        {}
+      );
+
+      const mainnetRes = await handleMessage(
+        { type: MESSAGE.status, contractId: CONTRACT_ID },
+        {}
+      );
+      assert.equal(mainnetRes.status.tracked, false);
+      assert.equal(mainnetRes.status.network, "mainnet");
+
+      // Now let the slow testnet response settle.
+      resolveSlowTestnet();
+      await pendingTestnet;
+
+      // Mainnet status must still be independent and not overwritten by testnet.
+      const mainnetCached = await handleMessage(
+        { type: MESSAGE.status, contractId: CONTRACT_ID },
+        {}
+      );
+      assert.equal(mainnetCached.status.tracked, false);
+      assert.equal(mainnetCached.status.network, "mainnet");
+    }
+  );
+});
