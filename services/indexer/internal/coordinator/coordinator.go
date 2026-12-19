@@ -195,76 +195,163 @@ func (c *Coordinator) EnsureShards(ctx context.Context) error {
 	return nil
 }
 
-// Rebalance reconciles shard ownership with the set of live workers and
-// returns how many shards changed hands.
+// MoveReason says why a rebalance moves a shard off its current owner.
+type MoveReason string
+
+const (
+	// ReasonUnowned: the shard has no owner yet.
+	ReasonUnowned MoveReason = "unowned"
+	// ReasonOwnerStale: the owner missed heartbeats for longer than StaleAfter.
+	ReasonOwnerStale MoveReason = "owner_stale"
+	// ReasonOwnerDeparted: the owner is no longer registered as a worker.
+	ReasonOwnerDeparted MoveReason = "owner_departed"
+)
+
+// ShardMove is one change of ownership in a rebalance. NewOwner is empty when
+// no worker is live and the shard returns to the pool.
+type ShardMove struct {
+	ShardID  int
+	OldOwner string
+	NewOwner string
+	Reason   MoveReason
+}
+
+// RebalancePlan is what a rebalance would do from one snapshot of the store:
+// the live workers shards are handed to, the stale workers that are forgotten,
+// and every shard that changes owner, ordered by shard id.
+type RebalancePlan struct {
+	LiveWorkers  []string
+	StaleWorkers []string
+	Moves        []ShardMove
+}
+
+// planRebalance is the deterministic core shared by Rebalance and
+// PlanRebalance: it only reads its arguments.
 //
-// A worker is live when its last heartbeat is within StaleAfter. Shards owned
-// by a stale worker are handed out again, which is what bounds recovery to
-// roughly StaleAfter + RebalanceInterval after a crash. With no live workers
-// every shard is unassigned rather than left pointing at a dead owner.
-func (c *Coordinator) Rebalance(ctx context.Context) (int, error) {
-	now := c.cfg.now()
-
-	workers, err := c.store.ListWorkers(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("list workers: %w", err)
-	}
-
+// A worker is live when its last heartbeat is within staleAfter. A shard owned
+// by a live worker stays put, so a healthy worker is never interrupted; every
+// other shard is handed round-robin, in shard-id order, to the live workers in
+// id order. With no live workers an owned shard is unassigned rather than left
+// pointing at a dead owner.
+func planRebalance(now time.Time, staleAfter time.Duration, workers []Worker, shards []Shard) RebalancePlan {
+	var plan RebalancePlan
 	live := make(map[string]struct{}, len(workers))
+	stale := make(map[string]struct{}, len(workers))
 	for _, w := range workers {
 		if w.WorkerID == "" {
 			continue
 		}
-		if now.Sub(w.HeartbeatAt) <= c.cfg.StaleAfter {
+		if now.Sub(w.HeartbeatAt) <= staleAfter {
 			live[w.WorkerID] = struct{}{}
 			continue
 		}
-		if err := c.store.DeleteWorker(ctx, w.WorkerID); err != nil {
-			return 0, fmt.Errorf("delete stale worker %s: %w", w.WorkerID, err)
-		}
-		c.log.Warn("coordinator: worker is stale, its shards will be reassigned",
-			"worker_id", w.WorkerID, "last_heartbeat", w.HeartbeatAt)
+		stale[w.WorkerID] = struct{}{}
+		plan.StaleWorkers = append(plan.StaleWorkers, w.WorkerID)
 	}
+	sort.Strings(plan.StaleWorkers)
 
 	// Sorted so every leader computes the same assignment from the same state.
-	ids := make([]string, 0, len(live))
 	for id := range live {
-		ids = append(ids, id)
+		plan.LiveWorkers = append(plan.LiveWorkers, id)
 	}
-	sort.Strings(ids)
+	sort.Strings(plan.LiveWorkers)
 
-	shards, err := c.store.ListShards(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("list shards: %w", err)
-	}
-	sort.Slice(shards, func(i, j int) bool { return shards[i].ShardID < shards[j].ShardID })
+	ordered := append([]Shard(nil), shards...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ShardID < ordered[j].ShardID })
 
-	moved := 0
 	next := 0
-	for _, sh := range shards {
-		// A shard already owned by a live worker stays put; rebalancing only
-		// touches orphaned work, so a healthy worker is never interrupted.
+	for _, sh := range ordered {
+		reason := ReasonUnowned
 		if sh.WorkerID != "" {
 			if _, ok := live[sh.WorkerID]; ok {
 				continue
 			}
+			reason = ReasonOwnerDeparted
+			if _, ok := stale[sh.WorkerID]; ok {
+				reason = ReasonOwnerStale
+			}
 		}
-		if len(ids) == 0 {
+		if len(plan.LiveWorkers) == 0 {
 			if sh.WorkerID != "" {
-				if err := c.store.UnassignShard(ctx, sh.ShardID); err != nil {
-					return moved, fmt.Errorf("unassign shard %d: %w", sh.ShardID, err)
-				}
-				moved++
+				plan.Moves = append(plan.Moves, ShardMove{ShardID: sh.ShardID, OldOwner: sh.WorkerID, Reason: reason})
 			}
 			continue
 		}
-		target := ids[next%len(ids)]
+		target := plan.LiveWorkers[next%len(plan.LiveWorkers)]
 		next++
 		if sh.WorkerID == target {
 			continue
 		}
-		if err := c.store.AssignShard(ctx, sh.ShardID, target, now); err != nil {
-			return moved, fmt.Errorf("assign shard %d to %s: %w", sh.ShardID, target, err)
+		plan.Moves = append(plan.Moves, ShardMove{
+			ShardID:  sh.ShardID,
+			OldOwner: sh.WorkerID,
+			NewOwner: target,
+			Reason:   reason,
+		})
+	}
+	return plan
+}
+
+// snapshot reads the workers and shards a plan is computed from.
+func (c *Coordinator) snapshot(ctx context.Context) ([]Worker, []Shard, error) {
+	workers, err := c.store.ListWorkers(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list workers: %w", err)
+	}
+	shards, err := c.store.ListShards(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list shards: %w", err)
+	}
+	return workers, shards, nil
+}
+
+// PlanRebalance previews the next rebalance without writing anything: it
+// reports each shard's old owner, proposed owner and the reason it moves, so
+// operators can estimate worker movement before changing capacity. Rebalance
+// applies exactly this plan when the store has not changed in between.
+func (c *Coordinator) PlanRebalance(ctx context.Context) (RebalancePlan, error) {
+	workers, shards, err := c.snapshot(ctx)
+	if err != nil {
+		return RebalancePlan{}, err
+	}
+	return planRebalance(c.cfg.now(), c.cfg.StaleAfter, workers, shards), nil
+}
+
+// Rebalance reconciles shard ownership with the set of live workers and
+// returns how many shards changed hands.
+//
+// It forgets stale workers and applies the plan PlanRebalance reports for the
+// same snapshot (see planRebalance for the rules). Handing out a stale
+// worker's shards is what bounds recovery to roughly StaleAfter +
+// RebalanceInterval after a crash.
+func (c *Coordinator) Rebalance(ctx context.Context) (int, error) {
+	now := c.cfg.now()
+	workers, shards, err := c.snapshot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	plan := planRebalance(now, c.cfg.StaleAfter, workers, shards)
+
+	lastHeartbeat := make(map[string]time.Time, len(workers))
+	for _, w := range workers {
+		lastHeartbeat[w.WorkerID] = w.HeartbeatAt
+	}
+	for _, id := range plan.StaleWorkers {
+		if err := c.store.DeleteWorker(ctx, id); err != nil {
+			return 0, fmt.Errorf("delete stale worker %s: %w", id, err)
+		}
+		c.log.Warn("coordinator: worker is stale, its shards will be reassigned",
+			"worker_id", id, "last_heartbeat", lastHeartbeat[id])
+	}
+
+	moved := 0
+	for _, m := range plan.Moves {
+		if m.NewOwner == "" {
+			if err := c.store.UnassignShard(ctx, m.ShardID); err != nil {
+				return moved, fmt.Errorf("unassign shard %d: %w", m.ShardID, err)
+			}
+		} else if err := c.store.AssignShard(ctx, m.ShardID, m.NewOwner, now); err != nil {
+			return moved, fmt.Errorf("assign shard %d to %s: %w", m.ShardID, m.NewOwner, err)
 		}
 		moved++
 	}
