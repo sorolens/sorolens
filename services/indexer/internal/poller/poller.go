@@ -174,7 +174,9 @@ func (p *Poller) runOnce(ctx context.Context) error {
 
 	err := p.processAll(ctx)
 	elapsed := time.Since(start)
-	p.metrics.ObserveRunDuration("once", elapsed.Seconds())
+	if p.metrics != nil {
+		p.metrics.ObserveRunDuration("once", elapsed.Seconds())
+	}
 	if err == nil && ctx.Err() != context.DeadlineExceeded && p.metrics != nil {
 		p.metrics.RecordSuccessfulPass()
 	}
@@ -198,7 +200,9 @@ func (p *Poller) runContinuous(ctx context.Context) error {
 		} else if p.metrics != nil {
 			p.metrics.RecordSuccessfulPass()
 		}
-		p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
+		if p.metrics != nil {
+			p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
+		}
 		select {
 		case <-ctx.Done():
 			p.log.Info("indexer shutting down")
