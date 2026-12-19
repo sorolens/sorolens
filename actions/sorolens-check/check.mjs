@@ -6,8 +6,22 @@ export async function runCheck(options = {}) {
   const contractId = options.contractId ?? process.env.INPUT_CONTRACT_ID ?? process.env.CONTRACT_ID;
   const apiUrl = (options.apiUrl ?? process.env.INPUT_API_URL ?? process.env.API_URL ?? 'https://api.sorolens.xyz').replace(/\/+$/, '');
   const apiKey = options.apiKey ?? process.env.INPUT_API_KEY ?? process.env.API_KEY ?? '';
-  const minTtlLedgers = Number(options.minTtlLedgers ?? process.env.INPUT_MIN_TTL_LEDGERS ?? process.env.MIN_TTL_LEDGERS ?? 0);
-  const minHealthScore = Number(options.minHealthScore ?? process.env.INPUT_MIN_HEALTH_SCORE ?? process.env.MIN_HEALTH_SCORE ?? 0);
+  // Zero disables a threshold, so an unset or empty input keeps its old
+  // meaning. Anything else must be a finite non-negative integer: NaN would
+  // silently disable the comparison instead of rejecting the input.
+  const parseThreshold = (value, name, max) => {
+    const text = String(value ?? '').trim();
+    const n = text === '' ? 0 : Number(text);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new Error(`${name} must be a non-negative integer, got "${value}"`);
+    }
+    if (max !== undefined && n > max) {
+      throw new Error(`${name} must be at most ${max}, got ${n}`);
+    }
+    return n;
+  };
+  const minTtlLedgers = parseThreshold(options.minTtlLedgers ?? process.env.INPUT_MIN_TTL_LEDGERS ?? process.env.MIN_TTL_LEDGERS ?? 0, 'min-ttl-ledgers');
+  const minHealthScore = parseThreshold(options.minHealthScore ?? process.env.INPUT_MIN_HEALTH_SCORE ?? process.env.MIN_HEALTH_SCORE ?? 0, 'min-health-score', 100);
   const overrideRaw = options.currentLedger ?? process.env.INPUT_CURRENT_LEDGER ?? process.env.CURRENT_LEDGER;
   const hasOverride = overrideRaw !== undefined && overrideRaw !== null && String(overrideRaw).trim() !== '';
   const parseLedger = (value) => {
