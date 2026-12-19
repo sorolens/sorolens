@@ -2284,7 +2284,7 @@ export interface paths {
     };
     /**
      * Get transaction details
-     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash.
+     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash. With `summary=true` the response carries `tx_hash`, `ledger`, `status`, `network` and the `summary` counts, and omits `invocation`, `events` and `trace`.
      */
     get: operations["getTransaction"];
     put?: never;
@@ -9439,7 +9439,10 @@ export interface operations {
   };
   getTransaction: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         /** @description 64-character lowercase hex transaction hash. */
@@ -9464,6 +9467,14 @@ export interface operations {
             invocation?: components["schemas"]["Invocation"];
             events: components["schemas"]["Event"][];
             trace?: Record<string, never>;
+            /** @description Present only with `summary=true`. */
+            summary?: {
+              event_count: number;
+              /** @description 1 when the transaction's invocation is indexed, else 0. */
+              invocation_count: number;
+              /** @description Cross-contract call edges, the same as `trace.edge_count`. */
+              call_count: number;
+            };
           };
         };
       };
@@ -9474,7 +9485,10 @@ export interface operations {
   };
   getTransactionV2: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         hash: string;
