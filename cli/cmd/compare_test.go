@@ -215,3 +215,34 @@ func TestCompareCommandRejectsArgumentCountAndWindow(t *testing.T) {
 		t.Error("expected an error for an unsupported window")
 	}
 }
+
+func TestRenderCompareMarkdownEscapesPipesAndMatchesTerminalValues(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+
+	alpha := compareEntryFor(compareIDAlpha)
+	alpha.Label = "alpha | v1"
+	beta := compareEntryFor(compareIDBeta)
+	rate := 0.025
+
+	out := compareOutput{
+		Window: "24h",
+		Contracts: []compareEntry{
+			{CompareContractEntry: alpha, FailureRate: &rate},
+			{CompareContractEntry: beta, FailureRate: nil},
+		},
+	}
+
+	md := renderCompareMarkdown(out)
+	if !strings.Contains(md, "Comparison (window: 24h)") {
+		t.Errorf("missing explicit window in markdown:\n%s", md)
+	}
+	if !strings.Contains(md, `alpha \| v1`) {
+		t.Errorf("expected escaped pipe in header, got:\n%s", md)
+	}
+	if !strings.Contains(md, "| Avg fee (stroops) | 220 | — |") {
+		t.Errorf("expected matching metric row with units and missing em dash, got:\n%s", md)
+	}
+	if !strings.Contains(md, "| Events | 1200 | — |") {
+		t.Errorf("expected matching Events row, got:\n%s", md)
+	}
+}

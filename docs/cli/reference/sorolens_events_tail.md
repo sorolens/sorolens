@@ -18,6 +18,7 @@ sorolens events tail --contract <contract-id> [flags]
 
 ```
       --contract string   Contract ID to stream events for (required)
+      --count int         Stop after printing this many event frames (0 for continuous)
   -h, --help              help for tail
 ```
 
