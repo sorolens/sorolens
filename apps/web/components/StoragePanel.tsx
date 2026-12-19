@@ -38,6 +38,24 @@ function getUrgency(ledgersUntilExpiry: number | null): {
 
 const severityOrder = { danger: 0, warning: 1, safe: 2 };
 
+/**
+ * Age of an entry in ledgers, or "-" when the reference ledger is missing or
+ * inconsistent (no sync yet, or the entry was modified after the last sync).
+ */
+function formatAge(
+  currentLedger: number,
+  lastModifiedLedger: number | null
+): string {
+  if (
+    lastModifiedLedger == null ||
+    currentLedger <= 0 ||
+    lastModifiedLedger > currentLedger
+  ) {
+    return "-";
+  }
+  return (currentLedger - lastModifiedLedger).toLocaleString();
+}
+
 function StorageRow({
   entry,
   currentLedger,
@@ -95,9 +113,7 @@ function StorageRow({
         </div>
       </td>
       <td className="px-4 py-3 text-right font-mono text-xs text-[var(--color-text-secondary)]">
-        {entry.last_modified_ledger != null
-          ? (currentLedger - entry.last_modified_ledger).toLocaleString()
-          : "-"}
+        {formatAge(currentLedger, entry.last_modified_ledger)}
       </td>
     </tr>
   );

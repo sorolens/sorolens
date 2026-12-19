@@ -178,3 +178,42 @@ describe("StoragePanel", () => {
     expect(screen.getByText(/Danger \(<2d\)/)).toBeVisible();
   });
 });
+
+/** Last column (age) of the first body row. */
+function renderedAge(): string {
+  const row = screen.getAllByRole("row")[1];
+  const cells = row.querySelectorAll("td");
+  return cells[cells.length - 1]?.textContent ?? "";
+}
+
+describe("StoragePanel age column", () => {
+  it("shows a dash when no sync ledger is available", () => {
+    renderPanel([entry({ last_modified_ledger: 900 })], { currentLedger: 0 });
+
+    expect(renderedAge()).toBe("-");
+  });
+
+  it("shows a dash when the entry is newer than the sync ledger", () => {
+    renderPanel([entry({ last_modified_ledger: 1200 })], {
+      currentLedger: 1000,
+    });
+
+    expect(renderedAge()).toBe("-");
+  });
+
+  it("shows zero when the entry was modified at the sync ledger", () => {
+    renderPanel([entry({ last_modified_ledger: 1000 })], {
+      currentLedger: 1000,
+    });
+
+    expect(renderedAge()).toBe("0");
+  });
+
+  it("shows the positive age when the sync ledger is ahead", () => {
+    renderPanel([entry({ last_modified_ledger: 900 })], {
+      currentLedger: 1000,
+    });
+
+    expect(renderedAge()).toBe((100).toLocaleString());
+  });
+});
