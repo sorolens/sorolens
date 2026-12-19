@@ -175,6 +175,9 @@ func (p *Poller) runOnce(ctx context.Context) error {
 	err := p.processAll(ctx)
 	elapsed := time.Since(start)
 	p.metrics.ObserveRunDuration("once", elapsed.Seconds())
+	if err == nil && ctx.Err() != context.DeadlineExceeded && p.metrics != nil {
+		p.metrics.RecordSuccessfulPass()
+	}
 
 	if ctx.Err() == context.DeadlineExceeded {
 		p.log.Warn("indexer run exceeded max-duration, exiting cleanly",
@@ -192,6 +195,8 @@ func (p *Poller) runContinuous(ctx context.Context) error {
 		passStart := time.Now()
 		if err := p.processAll(ctx); err != nil {
 			p.log.Error("indexer pass error", "err", err)
+		} else if p.metrics != nil {
+			p.metrics.RecordSuccessfulPass()
 		}
 		p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
 		select {
