@@ -39,7 +39,10 @@ import { ResourceTrendChart } from "@/components/ResourceTrendChart";
 import { getResourceTrend } from "@/lib/resourceTrend";
 import { EventsTable } from "@/components/EventsTable";
 import { ErrorState, errorMessage } from "@/components/ErrorState";
-import { StoragePanel, normalizeStorageEntries } from "@/components/StoragePanel";
+import {
+  StoragePanel,
+  normalizeStorageEntries,
+} from "@/components/StoragePanel";
 import { TTLPlannerPanel } from "@/components/TTLPlannerPanel";
 import { ContractNotesPanel } from "@/components/ContractNotesPanel";
 import { SnapshotPanel } from "@/components/SnapshotPanel";
@@ -804,7 +807,7 @@ function ContractDetailContent({ id }: { id: string }) {
             (() => {
               const normalizedStorage = normalizeStorageEntries(
                 storage,
-                stats?.last_synced_ledger,
+                stats?.last_synced_ledger
               );
               return (
                 <>

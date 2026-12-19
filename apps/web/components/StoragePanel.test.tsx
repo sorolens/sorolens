@@ -191,15 +191,19 @@ describe("StoragePanel", () => {
     expect(normalized[0].ledgers_until_expiry).toBe(12);
 
     const { container, rerender } = render(
-      <StoragePanel entries={normalized} currentLedger={1000} />,
+      <StoragePanel entries={normalized} currentLedger={1000} />
     );
     expect(screen.getByText("12")).toBeVisible();
-    expect(container.querySelector(".bg-\\[var\\(--color-danger\\)\\]")).not.toBeNull();
+    expect(
+      container.querySelector(".bg-\\[var\\(--color-danger\\)\\]")
+    ).not.toBeNull();
 
     const unknownEntries = normalizeStorageEntries(rawV1, 0);
     expect(unknownEntries[0].ledgers_until_expiry).toBeNull();
 
     rerender(<StoragePanel entries={unknownEntries} currentLedger={0} />);
-    expect(container.querySelector("tbody .bg-\\[var\\(--color-safe\\)\\]")).toBeNull();
+    expect(
+      container.querySelector("tbody .bg-\\[var\\(--color-safe\\)\\]")
+    ).toBeNull();
   });
 });

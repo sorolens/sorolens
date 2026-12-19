@@ -6,7 +6,7 @@ import type { StorageEntry } from "@/lib/types";
 
 export function normalizeStorageEntries(
   entries: StorageEntry[],
-  lastSyncedLedger: number | null | undefined,
+  lastSyncedLedger: number | null | undefined
 ): StorageEntry[] {
   return entries.map((entry) => {
     if (entry.ledgers_until_expiry != null) {
