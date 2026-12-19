@@ -26,8 +26,42 @@
 
     <main>
       <section class="panel" id="detected-panel" hidden>
-        <h2>On this page</h2>
+        <div class="panel-header">
+          <h2>On this page</h2>
+          <div class="selection-links">
+            <button class="button link" type="button" id="select-all-button">
+              Select all
+            </button>
+            <button
+              class="button link"
+              type="button"
+              id="clear-selection-button"
+              hidden
+            >
+              Clear
+            </button>
+          </div>
+        </div>
         <ul class="list" id="detected-list"></ul>
+        <div class="batch-bar" id="batch-bar">
+          <button
+            class="button primary"
+            type="button"
+            id="track-selected-button"
+            disabled
+          >
+            Track selected
+          </button>
+          <button
+            class="button ghost danger"
+            type="button"
+            id="retry-failed-button"
+            hidden
+          >
+            Retry failed
+          </button>
+        </div>
+        <p class="batch-summary" id="batch-summary" hidden></p>
       </section>
 
       <p class="empty" id="empty-state">
