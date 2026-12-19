@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { StorageEntry } from "@/lib/types";
 
 interface TTLPlannerPanelProps {
@@ -11,6 +11,25 @@ interface TTLPlannerPanelProps {
 
 const WARNING_THRESHOLD_LEDGERS = 34560; // ~2 days at 5s/ledger
 
+interface PlanResult {
+  cli_command: string;
+  entry_count: number;
+  /** The inputs the command was generated for; see planInputKey. */
+  inputKey: string;
+}
+
+/**
+ * Identifies the inputs a plan describes: the selected keys, the network and
+ * the extension length. A result is only shown while this still matches.
+ */
+function planInputKey(
+  keys: string[],
+  network: string,
+  extensionLedgers: number
+): string {
+  return JSON.stringify({ keys, network, extensionLedgers });
+}
+
 export function TTLPlannerPanel({
   entries,
   currentLedger,
@@ -18,20 +37,44 @@ export function TTLPlannerPanel({
 }: TTLPlannerPanelProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [extensionLedgers, setExtensionLedgers] = useState(120960); // ~7 days
-  const [result, setResult] = useState<{
-    cli_command: string;
-    entry_count: number;
-  } | null>(null);
+  const [result, setResult] = useState<PlanResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped whenever the inputs change, so a response to an older request is
+  // recognised as late and dropped.
+  const requestSeq = useRef(0);
 
   const nearExpiry = entries.filter(
     (e) =>
       e.ledgers_until_expiry != null &&
       e.ledgers_until_expiry < WARNING_THRESHOLD_LEDGERS
   );
+  const listedKeys = nearExpiry.map((e) => e.key_xdr);
+  const listedSignature = listedKeys.join("\n");
+  // A selected key that a refresh no longer lists is not part of the plan.
+  const selectedKeys = listedKeys.filter((key) => selected.has(key)).sort();
+  const inputKey = planInputKey(selectedKeys, network, extensionLedgers);
+
+  useEffect(() => {
+    const listed = new Set(listedSignature ? listedSignature.split("\n") : []);
+    setSelected((prev) => {
+      const kept = new Set(Array.from(prev).filter((key) => listed.has(key)));
+      return kept.size === prev.size ? prev : kept;
+    });
+  }, [listedSignature]);
+
+  useEffect(() => {
+    requestSeq.current += 1;
+    setResult(null);
+    setError(null);
+    setLoading(false);
+  }, [inputKey]);
 
   if (nearExpiry.length === 0) return null;
+
+  // Checked on render too, so a stale command is never shown even for the
+  // render before the effect above clears it.
+  const currentResult = result?.inputKey === inputKey ? result : null;
 
   const toggleEntry = (keyXdr: string) => {
     setSelected((prev) => {
@@ -43,7 +86,7 @@ export function TTLPlannerPanel({
   };
 
   const toggleAll = () => {
-    if (selected.size === nearExpiry.length) {
+    if (selectedKeys.length === nearExpiry.length) {
       setSelected(new Set());
     } else {
       setSelected(new Set(nearExpiry.map((e) => e.key_xdr)));
@@ -51,11 +94,13 @@ export function TTLPlannerPanel({
   };
 
   const plan = async () => {
+    const seq = ++requestSeq.current;
+    const requestKey = inputKey;
     setLoading(true);
     setError(null);
     setResult(null);
     try {
-      const keys = Array.from(selected);
+      const keys = selectedKeys;
       const newLiveUntilLedger = currentLedger + extensionLedgers;
       const res = await fetch("/api/ttl-planner", {
         method: "POST",
@@ -66,11 +111,14 @@ export function TTLPlannerPanel({
         const text = await res.text();
         throw new Error(text || `HTTP ${res.status}`);
       }
-      setResult(await res.json());
+      const body = await res.json();
+      if (seq !== requestSeq.current) return;
+      setResult({ ...body, inputKey: requestKey });
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       setError(String(e));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   };
 
@@ -104,7 +152,7 @@ export function TTLPlannerPanel({
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <button onClick={toggleAll} className="text-xs underline" type="button">
-          {selected.size === nearExpiry.length
+          {selectedKeys.length === nearExpiry.length
             ? "Deselect all"
             : "Select all expiring"}
         </button>
@@ -124,7 +172,7 @@ export function TTLPlannerPanel({
 
       <button
         onClick={plan}
-        disabled={selected.size === 0 || loading}
+        disabled={selectedKeys.length === 0 || loading}
         type="button"
         className="rounded bg-[var(--color-primary)] px-3 py-1 text-xs text-white disabled:opacity-50"
       >
@@ -135,17 +183,21 @@ export function TTLPlannerPanel({
         <p className="mt-2 text-xs text-[var(--color-danger)]">{error}</p>
       )}
 
-      {result && (
+      {currentResult && (
         <div className="mt-3">
           <p className="mb-1 text-xs text-[var(--color-text-muted)]">
-            {result.entry_count} entr{result.entry_count === 1 ? "y" : "ies"} ·
-            no private key needed
+            {currentResult.entry_count === 1
+              ? "1 entry"
+              : `${currentResult.entry_count} entries`}{" "}
+            · no private key needed
           </p>
           <pre className="overflow-x-auto rounded bg-[var(--color-surface-elevated)] p-2 text-xs">
-            {result.cli_command}
+            {currentResult.cli_command}
           </pre>
           <button
-            onClick={() => navigator.clipboard.writeText(result.cli_command)}
+            onClick={() =>
+              navigator.clipboard.writeText(currentResult.cli_command)
+            }
             type="button"
             className="mt-1 text-xs underline"
           >
