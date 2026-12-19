@@ -98,8 +98,19 @@ const DEFAULT_RETRY: Required<Omit<RetryOptions, "retryStatuses">> & {
   retryStatuses: [429, 500, 502, 503, 504],
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function parseRetryAfter(value: string | null): number | undefined {
@@ -290,7 +301,7 @@ export class SorolensClient {
         const max = options.maxBackoffMs ?? 30_000;
         const base = Math.min((options.initialBackoffMs ?? 500) * 2 ** attempt, max);
         attempt += 1;
-        await sleep(base / 2 + Math.random() * (base / 2));
+        await sleep(base / 2 + Math.random() * (base / 2), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);

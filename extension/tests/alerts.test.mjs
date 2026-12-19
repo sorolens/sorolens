@@ -322,3 +322,45 @@ test("an empty watchlist clears the badge and the seen memory", async () => {
   assert.deepEqual(result.state.seen, []);
   assert.equal(result.state.failures, 0);
 });
+
+test("distinct alert IDs with identical transaction metadata are each delivered once and replaying adds no unread", async () => {
+  const notifications = [];
+  const first = alert({ id: "alert-1" });
+  const second = alert({ id: "alert-2" });
+  const client = fakeClient({ watched: [first.contract_id], alerts: [first, second] });
+
+  const initial = await pollOnce({
+    client,
+    settings: settings(),
+    state: { lastCheckedAt: NOW - 120_000, seen: [], unread: 0 },
+    now: NOW,
+    notify: (a) => notifications.push(alertKey(a)),
+    setUnread: () => undefined,
+  });
+
+  assert.equal(notifications.length, 2);
+  assert.equal(initial.newAlerts.length, 2);
+  assert.equal(initial.state.unread, 2);
+  assert.notEqual(notificationId(alertKey(first)), notificationId(alertKey(second)));
+
+  const replay = await pollOnce({
+    client,
+    settings: settings(),
+    state: initial.state,
+    now: NOW + 60_000,
+    notify: (a) => notifications.push(alertKey(a)),
+    setUnread: () => undefined,
+  });
+
+  assert.equal(notifications.length, 2);
+  assert.equal(replay.newAlerts.length, 0);
+  assert.equal(replay.state.unread, 2);
+
+  // Legacy persisted key without id still deduplicates an upgraded alert with id.
+  const legacyKey = alertKey(alert({ id: undefined }));
+  const upgraded = selectNewAlerts([first], {
+    since: NOW - 120_000,
+    seen: [legacyKey],
+  });
+  assert.equal(upgraded.length, 0);
+});
