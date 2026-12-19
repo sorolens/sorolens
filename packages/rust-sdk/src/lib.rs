@@ -169,9 +169,9 @@ pub use labels::{AccountLabel, CreateLabelRequest, CreateLabelScope, LabelsRespo
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use pagination::MAX_PAGE_SIZE;
 #[cfg(feature = "blocking")]
-pub use pagination::{ContractEventsIter, ContractInvocationsIter};
+pub use pagination::{ContractEventsIter, ContractInvocationsIter, ContractStorageIter};
 #[cfg(feature = "async")]
-pub use pagination::{ContractEventsStream, ContractInvocationsStream};
+pub use pagination::{ContractEventsStream, ContractInvocationsStream, ContractStorageStream};
 
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use reports::{
