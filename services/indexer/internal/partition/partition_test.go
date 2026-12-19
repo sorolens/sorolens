@@ -3,6 +3,7 @@ package partition
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -133,6 +134,57 @@ func TestYearMonthCalculationAcrossYearBoundary(t *testing.T) {
 	}
 	if nextMonth.Month() != time.January {
 		t.Errorf("Month = %v, want January", nextMonth.Month())
+	}
+}
+
+func TestEnsureForTimesCreatesMonthsInChronologicalOrder(t *testing.T) {
+	ctx := context.Background()
+	times := []time.Time{
+		time.Date(2025, time.March, 15, 0, 0, 0, 0, time.UTC),
+		time.Date(2024, time.December, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2025, time.March, 2, 0, 0, 0, 0, time.UTC),
+		time.Time{},
+	}
+	reversed := []time.Time{times[3], times[2], times[1], times[0]}
+	want := []partitionCall{{2024, 12}, {2025, 3}}
+
+	for _, batch := range [][]time.Time{times, reversed} {
+		mock := &mockPartitionStore{}
+		if err := EnsureForTimes(ctx, mock, batch); err != nil {
+			t.Fatalf("EnsureForTimes error: %v", err)
+		}
+		if len(mock.calls) != len(want) {
+			t.Fatalf("calls = %v, want %v", mock.calls, want)
+		}
+		for i := range want {
+			if mock.calls[i] != want[i] {
+				t.Errorf("calls[%d] = %v, want %v", i, mock.calls[i], want[i])
+			}
+		}
+	}
+}
+
+func TestEnsureForTimesReportsFailingMonth(t *testing.T) {
+	ctx := context.Background()
+	dbErr := errors.New("failed to create partition table")
+	times := []time.Time{
+		time.Date(2025, time.March, 15, 0, 0, 0, 0, time.UTC),
+		time.Date(2024, time.December, 1, 0, 0, 0, 0, time.UTC),
+	}
+	reversed := []time.Time{times[1], times[0]}
+
+	for _, batch := range [][]time.Time{times, reversed} {
+		mock := &mockPartitionStore{createErr: dbErr}
+		err := EnsureForTimes(ctx, mock, batch)
+		if !errors.Is(err, dbErr) {
+			t.Fatalf("expected error %v, got %v", dbErr, err)
+		}
+		if !strings.Contains(err.Error(), "2024-12") {
+			t.Errorf("error %q does not name the failing month", err)
+		}
+		if len(mock.calls) != 1 {
+			t.Errorf("calls = %d, want 1 (stop at the first failure)", len(mock.calls))
+		}
 	}
 }
 

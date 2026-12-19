@@ -2,6 +2,8 @@ package partition
 
 import (
 	"context"
+	"fmt"
+	"sort"
 	"time"
 )
 
@@ -33,6 +35,7 @@ func EnsureNextMonthPartition(ctx context.Context, store Store) error {
 // pass maintains. Zero times are ignored.
 func EnsureForTimes(ctx context.Context, store Store, times []time.Time) error {
 	seen := make(map[[2]int]struct{})
+	months := make([][2]int, 0, len(times))
 	for _, t := range times {
 		if t.IsZero() {
 			continue
@@ -43,8 +46,17 @@ func EnsureForTimes(ctx context.Context, store Store, times []time.Time) error {
 			continue
 		}
 		seen[key] = struct{}{}
+		months = append(months, key)
+	}
+	sort.Slice(months, func(i, j int) bool {
+		if months[i][0] != months[j][0] {
+			return months[i][0] < months[j][0]
+		}
+		return months[i][1] < months[j][1]
+	})
+	for _, key := range months {
 		if err := store.CreateMonthlyPartitionIfNotExists(ctx, key[0], key[1]); err != nil {
-			return err
+			return fmt.Errorf("create partition %04d-%02d: %w", key[0], key[1], err)
 		}
 	}
 	return nil
