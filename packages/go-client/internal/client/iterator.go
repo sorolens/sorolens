@@ -180,6 +180,22 @@ func (it *PageIterator[T]) Collect(ctxOverride ...context.Context) ([]T, error) 
 	return results, nil
 }
 
+// CollectN reads up to limit remaining items across pages into a slice,
+// leaving any remaining buffered items available for subsequent reads.
+func (it *PageIterator[T]) CollectN(limit int, ctxOverride ...context.Context) ([]T, error) {
+	if limit <= 0 {
+		return nil, it.Err()
+	}
+	results := make([]T, 0, limit)
+	for len(results) < limit && it.Next(ctxOverride...) {
+		results = append(results, it.Item())
+	}
+	if err := it.Err(); err != nil {
+		return results, err
+	}
+	return results, nil
+}
+
 // All returns a standard Go 1.23+ sequence iterator (iter.Seq2[T, error]).
 // This enables natural for-range loops: `for item, err := range it.All() { ... }`.
 func (it *PageIterator[T]) All(ctxOverride ...context.Context) iter.Seq2[T, error] {

@@ -627,7 +627,6 @@
           "exportContractEventsCSV",
           "getContractInvocationStats",
           "getContractInvocation",
-          "listContractStorage",
           "getContractForecast",
           "getContractSnapshot",
           "verifyContractSource",
