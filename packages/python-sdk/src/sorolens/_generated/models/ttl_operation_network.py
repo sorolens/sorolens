@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class TTLOperationNetwork(StrEnum):
     FUTURENET = "futurenet"
     MAINNET = "mainnet"

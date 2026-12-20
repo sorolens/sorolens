@@ -1,41 +1,50 @@
 from __future__ import annotations
 
-import datetime
 from collections.abc import Mapping
-from typing import Any, Self, TypeVar, cast
+from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
+from ..types import UNSET, Unset
+
 from ..models.contract_alert_severity import ContractAlertSeverity
 from ..models.contract_alert_state import ContractAlertState
 from ..types import UNSET, Unset
+from typing import cast
+import datetime
+
+
+
+
+
 
 T = TypeVar("T", bound="ContractAlert")
 
 
+
 @_attrs_define
 class ContractAlert:
-    """
-    Attributes:
-        contract_id (str):
-        severity (ContractAlertSeverity):
-        message (str):
-        ledger (int):
-        tx_hash (str):
-        timestamp (datetime.datetime):
-        id (int | Unset):
-        state (ContractAlertState | Unset):
-        acknowledged_at (datetime.datetime | None | Unset):
-        acknowledged_by (str | Unset):
-        snoozed_until (datetime.datetime | None | Unset):
-        snoozed_at (datetime.datetime | None | Unset):
-        snoozed_by (str | Unset):
-        resolved_at (datetime.datetime | None | Unset):
-        resolved_by (str | Unset):
-        maintenance_window_id (int | None | Unset):
-    """
+    """ 
+        Attributes:
+            contract_id (str):
+            severity (ContractAlertSeverity):
+            message (str):
+            ledger (int):
+            tx_hash (str):
+            timestamp (datetime.datetime):
+            id (int | Unset):
+            state (ContractAlertState | Unset):
+            acknowledged_at (datetime.datetime | None | Unset):
+            acknowledged_by (str | Unset):
+            snoozed_until (datetime.datetime | None | Unset):
+            snoozed_at (datetime.datetime | None | Unset):
+            snoozed_by (str | Unset):
+            resolved_at (datetime.datetime | None | Unset):
+            resolved_by (str | Unset):
+            maintenance_window_id (int | None | Unset):
+     """
 
     contract_id: str
     severity: ContractAlertSeverity
@@ -55,6 +64,10 @@ class ContractAlert:
     maintenance_window_id: int | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
+
+
+
+
     def to_dict(self) -> dict[str, Any]:
         contract_id = self.contract_id
 
@@ -73,6 +86,7 @@ class ContractAlert:
         state: str | Unset = UNSET
         if not isinstance(self.state, Unset):
             state = self.state.value
+
 
         acknowledged_at: None | str | Unset
         if isinstance(self.acknowledged_at, Unset):
@@ -118,18 +132,17 @@ class ContractAlert:
         else:
             maintenance_window_id = self.maintenance_window_id
 
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "contract_id": contract_id,
-                "severity": severity,
-                "message": message,
-                "ledger": ledger,
-                "tx_hash": tx_hash,
-                "timestamp": timestamp,
-            }
-        )
+        field_dict.update({
+            "contract_id": contract_id,
+            "severity": severity,
+            "message": message,
+            "ledger": ledger,
+            "tx_hash": tx_hash,
+            "timestamp": timestamp,
+        })
         if id is not UNSET:
             field_dict["id"] = id
         if state is not UNSET:
@@ -153,12 +166,17 @@ class ContractAlert:
 
         return field_dict
 
+
+
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         d = dict(src_dict)
         contract_id = d.pop("contract_id")
 
         severity = ContractAlertSeverity(d.pop("severity"))
+
+
+
 
         message = d.pop("message")
 
@@ -168,14 +186,20 @@ class ContractAlert:
 
         timestamp = datetime.datetime.fromisoformat(d.pop("timestamp"))
 
+
+
+
         id = d.pop("id", UNSET)
 
         _state = d.pop("state", UNSET)
         state: ContractAlertState | Unset
-        if isinstance(_state, Unset):
+        if isinstance(_state,  Unset):
             state = UNSET
         else:
             state = ContractAlertState(_state)
+
+
+
 
         def _parse_acknowledged_at(data: object) -> datetime.datetime | None | Unset:
             if data is None:
@@ -187,12 +211,15 @@ class ContractAlert:
                     raise TypeError()
                 acknowledged_at_type_0 = datetime.datetime.fromisoformat(data)
 
+
+
                 return acknowledged_at_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(datetime.datetime | None | Unset, data)
 
         acknowledged_at = _parse_acknowledged_at(d.pop("acknowledged_at", UNSET))
+
 
         acknowledged_by = d.pop("acknowledged_by", UNSET)
 
@@ -206,12 +233,15 @@ class ContractAlert:
                     raise TypeError()
                 snoozed_until_type_0 = datetime.datetime.fromisoformat(data)
 
+
+
                 return snoozed_until_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(datetime.datetime | None | Unset, data)
 
         snoozed_until = _parse_snoozed_until(d.pop("snoozed_until", UNSET))
+
 
         def _parse_snoozed_at(data: object) -> datetime.datetime | None | Unset:
             if data is None:
@@ -223,12 +253,15 @@ class ContractAlert:
                     raise TypeError()
                 snoozed_at_type_0 = datetime.datetime.fromisoformat(data)
 
+
+
                 return snoozed_at_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(datetime.datetime | None | Unset, data)
 
         snoozed_at = _parse_snoozed_at(d.pop("snoozed_at", UNSET))
+
 
         snoozed_by = d.pop("snoozed_by", UNSET)
 
@@ -242,12 +275,15 @@ class ContractAlert:
                     raise TypeError()
                 resolved_at_type_0 = datetime.datetime.fromisoformat(data)
 
+
+
                 return resolved_at_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(datetime.datetime | None | Unset, data)
 
         resolved_at = _parse_resolved_at(d.pop("resolved_at", UNSET))
+
 
         resolved_by = d.pop("resolved_by", UNSET)
 
@@ -258,9 +294,8 @@ class ContractAlert:
                 return data
             return cast(int | None | Unset, data)
 
-        maintenance_window_id = _parse_maintenance_window_id(
-            d.pop("maintenance_window_id", UNSET)
-        )
+        maintenance_window_id = _parse_maintenance_window_id(d.pop("maintenance_window_id", UNSET))
+
 
         contract_alert = cls(
             contract_id=contract_id,
@@ -280,6 +315,7 @@ class ContractAlert:
             resolved_by=resolved_by,
             maintenance_window_id=maintenance_window_id,
         )
+
 
         contract_alert.additional_properties = d
         return contract_alert

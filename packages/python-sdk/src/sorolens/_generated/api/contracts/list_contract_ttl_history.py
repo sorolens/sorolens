@@ -1,16 +1,18 @@
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
 
-from ... import errors
 from ...client import AuthenticatedClient, Client
+from ...types import Response, UNSET
+from ... import errors
+
 from ...models.error import Error
-from ...models.list_contract_ttl_history_response_200 import (
-    ListContractTtlHistoryResponse200,
-)
-from ...types import UNSET, Response, Unset
+from ...models.list_contract_ttl_history_response_200 import ListContractTtlHistoryResponse200
+from ...types import UNSET, Unset
+from typing import cast
+
 
 
 def _get_kwargs(
@@ -19,7 +21,11 @@ def _get_kwargs(
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
     key_xdr: str | Unset = UNSET,
+
 ) -> dict[str, Any]:
+    
+
+    
 
     params: dict[str, Any] = {}
 
@@ -29,39 +35,47 @@ def _get_kwargs(
 
     params["key_xdr"] = key_xdr
 
+
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/contracts/{id}/ttl-history".format(
-            id=quote(str(id), safe=""),
-        ),
+        "url": "/api/v1/contracts/{id}/ttl-history".format(id=quote(str(id), safe=""),),
         "params": params,
     }
+
 
     return _kwargs
 
 
-def _parse_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Error | ListContractTtlHistoryResponse200 | None:
+
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | ListContractTtlHistoryResponse200 | None:
     if response.status_code == 200:
         response_200 = ListContractTtlHistoryResponse200.from_dict(response.json())
+
+
 
         return response_200
 
     if response.status_code == 404:
         response_404 = Error.from_dict(response.json())
 
+
+
         return response_404
 
     if response.status_code == 422:
         response_422 = Error.from_dict(response.json())
 
+
+
         return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
+
+
 
         return response_500
 
@@ -71,9 +85,7 @@ def _parse_response(
         return None
 
 
-def _build_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[Error | ListContractTtlHistoryResponse200]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | ListContractTtlHistoryResponse200]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -89,8 +101,9 @@ def sync_detailed(
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
     key_xdr: str | Unset = UNSET,
+
 ) -> Response[Error | ListContractTtlHistoryResponse200]:
-    """List TTL extension and restore operations for a contract
+    """ List TTL extension and restore operations for a contract
 
      Returns ExtendFootprintTTL and RestoreFootprint operations recorded by the
     indexer for this contract, newest first (issue #804).
@@ -107,13 +120,15 @@ def sync_detailed(
 
     Returns:
         Response[Error | ListContractTtlHistoryResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         id=id,
-        cursor=cursor,
-        limit=limit,
-        key_xdr=key_xdr,
+cursor=cursor,
+limit=limit,
+key_xdr=key_xdr,
+
     )
 
     response = client.get_httpx_client().request(
@@ -122,7 +137,6 @@ def sync_detailed(
 
     return _build_response(client=client, response=response)
 
-
 def sync(
     id: str,
     *,
@@ -130,8 +144,9 @@ def sync(
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
     key_xdr: str | Unset = UNSET,
+
 ) -> Error | ListContractTtlHistoryResponse200 | None:
-    """List TTL extension and restore operations for a contract
+    """ List TTL extension and restore operations for a contract
 
      Returns ExtendFootprintTTL and RestoreFootprint operations recorded by the
     indexer for this contract, newest first (issue #804).
@@ -148,16 +163,17 @@ def sync(
 
     Returns:
         Error | ListContractTtlHistoryResponse200
-    """
+     """
+
 
     return sync_detailed(
         id=id,
-        client=client,
-        cursor=cursor,
-        limit=limit,
-        key_xdr=key_xdr,
-    ).parsed
+client=client,
+cursor=cursor,
+limit=limit,
+key_xdr=key_xdr,
 
+    ).parsed
 
 async def asyncio_detailed(
     id: str,
@@ -166,8 +182,9 @@ async def asyncio_detailed(
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
     key_xdr: str | Unset = UNSET,
+
 ) -> Response[Error | ListContractTtlHistoryResponse200]:
-    """List TTL extension and restore operations for a contract
+    """ List TTL extension and restore operations for a contract
 
      Returns ExtendFootprintTTL and RestoreFootprint operations recorded by the
     indexer for this contract, newest first (issue #804).
@@ -184,19 +201,22 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | ListContractTtlHistoryResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         id=id,
-        cursor=cursor,
-        limit=limit,
-        key_xdr=key_xdr,
+cursor=cursor,
+limit=limit,
+key_xdr=key_xdr,
+
     )
 
-    response = await client.get_async_httpx_client().request(**kwargs)
+    response = await client.get_async_httpx_client().request(
+        **kwargs
+    )
 
     return _build_response(client=client, response=response)
-
 
 async def asyncio(
     id: str,
@@ -205,8 +225,9 @@ async def asyncio(
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
     key_xdr: str | Unset = UNSET,
+
 ) -> Error | ListContractTtlHistoryResponse200 | None:
-    """List TTL extension and restore operations for a contract
+    """ List TTL extension and restore operations for a contract
 
      Returns ExtendFootprintTTL and RestoreFootprint operations recorded by the
     indexer for this contract, newest first (issue #804).
@@ -223,14 +244,14 @@ async def asyncio(
 
     Returns:
         Error | ListContractTtlHistoryResponse200
-    """
+     """
 
-    return (
-        await asyncio_detailed(
-            id=id,
-            client=client,
-            cursor=cursor,
-            limit=limit,
-            key_xdr=key_xdr,
-        )
-    ).parsed
+
+    return (await asyncio_detailed(
+        id=id,
+client=client,
+cursor=cursor,
+limit=limit,
+key_xdr=key_xdr,
+
+    )).parsed

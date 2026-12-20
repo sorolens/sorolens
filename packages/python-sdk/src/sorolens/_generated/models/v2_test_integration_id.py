@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class V2TestIntegrationId(StrEnum):
     DISCORD = "discord"
     SLACK = "slack"

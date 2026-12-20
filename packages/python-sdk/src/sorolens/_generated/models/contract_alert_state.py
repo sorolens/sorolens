@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class ContractAlertState(StrEnum):
     ACKNOWLEDGED = "acknowledged"
     OPEN = "open"

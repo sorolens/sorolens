@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class MaintenanceWindowScope(StrEnum):
     CONTRACT = "contract"
     GLOBAL = "global"

@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class FailureCategory(StrEnum):
     AUTH_FAILURE = "auth_failure"
     BUDGET_EXCEEDED = "budget_exceeded"

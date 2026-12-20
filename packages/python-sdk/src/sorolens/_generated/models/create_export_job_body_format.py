@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class CreateExportJobBodyFormat(StrEnum):
     CSV = "csv"
     NDJSON = "ndjson"

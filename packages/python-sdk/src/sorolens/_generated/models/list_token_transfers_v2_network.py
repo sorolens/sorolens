@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class ListTokenTransfersV2Network(StrEnum):
     FUTURENET = "futurenet"
     MAINNET = "mainnet"

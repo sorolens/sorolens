@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class CreateMaintenanceWindowRequestRecurrence(StrEnum):
     DAILY = "daily"
     NONE = "none"

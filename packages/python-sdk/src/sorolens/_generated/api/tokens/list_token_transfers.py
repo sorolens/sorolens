@@ -1,16 +1,20 @@
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
 
-from ... import errors
 from ...client import AuthenticatedClient, Client
+from ...types import Response, UNSET
+from ... import errors
+
 from ...models.error import Error
 from ...models.list_token_transfers_network import ListTokenTransfersNetwork
 from ...models.list_token_transfers_response_200 import ListTokenTransfersResponse200
 from ...models.list_token_transfers_type import ListTokenTransfersType
-from ...types import UNSET, Response, Unset
+from ...types import UNSET, Unset
+from typing import cast
+
 
 
 def _get_kwargs(
@@ -23,7 +27,11 @@ def _get_kwargs(
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
     tx_hash: str | Unset = UNSET,
+
 ) -> dict[str, Any]:
+    
+
+    
 
     params: dict[str, Any] = {}
 
@@ -49,34 +57,40 @@ def _get_kwargs(
 
     params["tx_hash"] = tx_hash
 
+
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/contracts/{id}/transfers".format(
-            id=quote(str(id), safe=""),
-        ),
+        "url": "/api/v1/contracts/{id}/transfers".format(id=quote(str(id), safe=""),),
         "params": params,
     }
+
 
     return _kwargs
 
 
-def _parse_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Error | ListTokenTransfersResponse200 | None:
+
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | ListTokenTransfersResponse200 | None:
     if response.status_code == 200:
         response_200 = ListTokenTransfersResponse200.from_dict(response.json())
+
+
 
         return response_200
 
     if response.status_code == 422:
         response_422 = Error.from_dict(response.json())
 
+
+
         return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
+
+
 
         return response_500
 
@@ -86,9 +100,7 @@ def _parse_response(
         return None
 
 
-def _build_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[Error | ListTokenTransfersResponse200]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | ListTokenTransfersResponse200]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -108,8 +120,9 @@ def sync_detailed(
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
     tx_hash: str | Unset = UNSET,
+
 ) -> Response[Error | ListTokenTransfersResponse200]:
-    """List SEP-41 token transfers
+    """ List SEP-41 token transfers
 
      Returns paginated SEP-41 token transfer events for a contract (transfer, mint, burn, clawback,
     approve), newest first.
@@ -130,17 +143,19 @@ def sync_detailed(
 
     Returns:
         Response[Error | ListTokenTransfersResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         id=id,
-        cursor=cursor,
-        network=network,
-        type_=type_,
-        from_=from_,
-        to=to,
-        limit=limit,
-        tx_hash=tx_hash,
+cursor=cursor,
+network=network,
+type_=type_,
+from_=from_,
+to=to,
+limit=limit,
+tx_hash=tx_hash,
+
     )
 
     response = client.get_httpx_client().request(
@@ -148,7 +163,6 @@ def sync_detailed(
     )
 
     return _build_response(client=client, response=response)
-
 
 def sync(
     id: str,
@@ -161,8 +175,9 @@ def sync(
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
     tx_hash: str | Unset = UNSET,
+
 ) -> Error | ListTokenTransfersResponse200 | None:
-    """List SEP-41 token transfers
+    """ List SEP-41 token transfers
 
      Returns paginated SEP-41 token transfer events for a contract (transfer, mint, burn, clawback,
     approve), newest first.
@@ -183,20 +198,21 @@ def sync(
 
     Returns:
         Error | ListTokenTransfersResponse200
-    """
+     """
+
 
     return sync_detailed(
         id=id,
-        client=client,
-        cursor=cursor,
-        network=network,
-        type_=type_,
-        from_=from_,
-        to=to,
-        limit=limit,
-        tx_hash=tx_hash,
-    ).parsed
+client=client,
+cursor=cursor,
+network=network,
+type_=type_,
+from_=from_,
+to=to,
+limit=limit,
+tx_hash=tx_hash,
 
+    ).parsed
 
 async def asyncio_detailed(
     id: str,
@@ -209,8 +225,9 @@ async def asyncio_detailed(
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
     tx_hash: str | Unset = UNSET,
+
 ) -> Response[Error | ListTokenTransfersResponse200]:
-    """List SEP-41 token transfers
+    """ List SEP-41 token transfers
 
      Returns paginated SEP-41 token transfer events for a contract (transfer, mint, burn, clawback,
     approve), newest first.
@@ -231,23 +248,26 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | ListTokenTransfersResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         id=id,
-        cursor=cursor,
-        network=network,
-        type_=type_,
-        from_=from_,
-        to=to,
-        limit=limit,
-        tx_hash=tx_hash,
+cursor=cursor,
+network=network,
+type_=type_,
+from_=from_,
+to=to,
+limit=limit,
+tx_hash=tx_hash,
+
     )
 
-    response = await client.get_async_httpx_client().request(**kwargs)
+    response = await client.get_async_httpx_client().request(
+        **kwargs
+    )
 
     return _build_response(client=client, response=response)
-
 
 async def asyncio(
     id: str,
@@ -260,8 +280,9 @@ async def asyncio(
     to: int | Unset = UNSET,
     limit: int | Unset = 50,
     tx_hash: str | Unset = UNSET,
+
 ) -> Error | ListTokenTransfersResponse200 | None:
-    """List SEP-41 token transfers
+    """ List SEP-41 token transfers
 
      Returns paginated SEP-41 token transfer events for a contract (transfer, mint, burn, clawback,
     approve), newest first.
@@ -282,18 +303,18 @@ async def asyncio(
 
     Returns:
         Error | ListTokenTransfersResponse200
-    """
+     """
 
-    return (
-        await asyncio_detailed(
-            id=id,
-            client=client,
-            cursor=cursor,
-            network=network,
-            type_=type_,
-            from_=from_,
-            to=to,
-            limit=limit,
-            tx_hash=tx_hash,
-        )
-    ).parsed
+
+    return (await asyncio_detailed(
+        id=id,
+client=client,
+cursor=cursor,
+network=network,
+type_=type_,
+from_=from_,
+to=to,
+limit=limit,
+tx_hash=tx_hash,
+
+    )).parsed

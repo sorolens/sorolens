@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class GetAlertCountsNetwork(StrEnum):
     FUTURENET = "futurenet"
     MAINNET = "mainnet"

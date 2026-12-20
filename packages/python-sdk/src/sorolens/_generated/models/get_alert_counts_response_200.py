@@ -1,56 +1,69 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Self, TypeVar
+from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
+from ..types import UNSET, Unset
+
+from typing import cast
+
 if TYPE_CHECKING:
-    from ..models.get_alert_counts_response_200_counts import (
-        GetAlertCountsResponse200Counts,
-    )
+  from ..models.get_alert_counts_response_200_counts import GetAlertCountsResponse200Counts
+
+
+
 
 
 T = TypeVar("T", bound="GetAlertCountsResponse200")
 
 
+
 @_attrs_define
 class GetAlertCountsResponse200:
-    """
-    Attributes:
-        counts (GetAlertCountsResponse200Counts):
-    """
+    """ 
+        Attributes:
+            counts (GetAlertCountsResponse200Counts):
+     """
 
     counts: GetAlertCountsResponse200Counts
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
+
+
+
+
     def to_dict(self) -> dict[str, Any]:
+        from ..models.get_alert_counts_response_200_counts import GetAlertCountsResponse200Counts # noqa: PLC0415
         counts = self.counts.to_dict()
+
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "counts": counts,
-            }
-        )
+        field_dict.update({
+            "counts": counts,
+        })
 
         return field_dict
 
+
+
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        from ..models.get_alert_counts_response_200_counts import (
-            GetAlertCountsResponse200Counts,
-        )
-
+        from ..models.get_alert_counts_response_200_counts import GetAlertCountsResponse200Counts # noqa: PLC0415
         d = dict(src_dict)
         counts = GetAlertCountsResponse200Counts.from_dict(d.pop("counts"))
+
+
+
 
         get_alert_counts_response_200 = cls(
             counts=counts,
         )
+
 
         get_alert_counts_response_200.additional_properties = d
         return get_alert_counts_response_200

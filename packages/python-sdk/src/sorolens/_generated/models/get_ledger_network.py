@@ -1,6 +1,5 @@
 from enum import StrEnum
 
-
 class GetLedgerNetwork(StrEnum):
     FUTURENET = "futurenet"
     MAINNET = "mainnet"

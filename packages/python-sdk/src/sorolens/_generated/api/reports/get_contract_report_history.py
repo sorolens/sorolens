@@ -1,16 +1,18 @@
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
 
-from ... import errors
 from ...client import AuthenticatedClient, Client
+from ...types import Response, UNSET
+from ... import errors
+
 from ...models.error import Error
-from ...models.get_contract_report_history_response_200 import (
-    GetContractReportHistoryResponse200,
-)
-from ...types import UNSET, Response, Unset
+from ...models.get_contract_report_history_response_200 import GetContractReportHistoryResponse200
+from ...types import UNSET, Unset
+from typing import cast
+
 
 
 def _get_kwargs(
@@ -18,7 +20,11 @@ def _get_kwargs(
     *,
     months: int | Unset = UNSET,
     through_month: str | Unset = UNSET,
+
 ) -> dict[str, Any]:
+    
+
+    
 
     params: dict[str, Any] = {}
 
@@ -26,39 +32,47 @@ def _get_kwargs(
 
     params["through_month"] = through_month
 
+
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
+
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/reports/{contract_id}/history".format(
-            contract_id=quote(str(contract_id), safe=""),
-        ),
+        "url": "/api/v1/reports/{contract_id}/history".format(contract_id=quote(str(contract_id), safe=""),),
         "params": params,
     }
+
 
     return _kwargs
 
 
-def _parse_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Error | GetContractReportHistoryResponse200 | None:
+
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | GetContractReportHistoryResponse200 | None:
     if response.status_code == 200:
         response_200 = GetContractReportHistoryResponse200.from_dict(response.json())
+
+
 
         return response_200
 
     if response.status_code == 422:
         response_422 = Error.from_dict(response.json())
 
+
+
         return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
 
+
+
         return response_500
 
     if response.status_code == 501:
         response_501 = Error.from_dict(response.json())
+
+
 
         return response_501
 
@@ -68,9 +82,7 @@ def _parse_response(
         return None
 
 
-def _build_response(
-    *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[Error | GetContractReportHistoryResponse200]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | GetContractReportHistoryResponse200]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -85,8 +97,9 @@ def sync_detailed(
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
     through_month: str | Unset = UNSET,
+
 ) -> Response[Error | GetContractReportHistoryResponse200]:
-    """Get a contract's SLA history across months
+    """ Get a contract's SLA history across months
 
     Args:
         contract_id (str):
@@ -99,12 +112,14 @@ def sync_detailed(
 
     Returns:
         Response[Error | GetContractReportHistoryResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         contract_id=contract_id,
-        months=months,
-        through_month=through_month,
+months=months,
+through_month=through_month,
+
     )
 
     response = client.get_httpx_client().request(
@@ -113,15 +128,15 @@ def sync_detailed(
 
     return _build_response(client=client, response=response)
 
-
 def sync(
     contract_id: str,
     *,
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
     through_month: str | Unset = UNSET,
+
 ) -> Error | GetContractReportHistoryResponse200 | None:
-    """Get a contract's SLA history across months
+    """ Get a contract's SLA history across months
 
     Args:
         contract_id (str):
@@ -134,15 +149,16 @@ def sync(
 
     Returns:
         Error | GetContractReportHistoryResponse200
-    """
+     """
+
 
     return sync_detailed(
         contract_id=contract_id,
-        client=client,
-        months=months,
-        through_month=through_month,
-    ).parsed
+client=client,
+months=months,
+through_month=through_month,
 
+    ).parsed
 
 async def asyncio_detailed(
     contract_id: str,
@@ -150,8 +166,9 @@ async def asyncio_detailed(
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
     through_month: str | Unset = UNSET,
+
 ) -> Response[Error | GetContractReportHistoryResponse200]:
-    """Get a contract's SLA history across months
+    """ Get a contract's SLA history across months
 
     Args:
         contract_id (str):
@@ -164,18 +181,21 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | GetContractReportHistoryResponse200]
-    """
+     """
+
 
     kwargs = _get_kwargs(
         contract_id=contract_id,
-        months=months,
-        through_month=through_month,
+months=months,
+through_month=through_month,
+
     )
 
-    response = await client.get_async_httpx_client().request(**kwargs)
+    response = await client.get_async_httpx_client().request(
+        **kwargs
+    )
 
     return _build_response(client=client, response=response)
-
 
 async def asyncio(
     contract_id: str,
@@ -183,8 +203,9 @@ async def asyncio(
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
     through_month: str | Unset = UNSET,
+
 ) -> Error | GetContractReportHistoryResponse200 | None:
-    """Get a contract's SLA history across months
+    """ Get a contract's SLA history across months
 
     Args:
         contract_id (str):
@@ -197,13 +218,13 @@ async def asyncio(
 
     Returns:
         Error | GetContractReportHistoryResponse200
-    """
+     """
 
-    return (
-        await asyncio_detailed(
-            contract_id=contract_id,
-            client=client,
-            months=months,
-            through_month=through_month,
-        )
-    ).parsed
+
+    return (await asyncio_detailed(
+        contract_id=contract_id,
+client=client,
+months=months,
+through_month=through_month,
+
+    )).parsed
