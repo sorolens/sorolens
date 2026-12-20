@@ -147,29 +147,25 @@ const DURATION = "AAAACAAAAAAAAAAq";
 const BYTES_DEAD = "AAAADQAAAALerQAA"; // 0xdead
 const STRING_ABC = "AAAADgAAAANhYmMA"; // "abc"
 
-// ScVal vec/map: i32 discriminant (16/17) followed by a count and entries.
-const VEC_U32 = "AAAAEAAAAAIAAAADAAAABQAAAAMAAAAG"; // [5, 6]
-const MAP_ONE = "AAAAEQAAAAEAAAAPAAAAAWsAAAAAAAADAAAABw=="; // { k: 7 }
+const VEC_U32 =
+  "AAAAEAAAAAEAAAACAAAAAwAAAAUAAAADAAAABg==";
+const MAP_ONE =
+  "AAAAEQAAAAEAAAABAAAADwAAAAFrAAAAAAAAAwAAAAc=";
+const VEC_TWO_ACCOUNTS =
+  "AAAAEAAAAAEAAAACAAAAEgAAAAAAAAAAPww0v5OtDZlx0EzMkPcFURyDiq2XNKSi+w16A/x/6JoAAAASAAAAAAAAAAA/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omg==";
 
-// ScVal address: i32 discriminant 18 (SCV_ADDRESS) followed by the ScAddress
-// union: a 4-byte ScAddressType discriminant and a type-dependent payload.
-// The key and the expected StrKeys below are the SEP-23 strkey test vectors.
 const ADDR_ACCOUNT =
   "AAAAEgAAAAAAAAAAPww0v5OtDZlx0EzMkPcFURyDiq2XNKSi+w16A/x/6Jo=";
 const ADDR_CONTRACT =
   "AAAAEgAAAAE/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omg==";
 const ADDR_MUXED =
-  "AAAAEgAAAAIAAAEAAAAAAAAAAAA/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omg==";
+  "AAAAEgAAAAIAAAAAAAAAAD8MNL+TrQ2ZcdBMzJD3BVEcg4qtlzSkovsNegP8f+ia";
 const ADDR_MUXED_ID =
-  "AAAAEgAAAAIAAAEAgAAAAAAAAAA/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omg==";
+  "AAAAEgAAAAKAAAAAAAAAAD8MNL+TrQ2ZcdBMzJD3BVEcg4qtlzSkovsNegP8f+ia";
 const ADDR_CLAIMABLE_BALANCE =
   "AAAAEgAAAAMAAAAAPww0v5OtDZlx0EzMkPcFURyDiq2XNKSi+w16A/x/6Jo=";
 const ADDR_LIQUIDITY_POOL =
   "AAAAEgAAAAQ/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omg==";
-
-// ScVal vec (16), length 2, two complete account-address values.
-const VEC_TWO_ACCOUNTS =
-  "AAAAEAAAAAIAAAASAAAAAAAAAAA/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omgAAABIAAAAAAAAAAD8MNL+TrQ2ZcdBMzJD3BVEcg4qtlzSkovsNegP8f+ia";
 
 const ACCOUNT_STRKEY =
   "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
@@ -232,29 +228,21 @@ describe("decodeScVal - collections", () => {
   });
 });
 
-describe("decodeScVal - address", () => {
-  it("decodes an account address", () => {
-    expect(decodeScVal(ADDR_ACCOUNT)).toBe(ACCOUNT_STRKEY);
-  });
-
-  it("decodes a contract address", () => {
-    expect(decodeScVal(ADDR_CONTRACT)).toBe(CONTRACT_STRKEY);
-  });
-
-  it("decodes a muxed account address", () => {
-    expect(decodeScVal(ADDR_MUXED)).toBe(MUXED_STRKEY);
-  });
-
-  it("decodes a muxed account address whose id exceeds the signed 64-bit range", () => {
-    expect(decodeScVal(ADDR_MUXED_ID)).toBe(MUXED_ID_STRKEY);
-  });
-
-  it("decodes a claimable balance address", () => {
-    expect(decodeScVal(ADDR_CLAIMABLE_BALANCE)).toBe(CLAIMABLE_BALANCE_STRKEY);
-  });
-
-  it("decodes a liquidity pool address", () => {
-    expect(decodeScVal(ADDR_LIQUIDITY_POOL)).toBe(LIQUIDITY_POOL_STRKEY);
+describe("SCAddress - SEP-23 StrKeys", () => {
+  it.each([
+    ["account", ADDR_ACCOUNT, ACCOUNT_STRKEY],
+    ["contract", ADDR_CONTRACT, CONTRACT_STRKEY],
+    ["muxed account with id 0", ADDR_MUXED, MUXED_STRKEY],
+    ["muxed account with id 2^63", ADDR_MUXED_ID, MUXED_ID_STRKEY],
+    ["claimable balance", ADDR_CLAIMABLE_BALANCE, CLAIMABLE_BALANCE_STRKEY],
+    ["liquidity pool", ADDR_LIQUIDITY_POOL, LIQUIDITY_POOL_STRKEY],
+  ])("decodes %s in both readers", (_, input, expected) => {
+    expect(decodeScVal(input)).toBe(expected);
+    expect(decode(input)).toEqual({
+      type: "address",
+      value: expected,
+      human: expected,
+    });
   });
 
   it("keeps the offset after an address inside a vec", () => {

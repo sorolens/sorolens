@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decode, decodeWithSpec, type SpecType } from "./index";
+import { decode, decodeScVal, decodeWithSpec, type SpecType } from "./index";
 
 // ── A minimal ScVal XDR encoder for building fixtures ───────────────────────
 
@@ -50,11 +50,13 @@ const sc = {
   symbol: (s: string) => [...u32(15), ...text(s)],
   vec: (items: number[][]) => [
     ...u32(16),
+    ...u32(1),
     ...u32(items.length),
     ...items.flat(),
   ],
   map: (entries: [number[], number[]][]) => [
     ...u32(17),
+    ...u32(1),
     ...u32(entries.length),
     ...entries.flatMap(([k, v]) => [...k, ...v]),
   ],
@@ -63,7 +65,6 @@ const sc = {
   muxed: (id: bigint, key: number[]) => [
     ...u32(18),
     ...u32(2),
-    ...u32(0x100),
     ...uint(id, 8),
     ...key,
   ],
@@ -178,16 +179,38 @@ describe("decode - every ScVal type", () => {
     );
   });
 
-  it("decodes a muxed address without shifting the following vec item", () => {
-    const decoded = decode(b64(sc.vec([sc.muxed(7n, ZERO32), sc.u32(9)])));
-    const items = decoded.value as {
-      type: string;
-      value: unknown;
-      human: string;
-    }[];
-    expect(items[0].type).toBe("address");
-    expect(items[0].human).toMatch(/^M/);
-    expect(items[1]).toEqual({ type: "u32", value: 9, human: "9" });
+  it("keeps values following a muxed address in vectors and maps", () => {
+    const address = sc.muxed(7n, ZERO32);
+    const key = decode(b64(address)).human;
+    expect(key).toMatch(/^M/);
+    const vec = b64(sc.vec([address, sc.u32(9)]));
+    const map = b64(sc.map([[address, sc.u32(9)]]));
+    expect(decodeScVal(vec)).toEqual([key, 9]);
+    expect(decodeScVal(map)).toEqual({ [key]: 9 });
+    expect(decode(vec).human).toBe(`[${key}, 9]`);
+    expect(decode(map).human).toBe(`{${key}: 9}`);
+  });
+
+  it("rejects incomplete addresses and unknown address variants", () => {
+    for (const address of [
+      sc.muxed(7n, ZERO32).slice(0, -1),
+      [...u32(18), ...u32(0), ...u32(1), ...ZERO32],
+      [...u32(18), ...u32(3), ...u32(1), ...ZERO32],
+      [...u32(18), ...u32(99), ...ZERO32],
+    ]) {
+      expect(decodeScVal(b64(address))).toBe("<decode_error>");
+      expect(decode(b64(address)).human).toBe("<decode_error>");
+    }
+  });
+
+  it("keeps offsets for absent and empty collections", () => {
+    const absentVec = [...u32(16), ...u32(0)];
+    const absentMap = [...u32(17), ...u32(0)];
+    const input = b64(
+      sc.vec([absentVec, absentMap, sc.vec([]), sc.map([]), sc.u32(9)])
+    );
+    expect(decodeScVal(input)).toEqual([[], {}, [], {}, 9]);
+    expect(decode(input).human).toBe("[[], {}, [], {}, 9]");
   });
 
   it("decodes nested vecs and maps", () => {

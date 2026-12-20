@@ -93,6 +93,7 @@ function encodeBytes(bytes: Uint8Array): string {
 function encodeVecU32(vals: number[]): string {
   const arr: number[] = [];
   writeI32(arr, 16); // SCV_VEC
+  writeU32(arr, 1);
   writeU32(arr, vals.length);
   for (const v of vals) {
     writeI32(arr, 3); // SCV_U32

@@ -111,6 +111,13 @@ function readBytes(bytes: Uint8Array, offset: number): [Uint8Array, number] {
   return [bytes.slice(off1, off1 + len), off1 + padded(len)];
 }
 
+function readCollectionLength(bytes: Uint8Array, offset: number): [number, number] {
+  const [present, start] = readU32(bytes, offset);
+  if (present === 0) return [0, start];
+  if (present !== 1) throw new Error("invalid collection presence flag");
+  return readU32(bytes, start);
+}
+
 function readScVal(bytes: Uint8Array, offset: number): [unknown, number] {
   const [discriminant, off] = readI32(bytes, offset);
 
@@ -168,7 +175,7 @@ function readScVal(bytes: Uint8Array, offset: number): [unknown, number] {
     case 16: // SCV_VEC
     case 17: {
       // SCV_MAP
-      const [len, off1] = readU32(bytes, off);
+      const [len, off1] = readCollectionLength(bytes, off);
       if (discriminant === 16) {
         // Vec: each ScVal element requires at least 4 bytes in XDR
         if (len > Math.floor((bytes.length - off1) / 4)) {
@@ -200,8 +207,6 @@ function readScVal(bytes: Uint8Array, offset: number): [unknown, number] {
     }
 
     case 18:
-      // SCV_ADDRESS - the ScAddress union has a different payload size per
-      // arm, so reuse the typed reader instead of assuming 32 bytes.
       return readAddress(bytes, off);
 
     case 19: {
@@ -315,7 +320,8 @@ function readAddress(bytes: Uint8Array, offset: number): [string, number] {
   switch (addrType) {
     case 0: {
       // SC_ADDRESS_TYPE_ACCOUNT: PublicKey union (only ed25519 = 0)
-      const [, keyOff] = readI32(bytes, off);
+      const [keyType, keyOff] = readI32(bytes, off);
+      if (keyType !== 0) throw new Error("unknown account key type");
       const [key, end] = readFixed(bytes, keyOff, 32);
       return [encodeStrKey(STRKEY_ACCOUNT, key), end];
     }
@@ -325,19 +331,8 @@ function readAddress(bytes: Uint8Array, offset: number): [string, number] {
       return [encodeStrKey(STRKEY_CONTRACT, id), end];
     }
     case 2: {
-      // SC_ADDRESS_TYPE_MUXED_ACCOUNT: MuxedAccount union
-      const [keyType, keyOff] = readI32(bytes, off);
-      if (keyType === 0) {
-        // KEY_TYPE_ED25519: a plain key with no multiplex id - G... address
-        const [key, end] = readFixed(bytes, keyOff, 32);
-        return [encodeStrKey(STRKEY_ACCOUNT, key), end];
-      }
-      if (keyType !== 0x100) {
-        throw new Error(`unknown muxed account key type ${keyType}`);
-      }
-      // KEY_TYPE_MUXED_ED25519: uint64 id, then ed25519 key
-      const [idBytes, idOff] = readFixed(bytes, keyOff, 8);
-      const [key, end] = readFixed(bytes, idOff, 32);
+      const [idBytes, keyOff] = readFixed(bytes, off, 8);
+      const [key, end] = readFixed(bytes, keyOff, 32);
       const payload = new Uint8Array(40);
       payload.set(key);
       payload.set(idBytes, 32);
@@ -346,6 +341,7 @@ function readAddress(bytes: Uint8Array, offset: number): [string, number] {
     case 3: {
       // SC_ADDRESS_TYPE_CLAIMABLE_BALANCE: ClaimableBalanceID union (v0 = 0)
       const [idType, hashOff] = readI32(bytes, off);
+      if (idType !== 0) throw new Error("unknown claimable balance type");
       const [hash, end] = readFixed(bytes, hashOff, 32);
       const payload = new Uint8Array(33);
       payload[0] = idType;
@@ -412,7 +408,7 @@ function readMapEntries(
   bytes: Uint8Array,
   offset: number
 ): [DecodedMapEntry[], number] {
-  const [len, off] = readU32(bytes, offset);
+  const [len, off] = readCollectionLength(bytes, offset);
   // Each key-value pair needs at least 8 bytes.
   if (len > Math.floor((bytes.length - off) / 8)) {
     throw new Error("map length exceeds buffer size");
@@ -516,7 +512,7 @@ function readTyped(bytes: Uint8Array, offset: number): [DecodedScVal, number] {
       return [scalar("symbol", value, value), end];
     }
     case 16: {
-      const [len, lenEnd] = readU32(bytes, off);
+      const [len, lenEnd] = readCollectionLength(bytes, off);
       // Each element needs at least 4 bytes.
       if (len > Math.floor((bytes.length - lenEnd) / 4)) {
         throw new Error("vec length exceeds buffer size");
@@ -557,19 +553,14 @@ function readTyped(bytes: Uint8Array, offset: number): [DecodedScVal, number] {
       } else {
         executable = "stellar_asset";
       }
-      const [hasStorage, storageOff] = readU32(bytes, current);
-      let storage: DecodedMapEntry[] = [];
-      current = storageOff;
-      if (hasStorage !== 0) {
-        [storage, current] = readMapEntries(bytes, storageOff);
-      }
+      const [storage, end] = readMapEntries(bytes, current);
       return [
         {
           type: "contract_instance",
           value: { executable, storage },
           human: `ContractInstance(${executable}, ${humanMap(storage)})`,
         },
-        current,
+        end,
       ];
     }
     case 20:
