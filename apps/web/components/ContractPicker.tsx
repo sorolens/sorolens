@@ -18,7 +18,7 @@ const CONTRACT_ID_RE = /^C[A-Z0-9]{55,57}$/;
 const CONTRACT_PATH_RE = /^\/(?:contracts|watchdog)\/([^/]+)\/?$/;
 const AUTHORITY_RE = /^(?:[a-z][a-z\d+.-]*:)?\/\//i;
 
-export function isValidContractId(value: string): boolean {
+function isValidContractId(value: string): boolean {
   return CONTRACT_ID_RE.test(value);
 }
 
@@ -36,7 +36,7 @@ function isSorolensHost(hostname: string): boolean {
   return /(^|\.)sorolens(?:[-.]|$)/.test(host);
 }
 
-export function extractContractIdFromUrl(input: string): string | null {
+function extractContractIdFromUrl(input: string): string | null {
   const value = input.trim();
   if (!value || (!value.startsWith("/") && !AUTHORITY_RE.test(value))) {
     return null;
@@ -172,7 +172,7 @@ export function ContractPicker({
     }
 
     setSearchQuery(input);
-    const trimmed = input.trim();
+    const trimmed = input.trim().toUpperCase();
     if (isValidContractId(trimmed)) onChange(trimmed);
   };
 
@@ -186,10 +186,8 @@ export function ContractPicker({
   });
 
   const selectedContract = contracts.find((c) => c.contract_id === value);
-  const directId = extractContractIdFromUrl(searchQuery) ?? searchQuery.trim();
-
-  return (
-    <div ref={containerRef} className="relative w-full">
+  const directId =
+    extractContractIdFromUrl(searchQuery) ?? searchQuery.trim().toUpperCase();
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -262,13 +260,6 @@ export function ContractPicker({
               data-testid="contract-picker-search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                // Also allow direct typing/pasting of contract ID into picker
-                if (e.target.value.trim().toUpperCase().startsWith("C")) {
-                  onChange(e.target.value.trim().toUpperCase());
-                }
-              }}
               placeholder="Search by contract ID or name…"
               className="w-full rounded bg-[var(--color-bg-page)] px-3 py-1.5 text-xs text-[var(--color-text-primary)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
             />
@@ -304,23 +295,13 @@ export function ContractPicker({
                 {searchQuery ? (
                   <>
                     <p>No contracts match &ldquo;{searchQuery}&rdquo;</p>
-                    {isValidContractId(directId) && (
+                    {directId.length >= 4 && (
                       <button
                         type="button"
                         onClick={() => handleSelect(directId)}
                         className="mt-2 text-xs text-[var(--color-accent)] underline hover:opacity-80"
                       >
                         Use &ldquo;{directId}&rdquo; directly
-                    {searchQuery.trim().length >= 4 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSelect(searchQuery.trim().toUpperCase())
-                        }
-                        className="mt-2 text-xs text-[var(--color-accent)] underline hover:opacity-80"
-                      >
-                        Use &ldquo;{searchQuery.trim().toUpperCase()}&rdquo;
-                        directly
                       </button>
                     )}
                   </>
