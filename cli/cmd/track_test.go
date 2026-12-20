@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
+	"github.com/sorolens/sorolens/cli/internal/client"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,9 +82,10 @@ func TestTrackCommandErrorNon2xx(t *testing.T) {
 	_, err := captureOutput(t, func() error {
 		return rootCmd.Execute()
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "NOT_FOUND")
-	assert.Contains(t, err.Error(), "contract not found")
+	require.EqualError(t, err, "NOT_FOUND: contract not found")
+	var apiErr *client.SorolensError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusNotFound, apiErr.Status)
 }
 
 func TestTrackCommandPresetErrorIncludesHint(t *testing.T) {
@@ -90,8 +93,18 @@ func TestTrackCommandPresetErrorIncludesHint(t *testing.T) {
 	trackPreset = "bogus"
 	t.Cleanup(func() { trackPreset = oldPreset })
 
-	err := runTrack(trackCmd, []string{"CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	defer stderr.Close()
+	original := os.Stderr
+	os.Stderr = stderr
+	defer func() { os.Stderr = original }()
+
+	err = runTrack(trackCmd, []string{"CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `unknown preset type "bogus"`)
 	assert.Contains(t, err.Error(), "track --help for available presets")
+	info, err := stderr.Stat()
+	require.NoError(t, err)
+	assert.Zero(t, info.Size(), "only Execute should print the error")
 }

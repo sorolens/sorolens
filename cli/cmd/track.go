@@ -66,7 +66,7 @@ func runTrack(cmd *cobra.Command, args []string) error {
 	c := newClient(globalConfig.Timeout)
 	contract, err := c.TrackContract(cmd.Context(), contractID, trackAlias, globalConfig.Network, trackPreset)
 	if err != nil {
-		if se, ok := err.(*client.SorolensError); ok {
+		if se, ok := err.(*client.SorolensError); ok && se.Code != "" {
 			return fmt.Errorf("%s: %w", se.Code, se)
 		}
 		return err
