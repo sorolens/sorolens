@@ -31,18 +31,55 @@ func scanDelivery(row pgx.Row) (WebhookDelivery, error) {
 	return d, nil
 }
 
-func (s *postgresStore) ListDeliveries(ctx context.Context, subscriptionID, cursor string, limit int) ([]WebhookDelivery, string, error) {
+// deliveryStatusClassBounds returns the inclusive [min, max] HTTP status
+// range a status class matches. ok is false for DeliveryStatusClassNone,
+// which has no range: it matches a NULL response_status instead.
+func deliveryStatusClassBounds(class DeliveryStatusClass) (min, max int, ok bool) {
+	switch class {
+	case DeliveryStatusClass2xx:
+		return 200, 299, true
+	case DeliveryStatusClass3xx:
+		return 300, 399, true
+	case DeliveryStatusClass4xx:
+		return 400, 499, true
+	case DeliveryStatusClass5xx:
+		return 500, 599, true
+	default:
+		return 0, 0, false
+	}
+}
+
+func (s *postgresStore) ListDeliveries(ctx context.Context, subscriptionID, cursor string, limit int, statusClass DeliveryStatusClass) ([]WebhookDelivery, string, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+
+	var statusClassSQL string
+	var args []any
+	args = append(args, subscriptionID, cursor)
+	switch {
+	case statusClass == DeliveryStatusClassNone:
+		statusClassSQL = "AND response_status IS NULL"
+	case statusClass != "":
+		min, max, ok := deliveryStatusClassBounds(statusClass)
+		if !ok {
+			return nil, "", fmt.Errorf("list deliveries: unsupported status class %q", statusClass)
+		}
+		statusClassSQL = fmt.Sprintf("AND response_status BETWEEN $%d AND $%d", len(args)+1, len(args)+2)
+		args = append(args, min, max)
+	}
+	args = append(args, limit+1)
+	limitPlaceholder := fmt.Sprintf("$%d", len(args))
+
 	rows, err := s.readDB(ctx).Query(ctx, `
 		SELECT `+deliveryColumns+`
 		FROM webhook_deliveries
 		WHERE subscription_id = $1
 		  AND ($2 = '' OR created_at < (SELECT created_at FROM webhook_deliveries WHERE id = $2))
+		  `+statusClassSQL+`
 		ORDER BY created_at DESC, id DESC
-		LIMIT $3`,
-		subscriptionID, cursor, limit+1,
+		LIMIT `+limitPlaceholder,
+		args...,
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("list deliveries: %w", err)

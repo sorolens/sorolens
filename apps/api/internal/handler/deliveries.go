@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -54,6 +55,10 @@ func deliveryFromStore(d store.WebhookDelivery, includePayload bool) deliveryRes
 // Returns webhook delivery attempts for a subscription, newest first, cursor-
 // paginated. The signed payload is omitted from list responses; use
 // GetDelivery for the full record (issue #828).
+//
+// status_class optionally narrows the page to one HTTP response class (2xx,
+// 3xx, 4xx or 5xx) or to "none" for deliveries with no response at all, such
+// as a timeout or a connection refusal (issue #1000).
 func (h *Handler) ListDeliveries(w http.ResponseWriter, r *http.Request) {
 	subID := chi.URLParam(r, "id")
 	rawCursor, ok := cursor.Decode(r.URL.Query().Get("cursor"))
@@ -61,7 +66,13 @@ func (h *Handler) ListDeliveries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "invalid cursor")
 		return
 	}
-	deliveries, nextRaw, err := h.Store.ListDeliveries(r.Context(), subID, rawCursor, pageLimit(r, DefaultPageSize))
+	statusClass := store.DeliveryStatusClass(strings.TrimSpace(r.URL.Query().Get("status_class")))
+	if statusClass != "" && !store.ValidDeliveryStatusClasses(statusClass) {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput,
+			"status_class must be one of: 2xx, 3xx, 4xx, 5xx, none")
+		return
+	}
+	deliveries, nextRaw, err := h.Store.ListDeliveries(r.Context(), subID, rawCursor, pageLimit(r, DefaultPageSize), statusClass)
 	if err != nil {
 		h.Logger.Error("list deliveries", "err", err, "subscription_id", subID)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to list deliveries")
