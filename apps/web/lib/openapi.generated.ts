@@ -1993,6 +1993,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Page size (default 50, clamped to 200).",
             type: "integer",
           },
+          {
+            name: "wasm_hash",
+            in: "query",
+            required: false,
+            description:
+              "Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).",
+            type: "string",
+          },
         ],
       },
     },
@@ -2085,6 +2093,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Contract ID (starts with C).",
             type: "string",
+          },
+          {
+            name: "direction",
+            in: "query",
+            required: false,
+            description:
+              "Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).",
+            type: "string",
+            default: "both",
           },
         ],
       },
@@ -3233,6 +3250,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             type: "integer",
             default: "50",
           },
+          {
+            name: "wasm_hash",
+            in: "query",
+            required: false,
+            description:
+              "Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).",
+            type: "string",
+          },
         ],
       },
     },
@@ -3296,6 +3321,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Contract ID (starts with C).",
             type: "string",
+          },
+          {
+            name: "direction",
+            in: "query",
+            required: false,
+            description:
+              "Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).",
+            type: "string",
+            default: "both",
           },
         ],
       },
@@ -3485,6 +3519,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             description:
               "Time window over which to compute uptime (default 24h).",
+            type: "string",
+          },
+          {
+            name: "as_of",
+            in: "query",
+            required: false,
+            description:
+              "Optional RFC 3339 UTC endpoint for the window calculation (defaults to now).",
             type: "string",
           },
         ],

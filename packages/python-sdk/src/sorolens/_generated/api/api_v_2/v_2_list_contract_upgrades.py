@@ -15,11 +15,13 @@ def _get_kwargs(
     id: str,
     *,
     limit: int | Unset = UNSET,
+    wasm_hash: str | Unset = UNSET,
 ) -> dict[str, Any]:
-
     params: dict[str, Any] = {}
 
     params["limit"] = limit
+
+    params["wasm_hash"] = wasm_hash
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -46,6 +48,11 @@ def _parse_response(
         response_404 = Error.from_dict(response.json())
 
         return response_404
+
+    if response.status_code == 422:
+        response_422 = Error.from_dict(response.json())
+
+        return response_422
 
     if response.status_code == 429:
         response_429 = Error.from_dict(response.json())
@@ -79,12 +86,14 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     limit: int | Unset = UNSET,
+    wasm_hash: str | Unset = UNSET,
 ) -> Response[Error | V2UpgradeList]:
     """Wasm-hash upgrade history
 
     Args:
         id (str):
         limit (int | Unset):
+        wasm_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -97,6 +106,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         id=id,
         limit=limit,
+        wasm_hash=wasm_hash,
     )
 
     response = client.get_httpx_client().request(
@@ -111,12 +121,14 @@ def sync(
     *,
     client: AuthenticatedClient,
     limit: int | Unset = UNSET,
+    wasm_hash: str | Unset = UNSET,
 ) -> Error | V2UpgradeList | None:
     """Wasm-hash upgrade history
 
     Args:
         id (str):
         limit (int | Unset):
+        wasm_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -130,6 +142,7 @@ def sync(
         id=id,
         client=client,
         limit=limit,
+        wasm_hash=wasm_hash,
     ).parsed
 
 
@@ -138,12 +151,14 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     limit: int | Unset = UNSET,
+    wasm_hash: str | Unset = UNSET,
 ) -> Response[Error | V2UpgradeList]:
     """Wasm-hash upgrade history
 
     Args:
         id (str):
         limit (int | Unset):
+        wasm_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -156,6 +171,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         id=id,
         limit=limit,
+        wasm_hash=wasm_hash,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -168,12 +184,14 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     limit: int | Unset = UNSET,
+    wasm_hash: str | Unset = UNSET,
 ) -> Error | V2UpgradeList | None:
     """Wasm-hash upgrade history
 
     Args:
         id (str):
         limit (int | Unset):
+        wasm_hash (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -188,5 +206,6 @@ async def asyncio(
             id=id,
             client=client,
             limit=limit,
+            wasm_hash=wasm_hash,
         )
     ).parsed

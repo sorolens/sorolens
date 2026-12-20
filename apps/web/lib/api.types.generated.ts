@@ -4541,6 +4541,11 @@ export interface components {
        *     Returns 0 when no health checks were recorded in the window.
        */
       uptime_pct: number;
+      /**
+       * Format: date-time
+       * @description Optional UTC endpoint timestamp used to anchor the window when specified.
+       */
+      as_of?: string;
     };
     ContractUpgrade: {
       contract_id: string;
@@ -7955,6 +7960,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: components["parameters"]["V2Limit"];
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -7975,6 +7982,7 @@ export interface operations {
         };
       };
       404: components["responses"]["Error"];
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -8089,7 +8097,10 @@ export interface operations {
   };
   v2ContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -8108,6 +8119,7 @@ export interface operations {
           "application/json": Record<string, never>;
         };
       };
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -9791,6 +9803,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: number;
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -9813,6 +9827,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -9882,7 +9897,10 @@ export interface operations {
   };
   getContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -9911,6 +9929,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -10182,6 +10201,8 @@ export interface operations {
       query?: {
         /** @description Time window over which to compute uptime (default 24h). */
         window?: "24h" | "7d" | "30d";
+        /** @description Optional RFC 3339 UTC endpoint for the window calculation (defaults to now). */
+        as_of?: string;
       };
       header?: never;
       path: {
