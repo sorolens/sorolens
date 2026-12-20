@@ -1,10 +1,11 @@
 packages:
-  - 'apps/web'
-  - 'packages/*'
+  - "apps/web"
+  - "packages/*"
 
 allowBuilds:
   esbuild: true
   sharp: true
+  workerd: true
 
 onlyBuiltDependencies:
   - esbuild

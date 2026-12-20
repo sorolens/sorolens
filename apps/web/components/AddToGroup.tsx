@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { addContractToGroup, listGroups } from "@/lib/api";
 import type { GroupSummary } from "@/lib/types";
-import { getUserId } from "@/lib/user";
+import { useSessionUserId } from "@/lib/useSession";
 
 /**
  * "Add to group" action for the contract detail page. Opens a picker of the
@@ -12,7 +12,7 @@ import { getUserId } from "@/lib/user";
  * many-to-many, so a contract can belong to several portfolios at once.
  */
 export function AddToGroup({ contractId }: { contractId: string }) {
-  const [userId] = useState<string>(getUserId);
+  const userId = useSessionUserId();
   const [open, setOpen] = useState(false);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,7 +44,7 @@ export function AddToGroup({ contractId }: { contractId: string }) {
     setSelected((prev) =>
       prev.includes(groupID)
         ? prev.filter((id) => id !== groupID)
-        : [...prev, groupID],
+        : [...prev, groupID]
     );
   };
 
@@ -57,7 +57,7 @@ export function AddToGroup({ contractId }: { contractId: string }) {
         await addContractToGroup(groupID, contractId, userId);
       }
       setConfirmation(
-        `Added to ${selected.length} group${selected.length === 1 ? "" : "s"}`,
+        `Added to ${selected.length} group${selected.length === 1 ? "" : "s"}`
       );
       setSelected([]);
       setOpen(false);
@@ -111,7 +111,11 @@ export function AddToGroup({ contractId }: { contractId: string }) {
             </div>
 
             {loading && (
-              <p className="text-sm text-[var(--color-text-secondary)]">
+              <p
+                role="status"
+                aria-busy="true"
+                className="text-sm text-[var(--color-text-secondary)]"
+              >
                 Loading groups…
               </p>
             )}
@@ -151,7 +155,10 @@ export function AddToGroup({ contractId }: { contractId: string }) {
             )}
 
             {error && (
-              <p className="mb-3 text-sm text-[var(--color-danger)]" role="alert">
+              <p
+                className="mb-3 text-sm text-[var(--color-danger)]"
+                role="alert"
+              >
                 {error}
               </p>
             )}

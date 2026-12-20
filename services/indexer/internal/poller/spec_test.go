@@ -209,11 +209,15 @@ func TestCacheContractSpecParsesAndStores(t *testing.T) {
 		t.Errorf("outputs = %+v, want one u32", parsed.Functions[0].Outputs)
 	}
 
-	// A second pass must not re-fetch: the cache is checked first.
+	// A second pass resolves the current hash and reuses the cached spec
+	// without fetching or parsing the Wasm again.
 	before := rpc.calls
 	p.cacheContractSpec(context.Background(), rpc, Contract{ID: contractID()})
-	if rpc.calls != before {
-		t.Errorf("expected no RPC traffic when a spec is already cached (calls %d -> %d)", before, rpc.calls)
+	if rpc.calls != before+1 {
+		t.Errorf("expected one hash lookup for a cached spec (calls %d -> %d)", before, rpc.calls)
+	}
+	if store.upserts != 1 {
+		t.Errorf("cached spec was rewritten: got %d upserts, want 1", store.upserts)
 	}
 }
 

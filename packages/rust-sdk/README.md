@@ -10,10 +10,10 @@ harnesses, off-chain workers, and CLIs written in Rust.
 
 ## Features
 
-| Feature | Default | Description |
-| --- | --- | --- |
-| `async` | yes | Asynchronous `Client` built on `reqwest`. |
-| `blocking` | no | Blocking `BlockingClient` for CLIs and harnesses without an async runtime. |
+| Feature    | Default | Description                                                                |
+| ---------- | ------- | -------------------------------------------------------------------------- |
+| `async`    | yes     | Asynchronous `Client` built on `reqwest`.                                  |
+| `blocking` | no      | Blocking `BlockingClient` for CLIs and harnesses without an async runtime. |
 
 Both transports share the same request builders and response models, so a call
 made by one is byte-for-byte the same request as the other.
@@ -81,6 +81,32 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+### Pagination
+
+`Client::contract_events_stream` and `Client::contract_invocations_stream` return an
+async pager (`while let Some(item) = stream.next().await`) of `Result` items that follows `next_cursor` for you; with the `blocking`
+feature, `BlockingClient::contract_events_iter` and `contract_invocations_iter` do the same
+as an `Iterator`. Pages are fetched lazily, the walk stops on the last page, `limit` is
+clamped to `MAX_PAGE_SIZE` (200), and a failed request is yielded as an `Err` after the
+items already received. A repeated cursor ends the walk with `Error::Pagination`.
+
+Storage entries are walked the same way with `Client::contract_storage_stream` and
+`BlockingClient::contract_storage_iter`. The `network`, `durability` and `status` filters in
+`ListContractStorageParams` apply to every page.
+
+```rust
+use sorolens_sdk::{Client, Error, ListContractEventsParams};
+
+async fn print_events(client: &Client, contract_id: &str) -> Result<(), Error> {
+    let mut events =
+        client.contract_events_stream(contract_id, ListContractEventsParams::default().limit(200));
+    while let Some(event) = events.next().await {
+        println!("{}", event?.id);
+    }
+    Ok(())
+}
+```
+
 ## Authentication
 
 Most read endpoints accept an optional API key, sent as
@@ -93,15 +119,15 @@ Watchlist endpoints use an identity header instead; set it with
 
 ## Endpoint coverage
 
-| Module | Endpoints |
-| --- | --- |
-| `contracts` | list, get, register |
-| `events` | list, stream |
-| `invocations` | list |
-| `storage` | list, snapshot |
-| `stats` | global stats, contract stats, forecast |
-| `watchdog` | stats, alerts, monitored contracts, health checks |
-| `health` | `/health`, `/readyz` |
+| Module        | Endpoints                                         |
+| ------------- | ------------------------------------------------- |
+| `contracts`   | list, get, register                               |
+| `events`      | list, stream                                      |
+| `invocations` | list                                              |
+| `storage`     | list, snapshot                                    |
+| `stats`       | global stats, contract stats, forecast            |
+| `watchdog`    | stats, alerts, monitored contracts, health checks |
+| `health`      | `/health`, `/readyz`                              |
 
 Admin API-key management and the per-user watchlist routes are not covered yet.
 
@@ -112,13 +138,36 @@ Every path is taken verbatim from `docs/openapi.yaml`; nothing is invented.
 Every operation returns `Result<T, Error>`. Non-2xx responses become
 `Error::Api(ApiError)`, carrying:
 
-* `status` — the HTTP status code,
-* `code` — the machine-readable code (`INVALID_INPUT`, `RATE_LIMITED`, ...),
-* `message` — the message from the API, or a synthesised fallback,
-* `request_id` — the server-side request id when the API supplies one.
+- `status` — the HTTP status code,
+- `code` — the machine-readable code (`INVALID_INPUT`, `RATE_LIMITED`, ...),
+- `message` — the message from the API, or a synthesised fallback,
+- `request_id` — the server-side request id when the API supplies one.
 
 Local validation failures (an empty contract ID, an out-of-range `horizon` or
 `limit`) are rejected with `Error::InvalidRequest` **before** any network call.
+
+## Examples
+
+Four runnable examples live in [`examples/`](examples). Each one runs offline
+out of the box (a local `httpmock` server) and against a live API when
+`SOROLENS_API_URL` is set:
+
+| Example                                              | Shows                                                                        |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`examples/pagination.rs`](examples/pagination.rs)   | Paging contracts by hand, then `Client::contract_events_stream`.             |
+| [`examples/errors.rs`](examples/errors.rs)           | `Error::Api` (404, structured body) and `Error::InvalidRequest`.             |
+| [`examples/sse.rs`](examples/sse.rs)                 | Streaming `GET /api/v1/stream/events` with `reqwest::Response::chunk`.      |
+| [`examples/webhooks.rs`](examples/webhooks.rs)       | Verifying `X-Sorolens-Signature` HMAC-SHA256 webhook deliveries.            |
+
+```sh
+cd packages/rust-sdk
+cargo run --example pagination
+SOROLENS_API_URL=https://api.sorolens.xyz cargo run --example errors
+```
+
+The webhook example carries a minimal SHA-256/HMAC implementation (the crate has
+no crypto dependency) whose vectors are checked against FIPS 180-4 and RFC 4231
+at runtime. CI runs every example, so they are always executable.
 
 ## Testing
 

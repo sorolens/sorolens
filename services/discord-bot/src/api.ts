@@ -36,12 +36,25 @@ export interface ContractStatus {
 
 /** Shape returned by the watchdog alert endpoints. */
 export interface ContractAlert {
+  id?: string | number;
   contractId: string;
   severity: string;
   message: string;
   ledger: number;
   txHash: string;
   timestamp: string;
+}
+
+/** One page returned by `GET /api/v1/watchdog/contracts/{id}/alerts`. */
+export interface ContractAlertPage {
+  alerts: ContractAlert[];
+  nextCursor: string | null;
+}
+
+/** The fields needed to display a contract in an autocomplete choice. */
+export interface ContractSearchResult {
+  id: string;
+  label: string | null;
 }
 
 /** Per-request credentials. The API key wins over the client default. */
@@ -66,7 +79,11 @@ export interface ApiKeyGrant {
 }
 
 /** Scopes granted to each contributor's key. Read the surfaces the bot exposes. */
-export const USER_KEY_SCOPES = ["read:contracts", "read:watchdog", "write:contracts"];
+export const USER_KEY_SCOPES = [
+  "read:contracts",
+  "read:watchdog",
+  "write:contracts",
+];
 
 /** Contract ids are Stellar contract strkeys: 56 chars starting with `C`. */
 export function isValidContractId(id: string): boolean {
@@ -91,7 +108,10 @@ export class SorolensApi {
   }
 
   /** `GET /api/v1/contracts/{id}` — current status of one tracked contract. */
-  async getContractStatus(id: string, creds: ApiCredentials = {}): Promise<ContractStatus> {
+  async getContractStatus(
+    id: string,
+    creds: ApiCredentials = {}
+  ): Promise<ContractStatus> {
     const body = await this.request<{
       id: string;
       network?: string;
@@ -110,19 +130,66 @@ export class SorolensApi {
     };
   }
 
+  /** `GET /api/v1/search` — contracts matching an ID or label. */
+  async searchContracts(
+    query: string,
+    limit = 25,
+    creds: ApiCredentials = {}
+  ): Promise<ContractSearchResult[]> {
+    const capped = Math.min(Math.max(Math.floor(limit), 1), 25);
+    const body = await this.request<{
+      items?: Array<{ id?: string; label?: string | null }>;
+    }>(
+      "GET",
+      `/api/v1/search?q=${encodeURIComponent(query)}&limit=${capped}`,
+      creds
+    );
+    return (body.items ?? [])
+      .map((item) => ({
+        id: item.id ?? "",
+        label: item.label ?? null,
+      }))
+      .filter((item) => item.id.length > 0);
+  }
+
   /** `GET /api/v1/watchdog/contracts/{id}/alerts` — most recent alerts first. */
   async listAlerts(
     id: string,
     limit = 5,
-    creds: ApiCredentials = {},
+    creds: ApiCredentials = {}
   ): Promise<ContractAlert[]> {
     const capped = Math.min(Math.max(limit, 1), 10);
     const body = await this.request<{ alerts?: RawAlert[] }>(
       "GET",
       `/api/v1/watchdog/contracts/${encodeURIComponent(id)}/alerts?limit=${capped}`,
-      creds,
+      creds
     );
     return (body.alerts ?? []).slice(0, capped).map(normalizeAlert);
+  }
+
+  /** `GET /api/v1/watchdog/contracts/{id}/alerts` — cursor-paginated, most recent first. */
+  async listAlertsPage(
+    id: string,
+    opts: { limit?: number; cursor?: string } = {},
+    creds: ApiCredentials = {}
+  ): Promise<ContractAlertPage> {
+    const capped = Math.min(Math.max(Math.floor(opts.limit ?? 5), 1), 500);
+    const params = new URLSearchParams({ limit: String(capped) });
+    if (opts.cursor) params.set("cursor", opts.cursor);
+    const body = await this.request<{
+      alerts?: RawAlert[];
+      next_cursor?: string;
+    }>(
+      "GET",
+      `/api/v1/watchdog/contracts/${encodeURIComponent(id)}/alerts?${params.toString()}`,
+      creds
+    );
+    const alerts = (body.alerts ?? []).slice(0, capped).map(normalizeAlert);
+    const nextCursor =
+      typeof body.next_cursor === "string" && body.next_cursor.trim() !== ""
+        ? body.next_cursor.trim()
+        : null;
+    return { alerts, nextCursor };
   }
 
   /** `GET /api/v1/watchlist` — the caller's watched contract ids. */
@@ -130,7 +197,7 @@ export class SorolensApi {
     const body = await this.request<{ items?: { contract_id?: string }[] }>(
       "GET",
       "/api/v1/watchlist",
-      creds,
+      creds
     );
     return (body.items ?? [])
       .map((i) => i.contract_id)
@@ -138,22 +205,28 @@ export class SorolensApi {
   }
 
   /** `POST /api/v1/watchlist` — returns whether the contract is now watched. */
-  async addToWatchlist(id: string, creds: ApiCredentials = {}): Promise<boolean> {
+  async addToWatchlist(
+    id: string,
+    creds: ApiCredentials = {}
+  ): Promise<boolean> {
     const body = await this.request<{ in_watchlist?: boolean }>(
       "POST",
       "/api/v1/watchlist",
       creds,
-      { contract_id: id },
+      { contract_id: id }
     );
     return body.in_watchlist ?? true;
   }
 
   /** `DELETE /api/v1/watchlist/{id}` — returns whether it is still watched. */
-  async removeFromWatchlist(id: string, creds: ApiCredentials = {}): Promise<boolean> {
+  async removeFromWatchlist(
+    id: string,
+    creds: ApiCredentials = {}
+  ): Promise<boolean> {
     const body = await this.request<{ in_watchlist?: boolean }>(
       "DELETE",
       `/api/v1/watchlist/${encodeURIComponent(id)}`,
-      creds,
+      creds
     );
     return body.in_watchlist ?? false;
   }
@@ -164,22 +237,31 @@ export class SorolensApi {
    * returned exactly once and must be stored by the caller. Used at OAuth
    * link time to give each user their own identity.
    */
-  async provisionApiKey(name: string, scopes: string[] = USER_KEY_SCOPES): Promise<ApiKeyGrant> {
-    const body = await this.request<{ id: string; key?: string; key_prefix?: string }>(
-      "POST",
-      "/api/v1/api-keys",
-      {},
-      { name, scopes },
-    );
+  async provisionApiKey(
+    name: string,
+    scopes: string[] = USER_KEY_SCOPES
+  ): Promise<ApiKeyGrant> {
+    const body = await this.request<{
+      id: string;
+      key?: string;
+      key_prefix?: string;
+    }>("POST", "/api/v1/api-keys", {}, { name, scopes });
     if (!body.key) {
-      throw new ApiError(502, "API returned no key material for the new API key");
+      throw new ApiError(
+        502,
+        "API returned no key material for the new API key"
+      );
     }
     return { id: body.id, key: body.key, keyPrefix: body.key_prefix ?? "" };
   }
 
   /** `DELETE /api/v1/api-keys/{id}` — revoke a provisioned key (best effort). */
   async revokeApiKey(id: string): Promise<void> {
-    await this.request<void>("DELETE", `/api/v1/api-keys/${encodeURIComponent(id)}`, {});
+    await this.request<void>(
+      "DELETE",
+      `/api/v1/api-keys/${encodeURIComponent(id)}`,
+      {}
+    );
   }
 
   private headers(creds: ApiCredentials): Record<string, string> {
@@ -197,7 +279,7 @@ export class SorolensApi {
     method: string,
     path: string,
     creds: ApiCredentials,
-    body?: unknown,
+    body?: unknown
   ): Promise<T> {
     const headers = this.headers(creds);
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -213,7 +295,10 @@ export class SorolensApi {
         signal: controller.signal,
       });
     } catch (err) {
-      throw new ApiError(0, `could not reach Sorolens API: ${err instanceof Error ? err.message : String(err)}`);
+      throw new ApiError(
+        0,
+        `could not reach Sorolens API: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -232,13 +317,18 @@ export class SorolensApi {
 
     if (!res.ok) {
       const obj = (parsed ?? {}) as { error?: string; code?: string };
-      throw new ApiError(res.status, obj.error ?? res.statusText ?? "request failed", obj.code);
+      throw new ApiError(
+        res.status,
+        obj.error ?? res.statusText ?? "request failed",
+        obj.code
+      );
     }
     return (parsed ?? {}) as T;
   }
 }
 
 interface RawAlert {
+  id?: string | number;
   contract_id?: string;
   severity?: string;
   message?: string;
@@ -249,6 +339,7 @@ interface RawAlert {
 
 function normalizeAlert(a: RawAlert): ContractAlert {
   return {
+    ...(a.id !== undefined && a.id !== null ? { id: a.id } : {}),
     contractId: a.contract_id ?? "",
     severity: a.severity ?? "Info",
     message: a.message ?? "(no message)",

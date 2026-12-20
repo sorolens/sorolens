@@ -15,10 +15,28 @@ info:
     consistent `/api/v2` surface introduced in issue #144. v2 is additive; v1 is
     unchanged. See docs/api-v2.md for the field-by-field v1 -> v2 mapping.
 
-    Authentication: most read endpoints accept an optional API key via
-    `Authorization: Bearer <token>` or `X-API-Key: <token>`. API-key management
-    additionally requires an admin identity via role headers
-    (`X-User-ID`, `X-GitHub-Login`, `X-User-Sub`, or `X-GitHub-ID`).
+    Authentication: callers prove identity with a credential this service can
+    verify. A workspace session token from `POST /api/v1/auth/session`
+    (`Authorization: Bearer sls_...`, minted and HMAC-signed by the server) or
+    a user-bound API key establishes the caller's user and role. Unbound API
+    keys authenticate scopes only; an `admin:*` key satisfies admin role checks
+    so operators can bootstrap key rotation. Deployments behind a trusted
+    reverse proxy may instead set `X-Identity-User-ID`,
+    `X-Identity-Timestamp` and `X-Identity-Signature` (an HMAC over the
+    request). Bare `X-User-ID`, `X-GitHub-Login`, `X-User-Sub` and
+    `X-GitHub-ID` headers are ignored (issue #518).
+
+    Browser requests: `CORS_ALLOWED_ORIGINS` accepts comma-separated origins.
+    Unset or `*` permits all origins. The API echoes an exact allowed origin
+    and sends `Vary: Origin`. OPTIONS returns 204. Allowed preflights advertise
+    GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS, and can be cached for 600
+    seconds. Allowed request headers are Content-Type, X-Request-ID,
+    Authorization, X-API-Key, If-None-Match and the three trusted proxy headers.
+
+    Responses include `X-Content-Type-Options: nosniff`,
+    `Strict-Transport-Security: max-age=31536000`, and
+    `Referrer-Policy: strict-origin-when-cross-origin`. API key and admin
+    routes also return `Cache-Control: no-store`, including errors.
   contact:
     name: Sorolens
 
@@ -29,6 +47,8 @@ servers:
 tags:
   - name: Health
     description: Liveness and readiness probes
+  - name: Auth
+    description: Workspace session tokens (issue #518)
   - name: Live
     description: Real-time dashboard feeds (newest events, per-minute activity)
   - name: API v2
@@ -56,6 +76,14 @@ tags:
     description: Scoped API key management (admin only)
   - name: Watchlist
     description: Per-user contract watchlists
+  - name: GraphQL
+    description: Read-only GraphQL query surface (POST /graphql)
+  - name: Watched Accounts
+    description: >-
+      Accounts whose new contract deployments are tracked automatically by the
+      indexer (contract discovery)
+  - name: Audit
+    description: Structured audit trail of state-changing API requests (admin only)
   - name: Groups
     description: Per-user contract groups (portfolios) with aggregate statistics
   - name: Watchdog
@@ -77,6 +105,51 @@ tags:
     description: Prometheus metrics
 
 paths:
+  /api/v1/invocations/{tx_hash}/trace:
+    get:
+      tags:
+        - Contracts
+      summary: Cross-contract call graph trace for a transaction
+      operationId: getInvocationTrace
+      parameters:
+        - name: tx_hash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trace returned
+  /api/v1/watchdog/subscriptions/{id}/signing-secret:
+    get:
+      tags:
+        - Watchdog
+      summary: Reveal a subscription signing secret
+      operationId: getSubscriptionSigningSecret
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Secret returned
+  /api/v1/watchdog/subscriptions/{id}/rotate:
+    post:
+      tags:
+        - Watchdog
+      summary: Rotate a subscription signing secret
+      operationId: rotateSubscriptionSigningSecret
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: New secret returned
   /health:
     get:
       tags: [Health]
@@ -131,6 +204,308 @@ paths:
                     additionalProperties:
                       type: string
 
+  /graphql:
+    post:
+      tags: [GraphQL]
+      summary: Read-only GraphQL endpoint
+      description: >-
+        GraphQL query surface over contracts, events, invocations, storage,
+        stats and watchdog data. POST only, GraphQL requests only. Anonymous
+        requests are allowed; an API key needs read:contracts. Query
+        complexity is capped (GRAPHQL_COMPLEXITY_LIMIT) and every list
+        argument at 100.
+      operationId: graphql
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                  description: GraphQL query document.
+                operationName:
+                  type: string
+                  description: Name of the operation to execute, for multi-operation documents.
+                variables:
+                  type: object
+                  description: Values for the query's GraphQL variables.
+                  additionalProperties: true
+      responses:
+        "200":
+          description: GraphQL response envelope (data and/or errors)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        "400":
+          description: Malformed GraphQL request (parse or validation failure)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+
+  /api/v1/watched-accounts:
+    get:
+      tags: [Watched Accounts]
+      summary: List watched accounts
+      description: Accounts whose new contract deployments the indexer tracks automatically.
+      operationId: listWatchedAccounts
+      security:
+        - ApiKeyAuth: [read:contracts]
+      responses:
+        "200":
+          description: Watched accounts, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [watched_accounts]
+                properties:
+                  watched_accounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WatchedAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Watched Accounts]
+      summary: Watch an account for new contract deployments
+      description: >-
+        Idempotent: returns 201 when the account is newly watched and 200 when
+        it already was. Same role rules as contract registration.
+      operationId: addWatchedAccount
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_id]
+              properties:
+                account_id:
+                  type: string
+                  pattern: "^G[A-Za-z2-7]{55}$"
+                  description: Stellar account ID (56 chars, starts with G).
+      responses:
+        "201":
+          description: Account is now watched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchedAccount"
+        "200":
+          description: Account was already watched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchedAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/watched-accounts/{id}:
+    delete:
+      tags: [Watched Accounts]
+      summary: Stop watching an account
+      description: Contracts the account already deployed stay tracked.
+      operationId: deleteWatchedAccount
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Stellar account ID to stop watching.
+      responses:
+        "204":
+          description: Account unwatched
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /admin/audit:
+    get:
+      tags: [Audit]
+      summary: List audit events (admin role only)
+      description: >-
+        Structured trail of every state-changing API request, newest first.
+        Only a SHA-256 hash of each request body is stored, never the body.
+      operationId: listAuditEventsRoot
+      security:
+        - RoleAuth: [admin]
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive lower bound on audit event timestamp (RFC 3339 timestamp with timezone offset, normalized to UTC). Precedes `since` if both are sent.
+          example: '2026-09-01T00:00:00Z'
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive upper bound on audit event timestamp (RFC 3339 timestamp with timezone offset, normalized to UTC).
+          example: '2026-09-02T00:00:00Z'
+        - name: since
+          in: query
+          deprecated: true
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Deprecated alias for `from`. Only events at or after this RFC 3339 timestamp.
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Opaque cursor from next_cursor of the previous page.
+      responses:
+        "200":
+          description: Page of audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                  next_cursor:
+                    type: string
+                    description: Opaque cursor for the next page; empty when no more pages.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/admin/audit:
+    get:
+      tags: [Audit]
+      summary: List audit events (admin role only)
+      description: >-
+        Structured trail of every state-changing API request, newest first.
+        Only a SHA-256 hash of each request body is stored, never the body.
+      operationId: listAuditEvents
+      security:
+        - RoleAuth: [admin]
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive lower bound on audit event timestamp (RFC 3339 timestamp with timezone offset, normalized to UTC). Precedes `since` if both are sent.
+          example: '2026-09-01T00:00:00Z'
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive upper bound on audit event timestamp (RFC 3339 timestamp with timezone offset, normalized to UTC).
+          example: '2026-09-02T00:00:00Z'
+        - name: since
+          in: query
+          deprecated: true
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Deprecated alias for `from`. Only events at or after this RFC 3339 timestamp.
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Opaque cursor from next_cursor of the previous page.
+      responses:
+        "200":
+          description: Page of audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                  next_cursor:
+                    type: string
+                    description: Opaque cursor for the next page; empty when no more pages.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/stats/global:
     get:
       tags: [Stats]
@@ -141,6 +516,9 @@ paths:
       responses:
         "200":
           description: Global counts across all tracked contracts
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
           content:
             application/json:
               schema:
@@ -159,10 +537,96 @@ paths:
                   total_storage_entries:
                     type: integer
                     format: int64
+                  approximate:
+                    type: boolean
+                    description: True when large table counts are estimated rather than exact.
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/exports:
+    post:
+      tags: [Exports]
+      summary: Create an asynchronous export job
+      operationId: createExportJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, format]
+              properties:
+                type:
+                  type: string
+                  enum: [events, snapshot]
+                format:
+                  type: string
+                  enum: [csv, ndjson]
+                filters:
+                  type: object
+      responses:
+        "202":
+          description: Export job accepted
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/exports/{id}:
+    get:
+      tags: [Exports]
+      summary: Get export job status and progress
+      operationId: getExportJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Export job details
+        "404":
+          description: Export job not found
+    delete:
+      tags: [Exports]
+      summary: Delete an export job
+      operationId: deleteExportJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Export job deleted
+        "404":
+          description: Export job not found
+
+  /api/v1/exports/{id}/download:
+    get:
+      tags: [Exports]
+      summary: Download completed export file
+      operationId: downloadExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Export file stream
+        "403":
+          description: Forbidden or invalid token
+        "410":
+          description: Download link expired
 
   /api/v1/contracts:
     get:
@@ -317,6 +781,34 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Contracts]
+      summary: Untrack one contract
+      description: |
+        Stops tracking a contract. Untracking is a soft delete: the contract
+        status flips to "paused" while the row and all indexed history are
+        retained, and the indexer stops polling it. Re-registering the
+        contract resumes tracking. Deleting a contract that is already paused
+        is a no-op; deleting one that was never registered returns 404. This
+        differs from the batch "untrack" action, which permanently deletes
+        the contracts and their indexed data.
+      operationId: deleteContract
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "204":
+          description: Contract untracked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/v1/contracts/{id}/tags:
     post:
@@ -375,6 +867,150 @@ paths:
       responses:
         "204":
           description: Tag removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/notes:
+    get:
+      tags: [Contracts]
+      summary: List a contract's notes
+      description: |
+        Returns a contract's markdown notes, newest first. Notes are open to
+        read like the rest of the v0.1 surface; a contract with no notes gets
+        an empty list rather than an error. Passing format=markdown (or
+        accepting text/markdown) returns a plain Markdown export instead of
+        JSON while keeping the same order and verbatim note bodies.
+      operationId: listContractNotes
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, markdown]
+            default: json
+          description: Export format (default json). markdown returns one heading per note.
+      responses:
+        "200":
+          description: The contract's notes, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractNoteList"
+            text/markdown:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Contracts]
+      summary: Add a note to a contract
+      description: |
+        Appends a markdown note to a contract. The stored author is the caller
+        identity (X-User-ID), which is what later authorizes editing and
+        deleting the note. Authoring requires the contributor role.
+      operationId: createContractNote
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractNoteRequest"
+      responses:
+        "201":
+          description: The stored note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractNote"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/notes/{noteID}:
+    patch:
+      tags: [Contracts]
+      summary: Rewrite a note
+      description: |
+        Replaces a note's body. Only the note's author may rewrite it; any
+        other contributor gets 403. The stored author is never reassigned.
+      operationId: updateContractNote
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/NoteID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractNoteRequest"
+      responses:
+        "200":
+          description: The updated note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractNote"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Contracts]
+      summary: Delete a note
+      description: |
+        Removes a note. Only the note's author may delete it. Deleting a note
+        that is already gone is a no-op, so a retried delete succeeds.
+      operationId: deleteContractNote
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/NoteID"
+      responses:
+        "204":
+          description: Note deleted
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -451,8 +1087,8 @@ paths:
         file is deterministic for an unchanged store.
 
         Unlike the JSON listing there is no cursor and no row cap: an export is
-        meant to be complete. The same `type`, `from` and `to` filters apply,
-        but `topic` and `in_successful_call` are not supported here.
+        meant to be complete. The same `type`, `from`, `to` and `in_successful_call` filters apply;
+        `topic` is not supported here.
 
         The header row is always present, so an unknown contract yields a
         file with no data rows rather than a 404. Free-text columns are
@@ -486,6 +1122,12 @@ paths:
             format: int32
             minimum: 1
           description: Upper ledger bound (inclusive). Must not be below `from`.
+        - name: in_successful_call
+          in: query
+          required: false
+          description: Filter by successful-call status, using the literal true or false. Omit for either status.
+          schema:
+            type: boolean
       responses:
         "200":
           description: >
@@ -545,6 +1187,7 @@ paths:
             format: int32
             minimum: 1
           description: Upper ledger bound (inclusive).
+        - $ref: "#/components/parameters/FailureCategoryParam"
       responses:
         "200":
           description: Page of invocations
@@ -560,6 +1203,113 @@ paths:
                       $ref: "#/components/schemas/Invocation"
                   next_cursor:
                     type: string
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/invocations/stats:
+    get:
+      tags: [Invocations]
+      summary: Aggregate invocation outcomes and resource usage for a contract
+      operationId: getContractInvocationStats
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "200":
+          description: Invocation statistics for the last 24 hours, 7 days, and 30 days
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractInvocationStats"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/invocations/{tx_hash}:
+    get:
+      tags: [Invocations]
+      summary: Get contract invocation details with associated events
+      operationId: getContractInvocation
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: tx_hash
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Hex-encoded transaction hash.
+      responses:
+        "200":
+          description: Invocation details with associated events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvocationDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/resource-trend:
+    get:
+      tags: [Invocations]
+      summary: Daily resource usage trend for a contract
+      description: >
+        Aggregates invocations into one bucket per UTC day and returns the
+        average CPU instructions, memory bytes, and fee per invocation for
+        the trailing `days` days. Days without invocations are returned as
+        zero buckets, so the dashboard chart loads this series in a single
+        request instead of paging through raw invocations (issue #600).
+      operationId: getContractResourceTrend
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+          description: Number of trailing UTC days to bucket, including today.
+      responses:
+        "200":
+          description: Daily resource trend buckets, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days, points]
+                properties:
+                  days:
+                    type: integer
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, avg_cpu_insn, avg_mem_byte, avg_fee, count]
+                      properties:
+                        date:
+                          type: string
+                          description: UTC day, formatted YYYY-MM-DD.
+                        avg_cpu_insn:
+                          type: number
+                          format: double
+                        avg_mem_byte:
+                          type: number
+                          format: double
+                        avg_fee:
+                          type: number
+                          format: double
+                        count:
+                          type: integer
+                          format: int64
         "422":
           $ref: "#/components/responses/InvalidInput"
         "500":
@@ -591,6 +1341,19 @@ paths:
             type: string
             enum: [live, archived, deleted]
           description: Storage entry status filter.
+        - name: expiring_within
+          in: query
+          required: false
+          description: >-
+            Nonnegative ledger horizon. Selects live entries whose live_until_ledger is
+            inclusively between the contract's last synced ledger and that ledger plus
+            the horizon, before cursor pagination. Missing or zero synced ledger yields
+            an empty page. Zero horizon selects entries expiring at the synced ledger.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 4294967295
       responses:
         "200":
           description: Page of storage entries
@@ -821,6 +1584,120 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/me/api-keys:
+    get:
+      tags: [API Keys]
+      summary: List the signed-in user's API keys
+      description: |
+        Self-service counterpart to `/api/v1/api-keys` (issue #613). Requires a
+        workspace session token; only keys bound to that user are returned and
+        key material is never included.
+      operationId: listMyApiKeys
+      security:
+        - SessionAuth: []
+      responses:
+        "200":
+          description: The user's active API keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [api_keys, next_cursor]
+                properties:
+                  api_keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/APIKey"
+                  next_cursor:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [API Keys]
+      summary: Create an API key for the signed-in user
+      description: |
+        Creates a key bound to the workspace session's user. The plaintext key
+        is returned once. `admin:*` cannot be granted here.
+      operationId: createMyApiKey
+      security:
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [read:contracts, write:contracts, read:watchdog]
+                  description: Defaults to read:contracts when omitted.
+                allowed_cidrs:
+                  type: array
+                  items:
+                    type: string
+                  description: |
+                    Optional source networks for this key. Each entry is a CIDR
+                    range or a bare IP address. Empty or omitted means any
+                    address.
+                allowed_origins:
+                  type: array
+                  items:
+                    type: string
+                  description: |
+                    Optional browser Origins for this key, scheme and host only
+                    (`https://app.example.com`). Empty or omitted means any
+                    origin.
+      responses:
+        "201":
+          description: Key created; the plaintext key is returned once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [key]
+                    properties:
+                      key:
+                        type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/me/api-keys/{id}:
+    delete:
+      tags: [API Keys]
+      summary: Revoke one of the signed-in user's API keys
+      operationId: revokeMyApiKey
+      security:
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Key revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/api-keys:
     get:
       tags: [API Keys]
@@ -873,6 +1750,9 @@ paths:
                 name:
                   type: string
                   description: Human-friendly key name.
+                user_id:
+                  type: string
+                  description: Optional user the key acts as. The user must exist. Omit for a scope-only key.
                 scopes:
                   type: array
                   items:
@@ -880,6 +1760,29 @@ paths:
                     enum: [read:contracts, write:contracts, read:watchdog, admin:*]
                   minItems: 1
                   description: Scopes granted to the key.
+                expires_at:
+                  type: string
+                  format: date-time
+                  description: Optional expiry timestamp. Expired keys are rejected by authentication.
+                allowed_cidrs:
+                  type: array
+                  items:
+                    type: string
+                  description: |
+                    Source networks allowed to use this key. Each entry is a
+                    CIDR range (`203.0.113.0/24`, `2001:db8::/32`) or a bare IP
+                    address, which is stored as a single-host range. Invalid
+                    entries are rejected with `422`. Omit or send an empty list
+                    for an unrestricted key.
+                allowed_origins:
+                  type: array
+                  items:
+                    type: string
+                  description: |
+                    Browser Origins allowed to use this key, for example
+                    `https://app.example.com`. Scheme and host only: paths,
+                    queries and wildcards are rejected with `422`. Omit or send
+                    an empty list to allow any origin.
       responses:
         "201":
           description: Key created; the plaintext key is returned once.
@@ -906,6 +1809,35 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   /api/v1/api-keys/{id}:
+    get:
+      tags: [API Keys]
+      summary: Get an API key
+      operationId: getApiKey
+      security:
+        - ApiKeyAuth: [admin:*]
+        - RoleAuth: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: API key ID.
+      responses:
+        "200":
+          description: API key metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [API Keys]
       summary: Revoke an API key
@@ -929,6 +1861,95 @@ paths:
           $ref: "#/components/responses/ForbiddenScope"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/api-keys/{id}/rotate:
+    post:
+      tags: [API Keys]
+      summary: Rotate an API key
+      operationId: rotateApiKey
+      security:
+        - ApiKeyAuth: [admin:*]
+        - RoleAuth: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: API key ID.
+      responses:
+        "200":
+          description: Key rotated; the new plaintext key is returned once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [key]
+                    properties:
+                      key:
+                        type: string
+                        description: New plaintext token, shown once.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/usage:
+    get:
+      tags: [API Keys]
+      summary: Get API key usage metrics and quota status
+      description: |
+        Returns aggregated request counts, endpoint group breakdowns, daily timeline,
+        and monthly quota usage for the caller's API key, or for any key if requested
+        by an admin (issue #792).
+      operationId: getApiKeyUsage
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: key_id
+          in: query
+          required: false
+          description: API key ID to query. Required when calling with user/session auth; optional when authenticating with an API key (defaults to calling key). Querying another key requires admin:* scope.
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          description: Start of date range (RFC3339 timestamp or YYYY-MM-DD). Defaults to 30 days ago.
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          description: End of date range (RFC3339 timestamp or YYYY-MM-DD). Defaults to now.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aggregated usage statistics and quota tracking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyUsageSummary"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1007,6 +2028,33 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   /api/v1/admin/keys/{id}:
+    get:
+      tags: [API Keys]
+      summary: Get an API key (admin role only)
+      operationId: getApiKeyAdmin
+      security:
+        - RoleAuth: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [API Keys]
       summary: Revoke an API key (admin role only)
@@ -1022,6 +2070,41 @@ paths:
       responses:
         "204":
           description: Key revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/admin/keys/{id}/rotate:
+    post:
+      tags: [API Keys]
+      summary: Rotate an API key (admin role only)
+      operationId: rotateApiKeyAdmin
+      security:
+        - RoleAuth: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Key rotated; the new plaintext key is returned once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [key]
+                    properties:
+                      key:
+                        type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1196,12 +2279,24 @@ paths:
     get:
       tags: [Groups]
       summary: Get a group with its member contracts
+      description: |
+        Returns the group and its member contracts. Pass `format=csv` or
+        `Accept: text/csv` to download the same membership as CSV, with one
+        row per member contract and a stable header.
       operationId: getGroup
       security:
         - IdentityHeaderAuth: []
       parameters:
         - $ref: "#/components/parameters/UserIDHeader"
         - $ref: "#/components/parameters/GroupID"
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+          description: "Response format. Accept: text/csv also selects CSV."
       responses:
         "200":
           description: Group detail with per-contract health and last activity
@@ -1209,10 +2304,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GroupDetail"
+            text/csv:
+              schema:
+                type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
     patch:
@@ -1730,6 +2830,9 @@ paths:
       responses:
         "200":
           description: Global statistics
+          headers:
+            X-Cache:
+              $ref: "#/components/headers/XCache"
           content:
             application/json:
               schema:
@@ -1780,6 +2883,89 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v2/exports:
+    post:
+      tags: [Exports]
+      summary: Create an asynchronous export job
+      operationId: createExportJobV2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, format]
+              properties:
+                type:
+                  type: string
+                  enum: [events, snapshot]
+                format:
+                  type: string
+                  enum: [csv, ndjson]
+                filters:
+                  type: object
+      responses:
+        "202":
+          description: Export job accepted
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v2/exports/{id}:
+    get:
+      tags: [Exports]
+      summary: Get export job status and progress
+      operationId: getExportJobV2
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Export job details
+        "404":
+          description: Export job not found
+    delete:
+      tags: [Exports]
+      summary: Delete an export job
+      operationId: deleteExportJobV2
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Export job deleted
+        "404":
+          description: Export job not found
+
+  /api/v2/exports/{id}/download:
+    get:
+      tags: [Exports]
+      summary: Download completed export file
+      operationId: downloadExportV2
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Export file stream
+        "403":
+          description: Forbidden or invalid token
+        "410":
+          description: Download link expired
 
   /api/v2/contracts:
     get:
@@ -1886,6 +3072,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/V2Contract"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [API v2]
+      summary: Untrack one contract
+      description: |
+        Stops tracking a contract. Same semantics as DELETE /api/v1/contracts/{id}:
+        the contract status flips to "paused" while the row and all indexed history
+        are retained, and the indexer stops polling it.
+      operationId: v2DeleteContract
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - RoleAuth: [contributor]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "204":
+          description: Contract untracked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
         "404":
           $ref: "#/components/responses/Error"
         "429":
@@ -2018,6 +3230,63 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v2/contracts/{id}/resource-trend:
+    get:
+      tags: [Invocations]
+      summary: Daily resource usage trend for a contract (v2)
+      description: >
+        v2 alias of `GET /api/v1/contracts/{id}/resource-trend`. Aggregates
+        invocations into UTC-day buckets in one request.
+      operationId: getContractResourceTrendV2
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+          description: Number of trailing UTC days to bucket, including today.
+      responses:
+        "200":
+          description: Daily resource trend buckets, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days, points]
+                properties:
+                  days:
+                    type: integer
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, avg_cpu_insn, avg_mem_byte, avg_fee, count]
+                      properties:
+                        date:
+                          type: string
+                        avg_cpu_insn:
+                          type: number
+                          format: double
+                        avg_mem_byte:
+                          type: number
+                          format: double
+                        avg_fee:
+                          type: number
+                          format: double
+                        count:
+                          type: integer
+                          format: int64
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v2/contracts/{id}/stats:
     get:
       tags: [API v2]
@@ -2141,75 +3410,6 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
-
-components:
-  securitySchemes:
-    ApiKeyAuth:
-      type: http
-      scheme: bearer
-      description: "Scoped API key. Send as `Authorization: Bearer <token>` (or `X-API-Key`)."
-    RoleAuth:
-      type: apiKey
-      in: header
-      name: X-User-ID
-      description: |
-        Role-based auth. Resolve a user identity from one of
-        X-User-ID, X-GitHub-Login, X-User-Sub, or X-GitHub-ID and enforce the
-        minimum role declared next to this security scheme.
-    IdentityHeaderAuth:
-      type: apiKey
-      in: header
-      name: X-User-ID
-      description: Watchlist and contract-group endpoints read the user ID from X-User-ID.
-
-  parameters:
-    ContractID:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-      description: Contract ID (starts with C).
-    Cursor:
-      name: cursor
-      in: query
-      required: false
-      schema:
-        type: string
-      description: Opaque pagination cursor from a previous response.
-    Limit:
-      name: limit
-      in: query
-      required: false
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 200
-      description: Page size (default 50, clamped to 200).
-    NetworkParam:
-      name: network
-      in: query
-      required: false
-      schema:
-        type: string
-        enum: [testnet, mainnet, futurenet, standalone]
-      description: Network filter; empty means all networks.
-    UserIDHeader:
-      name: X-User-ID
-      in: header
-      required: true
-      schema:
-        type: string
-      description: Caller user ID.
-    GroupID:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-      description: Group ID.
                 type: object
                 description: See /api/v1/contracts/{id}/snapshot; already v2-conformant.
         "404":
@@ -2264,6 +3464,41 @@ components:
                 type: object
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/contracts/{id}/event-schemas:
+    get:
+      tags: [API v2]
+      summary: Inferred and declared event schemas for a contract (v2)
+      operationId: v2ContractEventSchemas
+      description: >
+        Returns inferred event schemas observed from indexed events emitted by
+        the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
+      responses:
+        "200":
+          description: The contract event schemas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractEventSchemasResponse"
+        "404":
+          description: Contract not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2502,6 +3737,227 @@ components:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v2/integrations:
+    get:
+      tags: [Integrations]
+      summary: List notification integrations (v2 passthrough)
+      operationId: v2ListIntegrations
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - SessionAuth: []
+        - {}
+      responses:
+        "200":
+          description: Integration catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [integrations]
+                properties:
+                  integrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Integration"
+
+  /api/v2/integrations/{id}/test:
+    post:
+      tags: [Integrations]
+      summary: Send a test message through an integration (v2 passthrough)
+      operationId: v2TestIntegration
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - SessionAuth: []
+        - {}
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [slack, discord, telegram]
+      responses:
+        "200":
+          description: Test message delivered
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Integration is not configured
+        "502":
+          description: Test message delivery failed
+
+  /api/v2/me/api-keys:
+    get:
+      tags: [API Keys]
+      summary: List the signed-in user's API keys (v2 passthrough)
+      operationId: v2ListMyApiKeys
+      security:
+        - SessionAuth: []
+      responses:
+        "200":
+          description: The user's active API keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [api_keys, next_cursor]
+                properties:
+                  api_keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/APIKey"
+                  next_cursor:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [API Keys]
+      summary: Create an API key for the signed-in user (v2 passthrough)
+      operationId: v2CreateMyApiKey
+      security:
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                scopes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Key created; the plaintext key is returned once.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+
+  /api/v2/me/api-keys/{id}:
+    delete:
+      tags: [API Keys]
+      summary: Revoke one of the signed-in user's API keys (v2 passthrough)
+      operationId: v2RevokeMyApiKey
+      security:
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Key revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/push/subscriptions:
+    get:
+      tags: [Push]
+      summary: List the caller's push subscriptions (v2 passthrough)
+      operationId: v2ListPushSubscriptions
+      security:
+        - SessionAuth: []
+      responses:
+        "200":
+          description: The caller's subscriptions, without key material
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Push]
+      summary: Register a push subscription (v2 passthrough)
+      operationId: v2CreatePushSubscription
+      security:
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, keys]
+              properties:
+                endpoint: { type: string, format: uri }
+                keys:
+                  type: object
+                  required: [auth, p256dh]
+                  properties:
+                    auth: { type: string }
+                    p256dh: { type: string }
+                filters: { type: object }
+      responses:
+        "201": { description: Subscription saved }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+    delete:
+      tags: [Push]
+      summary: Unsubscribe a push endpoint (v2 passthrough)
+      operationId: v2DeletePushSubscription
+      security:
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        "204": { description: Subscription removed }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v2/push/subscriptions/dispatch:
+    get:
+      tags: [Push]
+      summary: List every subscription for the dispatcher (v2 passthrough)
+      operationId: v2ListPushSubscriptionsForDispatch
+      security: []
+      parameters:
+        - in: header
+          name: X-Push-Secret
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: All subscriptions with their push keys }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [Push]
+      summary: Prune an expired subscription (v2 passthrough)
+      operationId: v2DeletePushSubscriptionForDispatch
+      security: []
+      parameters:
+        - in: header
+          name: X-Push-Secret
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        "204": { description: Subscription removed }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v2/api-keys:
     get:
       tags: [API v2]
@@ -2557,6 +4013,30 @@ components:
           $ref: "#/components/responses/InternalError"
 
   /api/v2/api-keys/{id}:
+    get:
+      tags: [API v2]
+      summary: Get an API key (admin)
+      operationId: v2GetAPIKey
+      security:
+        - ApiKeyAuth: []
+        - RoleAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [API v2]
       summary: Revoke an API key (admin)
@@ -2573,6 +4053,82 @@ components:
       responses:
         "204":
           description: Revoked
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/api-keys/{id}/rotate:
+    post:
+      tags: [API v2]
+      summary: Rotate an API key (admin)
+      operationId: v2RotateAPIKey
+      security:
+        - ApiKeyAuth: []
+        - RoleAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Key rotated; the new plaintext key is returned once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [key]
+                    properties:
+                      key:
+                        type: string
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/usage:
+    get:
+      tags: [API v2]
+      summary: Get API key usage metrics and quota status (v2 passthrough)
+      operationId: v2GetApiKeyUsage
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: key_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aggregated usage statistics and quota tracking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyUsageSummary"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -2621,6 +4177,29 @@ components:
           $ref: "#/components/responses/InternalError"
 
   /api/v2/admin/keys/{id}:
+    get:
+      tags: [API v2]
+      summary: Get an API key (admin role, v1 shape)
+      operationId: v2AdminGetKey
+      security:
+        - RoleAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [API v2]
       summary: Revoke an API key (admin role, v1 shape)
@@ -2641,6 +4220,37 @@ components:
         "500":
           $ref: "#/components/responses/InternalError"
 
+
+  /api/v2/admin/keys/{id}/rotate:
+    post:
+      tags: [API v2]
+      summary: Rotate an API key (admin role, v1 shape)
+      operationId: v2AdminRotateKey
+      security:
+        - RoleAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Key rotated; the new plaintext key is returned once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/APIKey"
+                  - type: object
+                    required: [key]
+                    properties:
+                      key:
+                        type: string
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/v1/dlq:
     get:
@@ -2744,6 +4354,119 @@ components:
       responses:
         '201': { description: Label saved }
 
+  /api/v1/push/subscriptions:
+    get:
+      tags: [Push]
+      summary: List the caller's persistent Web Push subscriptions
+      operationId: listPushSubscriptions
+      security:
+        - SessionAuth: []
+      responses:
+        '200':
+          description: The caller's subscriptions, without key material
+        '401':
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Push]
+      summary: Register or update a browser Web Push subscription
+      operationId: createPushSubscription
+      security:
+        - SessionAuth: []
+      description: |
+        Stores the subscription in Postgres so it survives process restarts.
+        The endpoint is unique; re-subscribing the same browser updates it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, keys]
+              properties:
+                endpoint: { type: string, format: uri }
+                keys:
+                  type: object
+                  required: [auth, p256dh]
+                  properties:
+                    auth: { type: string }
+                    p256dh: { type: string }
+                filters:
+                  type: object
+                  properties:
+                    severity: { type: string, enum: [Info, Warning, Critical] }
+                    contract_id: { type: string }
+                    network: { type: string }
+      responses:
+        '201': { description: Subscription saved }
+        '401':
+          $ref: "#/components/responses/Unauthorized"
+        '422':
+          $ref: "#/components/responses/InvalidInput"
+    delete:
+      tags: [Push]
+      summary: Unsubscribe a browser endpoint
+      operationId: deletePushSubscription
+      security:
+        - SessionAuth: []
+      description: Idempotent; an already-removed endpoint still returns 204.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        '204': { description: Subscription removed }
+        '401':
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/push/subscriptions/dispatch:
+    get:
+      tags: [Push]
+      summary: List every subscription for the internal push dispatcher
+      operationId: listPushSubscriptionsForDispatch
+      security: []
+      description: |
+        Internal route for the alerting pipeline. Requires the
+        `X-Push-Secret` header to match `PUSH_INTERNAL_SECRET`; it is not
+        available to dashboard users.
+      parameters:
+        - in: header
+          name: X-Push-Secret
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: All subscriptions with their push keys }
+        '401':
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [Push]
+      summary: Prune an expired subscription reported by a push service
+      operationId: deletePushSubscriptionForDispatch
+      security: []
+      description: Internal route guarded by the `X-Push-Secret` header.
+      parameters:
+        - in: header
+          name: X-Push-Secret
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        '204': { description: Subscription removed }
+        '401':
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/resolve:
     get:
       summary: Resolve a visible label to its Stellar identifier
@@ -2783,6 +4506,34 @@ components:
                     type: string
                     format: date-time
                 required: [status, db, redis, timestamp]
+
+  /api/v1/auth/session:
+    post:
+      tags: [Auth]
+      summary: Mint a workspace session token
+      description: |
+        Creates an unguessable workspace user with the contributor role and
+        returns an HMAC-signed session token. Send it as
+        `Authorization: Bearer <token>` on routes that need a verified user
+        identity (watchlist, groups, notes, labels, write routes). The token is
+        stateless: it remains valid until `expires_at`.
+      operationId: createSession
+      security: []
+      responses:
+        "201":
+          description: Session created. The token is returned once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Session signing is not configured on this deployment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/version:
     get:
@@ -2914,20 +4665,48 @@ components:
             type: string
             enum: [contract, system, diagnostic]
         - $ref: "#/components/parameters/NetworkParam"
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive lower bound on ledger_closed_at (RFC 3339 timestamp with timezone offset, normalized to UTC). Precedes `since` if both are sent.
+          example: '2026-09-01T00:00:00Z'
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Inclusive upper bound on ledger_closed_at (RFC 3339 timestamp with timezone offset, normalized to UTC). Precedes `until` if both are sent.
+          example: '2026-09-02T00:00:00Z'
         - name: since
           in: query
+          deprecated: true
           required: false
           schema:
             type: string
             format: date-time
-          description: Inclusive lower bound on ledger_closed_at (RFC 3339).
+          description: Deprecated alias for `from`. Inclusive lower bound on ledger_closed_at (RFC 3339).
         - name: until
+          in: query
+          deprecated: true
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Deprecated alias for `to`. Inclusive upper bound on ledger_closed_at (RFC 3339).
+        - name: filter
           in: query
           required: false
           schema:
             type: string
-            format: date-time
-          description: Inclusive upper bound on ledger_closed_at (RFC 3339).
+          description: |
+            Advanced filter expression (issue #787). Supports topic equality
+            (`topic[N]=VALUE`) and decoded-value numeric comparisons
+            (`value.field>=number`). Multiple clauses may be combined with `;`.
+          example: "topic[0]=transfer;value.amount>=1000"
       responses:
         "200":
           description: Page of events
@@ -2944,6 +4723,58 @@ components:
                   next_cursor:
                     type: string
                     description: Opaque cursor for the next (older) page; empty when no more pages.
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/events/search:
+    get:
+      tags: [Events]
+      summary: Full-text search over decoded event values
+      operationId: searchEventValues
+      description: |
+        Returns events whose decoded topic or value JSONB matches the query
+        using the event_tsv full-text index (issue #798). Results are newest-
+        first and cursor-paginated.
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - {}
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Full-text search query (simple dictionary, prefix matching).
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Page of matching events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor, query]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Event"
+                  next_cursor:
+                    type: string
+                    description: Opaque cursor for the next page; empty when exhausted.
+                  query:
+                    type: string
+                    description: The query as interpreted by the server.
         "422":
           $ref: "#/components/responses/InvalidInput"
         "500":
@@ -3017,6 +4848,7 @@ components:
             type: string
             format: date-time
           description: Inclusive upper bound on ledger_closed_at (RFC 3339).
+        - $ref: "#/components/parameters/FailureCategoryParam"
       responses:
         "200":
           description: Page of invocations
@@ -3033,6 +4865,429 @@ components:
                   next_cursor:
                     type: string
                     description: Opaque cursor for the next (older) page; empty when no more pages.
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/transactions/{hash}:
+    get:
+      tags: [Transactions]
+      summary: Get transaction details
+      operationId: getTransaction
+      description: >
+        Returns the invocation, all events, and cross-contract call trace for a
+        transaction in a single response. Any component not yet indexed is omitted;
+        a 404 is returned only when no data at all exists for the hash.
+        With `summary=true` the response carries `tx_hash`, `ledger`, `status`,
+        `network` and the `summary` counts, and omits `invocation`, `events` and
+        `trace`.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+          description: 64-character lowercase hex transaction hash.
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
+      responses:
+        "200":
+          description: Transaction detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tx_hash, ledger, events]
+                properties:
+                  tx_hash:
+                    type: string
+                  ledger:
+                    type: integer
+                    format: int32
+                  status:
+                    type: string
+                  network:
+                    type: string
+                  invocation:
+                    $ref: "#/components/schemas/Invocation"
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Event"
+                  trace:
+                    type: object
+                  summary:
+                    type: object
+                    description: Present only with `summary=true`.
+                    required: [event_count, invocation_count, call_count]
+                    properties:
+                      event_count:
+                        type: integer
+                      invocation_count:
+                        type: integer
+                        description: 1 when the transaction's invocation is indexed, else 0.
+                      call_count:
+                        type: integer
+                        description: Cross-contract call edges, the same as `trace.edge_count`.
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/transactions/{hash}:
+    get:
+      tags: [Transactions]
+      summary: Get transaction details (v2)
+      operationId: getTransactionV2
+      description: v2 passthrough — identical shape to v1.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
+      responses:
+        "200":
+          description: Transaction detail
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/ledgers/{sequence}:
+    get:
+      tags: [Ledgers]
+      summary: Get ledger summary
+      operationId: getLedger
+      description: >
+        Returns aggregated statistics for a single ledger: close time, transaction
+        count, invocation count, failed invocations, event count, and the top
+        contracts by event volume.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - name: sequence
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+          description: Ledger sequence number.
+        - $ref: "#/components/parameters/NetworkParam"
+      responses:
+        "200":
+          description: Ledger summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sequence, tx_count, invocation_count, failed_count, event_count, top_contracts]
+                properties:
+                  sequence:
+                    type: integer
+                    format: int32
+                  closed_at:
+                    type: string
+                    format: date-time
+                  tx_count:
+                    type: integer
+                    format: int64
+                  invocation_count:
+                    type: integer
+                    format: int64
+                  failed_count:
+                    type: integer
+                    format: int64
+                  event_count:
+                    type: integer
+                    format: int64
+                  top_contracts:
+                    type: array
+                    items:
+                      type: object
+                      required: [contract_id, event_count, invocation_count]
+                      properties:
+                        contract_id:
+                          type: string
+                        event_count:
+                          type: integer
+                          format: int64
+                        invocation_count:
+                          type: integer
+                          format: int64
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/ledgers/{sequence}:
+    get:
+      tags: [Ledgers]
+      summary: Get ledger summary (v2)
+      operationId: getLedgerV2
+      description: v2 passthrough — identical shape to v1.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - name: sequence
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+        - $ref: "#/components/parameters/NetworkParam"
+      responses:
+        "200":
+          description: Ledger summary
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/transfers:
+    get:
+      tags: [Tokens]
+      summary: List SEP-41 token transfers
+      operationId: listTokenTransfers
+      description: >
+        Returns paginated SEP-41 token transfer events for a contract (transfer,
+        mint, burn, clawback, approve), newest first.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/NetworkParam"
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [transfer, mint, burn, clawback, approve]
+          description: Filter by transfer type.
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+          description: Lower ledger bound (inclusive).
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+          description: Upper ledger bound (inclusive).
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
+      responses:
+        "200":
+          description: Page of token transfers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transfers, next_cursor]
+                properties:
+                  transfers:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, contract_id, network, tx_hash, ledger, ledger_closed_at, event_id, transfer_type, amount]
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        contract_id:
+                          type: string
+                        network:
+                          type: string
+                        tx_hash:
+                          type: string
+                        ledger:
+                          type: integer
+                          format: int32
+                        ledger_closed_at:
+                          type: string
+                          format: date-time
+                        event_id:
+                          type: string
+                        transfer_type:
+                          type: string
+                          enum: [transfer, mint, burn, clawback, approve]
+                        from:
+                          type: string
+                        to:
+                          type: string
+                        amount:
+                          type: string
+                  next_cursor:
+                    type: string
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/contracts/{id}/transfers:
+    get:
+      tags: [Tokens]
+      summary: List SEP-41 token transfers (v2)
+      operationId: listTokenTransfersV2
+      description: v2 passthrough — identical shape to v1.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/NetworkParam"
+        - name: tx_hash
+          in: query
+          required: false
+          description: Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
+      responses:
+        "200":
+          description: Page of token transfers
+          content:
+            application/json:
+              schema:
+                type: object
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/holders:
+    get:
+      tags: [Tokens]
+      summary: List SEP-41 token holders
+      operationId: listTokenHolders
+      description: >
+        Returns token holders for a contract sorted by balance descending.
+        Balances are aggregated from indexed transfer, mint and burn events.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/NetworkParam"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Holder address of the last entry on the previous page.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Page of token holders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [holders, next_cursor]
+                properties:
+                  holders:
+                    type: array
+                    items:
+                      type: object
+                      required: [holder, balance, updated_at]
+                      properties:
+                        holder:
+                          type: string
+                        balance:
+                          type: string
+                          description: Token balance as a decimal string (numeric(39,0)).
+                        updated_at:
+                          type: string
+                          format: date-time
+                  next_cursor:
+                    type: string
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/contracts/{id}/holders:
+    get:
+      tags: [Tokens]
+      summary: List SEP-41 token holders (v2)
+      operationId: listTokenHoldersV2
+      description: v2 passthrough — identical shape to v1.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/NetworkParam"
+      responses:
+        "200":
+          description: Page of token holders
+          content:
+            application/json:
+              schema:
+                type: object
         "422":
           $ref: "#/components/responses/InvalidInput"
         "500":
@@ -3156,6 +5411,7 @@ components:
             type: integer
             minimum: 1
             default: 50
+          description: Page size (default 50, clamped to 200).
       responses:
         "200":
           description: Upgrades, newest first
@@ -3183,6 +5439,21 @@ components:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: history_limit
+          in: query
+          required: false
+          description: Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 720
+        - name: history_since
+          in: query
+          required: false
+          description: Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged.
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: The cached health score
@@ -3196,9 +5467,10 @@ components:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
-
   /api/v1/contracts/{id}/summary:
     get:
       tags: [Stats]
@@ -3249,6 +5521,86 @@ components:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/contracts/{id}/changelog:
+    get:
+      tags: [Contracts]
+      summary: Get a contract's Wasm hash changelog
+      operationId: getContractChangelog
+      description: |
+        Every Wasm hash the contract has run, oldest first (issue #276). A
+        tracked contract with no recorded versions returns an empty array.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "200":
+          description: Wasm hash history, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContractVersion"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/changelog/feed:
+    get:
+      tags: [Contracts]
+      summary: Atom feed of a contract's Wasm hash changes
+      operationId: getContractChangelogFeed
+      description: |
+        Atom 1.0 feed with one entry per recorded Wasm hash, for feed readers.
+        The feed's self link and entry links point back at this API. A tracked
+        contract with no recorded versions returns a feed with no entries.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "200":
+          description: Atom 1.0 XML document
+          content:
+            application/atom+xml:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/changelog/badge:
+    get:
+      tags: [Contracts]
+      summary: Get a Wasm hash badge SVG for a contract
+      operationId: getContractChangelogBadge
+      description: |
+        Shields.io-style SVG badge showing the first 8 characters of the
+        contract's latest Wasm hash, suitable for embedding in a README. A
+        contract with no recorded versions, including one that is not
+        tracked, gets an "unknown" badge rather than an error.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+      responses:
+        "200":
+          description: SVG badge
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: Always `no-cache, max-age=0`, so embeds show the current hash.
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/contracts/{id}/spec:
     get:
       tags: [Contracts]
@@ -3272,6 +5624,41 @@ components:
                 $ref: "#/components/schemas/ContractSpec"
         "404":
           description: Contract not found, or its interface spec has not been parsed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/contracts/{id}/event-schemas:
+    get:
+      tags: [Contracts]
+      summary: Get inferred and declared event schemas for a contract
+      operationId: getContractEventSchemas
+      description: >
+        Returns inferred event schemas observed from indexed events emitted by
+        the contract, complemented by any declared SEP-48 interface specs.
+        Pass `topic` to filter by an exact decoded topic name.
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact decoded topic name to match against event schemas.
+      responses:
+        "200":
+          description: The contract event schemas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractEventSchemasResponse"
+        "404":
+          description: Contract not found
           content:
             application/json:
               schema:
@@ -3317,6 +5704,56 @@ components:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/contracts/{id}/ttl-history:
+    get:
+      tags: [Contracts]
+      summary: List TTL extension and restore operations for a contract
+      operationId: listContractTTLHistory
+      description: |
+        Returns ExtendFootprintTTL and RestoreFootprint operations recorded by the
+        indexer for this contract, newest first (issue #804).
+      security:
+        - ApiKeyAuth: [read:contracts]
+      parameters:
+        - $ref: "#/components/parameters/ContractID"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: key_xdr
+          in: query
+          required: false
+          description: Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Page of TTL operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations, next_cursor]
+                properties:
+                  operations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TTLOperation"
+                  next_cursor:
+                    type: string
+                    description: Opaque cursor for the next (older) page; empty when no more pages.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/stream/events:
     get:
       tags: [Events]
@@ -3336,6 +5773,32 @@ components:
           description: An SSE stream; each `data:` line is a JSON Event.
           content:
             text/event-stream:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/subscribe:
+    get:
+      tags: [Events]
+      summary: Subscribe to real-time events (WebSocket)
+      operationId: subscribeEventsWS
+      security:
+        - ApiKeyAuth: [read:contracts]
+      responses:
+        "101":
+          description: >-
+            WebSocket protocol upgrade. JSON text frames: client sends
+            `{"op":"subscribe","id":"<id>","filter":{"contract_id":"C1"}}`,
+            `{"op":"unsubscribe","id":"<id>"}` or `{"op":"ping"}`; server replies
+            with `{"type":"connected"}`, `{"op":"subscribed","id":...}`,
+            `{"op":"error","error":...}` and pushes
+            `{"type":"event","contract_id":...,"event":{...}}`,
+            `{"type":"alert",...}` and `{"type":"heartbeat"}`.
+          content:
+            text/plain:
               schema:
                 type: string
         "429":
@@ -3461,6 +5924,226 @@ components:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/watchdog/subscriptions/{id}/deliveries:
+    get:
+      tags: [Notifications]
+      summary: List webhook deliveries for a subscription
+      operationId: listWebhookDeliveries
+      description: |
+        Returns webhook delivery attempts for the subscription, newest first,
+        cursor-paginated. The signed payload is omitted; use
+        GET .../deliveries/{deliveryID} for the full record (issue #828).
+      security:
+        - ApiKeyAuth: [read:watchdog]
+          RoleAuth: [contributor]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Subscription ID
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Page of delivery records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries, next_cursor]
+                properties:
+                  deliveries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WebhookDelivery"
+                  next_cursor:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}:
+    get:
+      tags: [Notifications]
+      summary: Get a single webhook delivery record
+      operationId: getWebhookDelivery
+      description: |
+        Returns the full delivery record including the signed payload and
+        the response code and body received from the destination (issue #828).
+      security:
+        - ApiKeyAuth: [read:watchdog]
+          RoleAuth: [contributor]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Subscription ID
+        - name: deliveryID
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Delivery ID
+      responses:
+        "200":
+          description: Delivery record with full payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}/retry:
+    post:
+      tags: [Notifications]
+      summary: Manually retry a failed webhook delivery
+      operationId: retryWebhookDelivery
+      description: |
+        Marks a failed delivery for immediate retry by resetting its
+        next_retry_at to now and incrementing the attempt counter.
+        Only contributor+ callers may trigger a retry (issue #828).
+      security:
+        - ApiKeyAuth: [write:contracts]
+          RoleAuth: [contributor]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Subscription ID
+        - name: deliveryID
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Delivery ID
+      responses:
+        "202":
+          description: Delivery scheduled for immediate retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/integrations:
+    get:
+      tags: [Integrations]
+      summary: List notification integrations
+      description: |
+        Returns the catalog of notification integrations (Slack, Discord,
+        Telegram) with setup instructions and whether this deployment is
+        configured to deliver to each one (issue #612).
+      operationId: listIntegrations
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - {}
+      responses:
+        "200":
+          description: Integration catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [integrations]
+                properties:
+                  integrations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Integration"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/integrations/{id}/test:
+    post:
+      tags: [Integrations]
+      summary: Send a test message through an integration
+      description: |
+        Sends a real test message through the integration's configured channel
+        so users can verify their setup end to end (issue #612). Returns 409
+        when the integration is not configured and 502 when the remote endpoint
+        rejects the message.
+      operationId: testIntegration
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - SessionAuth: []
+        - {}
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [slack, discord, telegram]
+      responses:
+        "200":
+          description: Test message delivered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                  detail:
+                    type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Integration is not configured
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, error]
+                properties:
+                  ok:
+                    type: boolean
+                  error:
+                    type: string
+        "502":
+          description: Test message delivery failed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, error]
+                properties:
+                  ok:
+                    type: boolean
+                  error:
+                    type: string
+
   /api/v1/alerts:
     get:
       tags: [Alerts]
@@ -3500,6 +6183,24 @@ components:
             minimum: 1
             maximum: 500
           description: Maximum results to return (default 100).
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower ledger bound for the flat=true feed; must not exceed to.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
+        - name: to
+          in: query
+          required: false
+          description: Inclusive upper ledger bound for the flat=true feed; must not precede from.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 4294967295
       responses:
         "200":
           description: Alert groups (or raw alerts when flat=true)
@@ -3521,6 +6222,596 @@ components:
                     description: Present when flat=true.
                   next_cursor:
                     type: string
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/counts:
+    get:
+      tags: [Alerts]
+      summary: Get alert counts broken down by state
+      description: Returns counts of open, acknowledged, snoozed, and resolved alerts.
+      operationId: getAlertCounts
+      parameters:
+        - name: contract_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional contract ID filter.
+        - $ref: "#/components/parameters/NetworkParam"
+      responses:
+        "200":
+          description: Counts of alerts by state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counts]
+                properties:
+                  counts:
+                    type: object
+                    properties:
+                      open:
+                        type: integer
+                      acknowledged:
+                        type: integer
+                      snoozed:
+                        type: integer
+                      resolved:
+                        type: integer
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/{id}/ack:
+    post:
+      tags: [Alerts]
+      summary: Acknowledge an alert
+      description: Transitions an alert from open or snoozed to acknowledged.
+      operationId: acknowledgeAlert
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Alert ID
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractAlert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/{id}/snooze:
+    post:
+      tags: [Alerts]
+      summary: Snooze an alert
+      description: Snoozes an alert for a specified duration, suppressing notifications until the snooze expires.
+      operationId: snoozeAlert
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Alert ID
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                duration:
+                  type: string
+                  example: "2h"
+                duration_seconds:
+                  type: integer
+                  example: 7200
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractAlert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/alerts/{id}/resolve:
+    post:
+      tags: [Alerts]
+      summary: Resolve an alert
+      description: Marks an alert as resolved.
+      operationId: resolveAlert
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Alert ID
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractAlert"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/maintenance-windows:
+    get:
+      tags: [Maintenance]
+      summary: List maintenance windows
+      description: Returns scheduled maintenance windows, optionally filtered by scope or target ID.
+      operationId: listMaintenanceWindows
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [global, contract, group]
+          description: Scope filter
+        - name: target_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Target ID filter
+      responses:
+        "200":
+          description: List of maintenance windows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [maintenance_windows]
+                properties:
+                  maintenance_windows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MaintenanceWindow"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Maintenance]
+      summary: Create a maintenance window
+      description: Creates a new maintenance window during which alert notifications are suppressed.
+      operationId: createMaintenanceWindow
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMaintenanceWindowRequest"
+      responses:
+        "201":
+          description: Maintenance window created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/maintenance-windows/{id}:
+    get:
+      tags: [Maintenance]
+      summary: Get a maintenance window by ID
+      operationId: getMaintenanceWindow
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Maintenance window ID
+      responses:
+        "200":
+          description: Maintenance window details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindow"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Maintenance]
+      summary: Update a maintenance window
+      operationId: updateMaintenanceWindow
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Maintenance window ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMaintenanceWindowRequest"
+      responses:
+        "200":
+          description: Updated maintenance window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceWindow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Maintenance]
+      summary: Delete a maintenance window
+      operationId: deleteMaintenanceWindow
+      security:
+        - ApiKeyAuth: []
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Maintenance window ID
+      responses:
+        "204":
+          description: Maintenance window deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/escalation-policies:
+    get:
+      tags: [Alerts]
+      summary: List alert escalation policies
+      operationId: listEscalationPolicies
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - SessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: List of escalation policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [policies, next_cursor]
+                properties:
+                  policies:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EscalationPolicy"
+                  next_cursor:
+                    type: string
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Alerts]
+      summary: Create an alert escalation policy
+      operationId: createEscalationPolicy
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEscalationPolicyRequest"
+      responses:
+        "201":
+          description: Escalation policy created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationPolicy"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/escalation-policies/{id}:
+    get:
+      tags: [Alerts]
+      summary: Get an escalation policy by ID
+      operationId: getEscalationPolicy
+      security:
+        - ApiKeyAuth: [read:contracts]
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Escalation policy details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationPolicy"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Alerts]
+      summary: Update an escalation policy
+      operationId: updateEscalationPolicy
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEscalationPolicyRequest"
+      responses:
+        "200":
+          description: Updated escalation policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationPolicy"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Alerts]
+      summary: Delete an escalation policy
+      operationId: deleteEscalationPolicy
+      security:
+        - ApiKeyAuth: [write:contracts]
+        - SessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Escalation policy deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenRole"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/reports/subscriptions:
+    post:
+      tags: [Reports]
+      summary: Subscribe to an email digest
+      operationId: createReportSubscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, frequency]
+              properties:
+                email:
+                  type: string
+                  format: email
+                frequency:
+                  type: string
+                  enum: [daily, weekly]
+                day_of_week:
+                  type: integer
+                  minimum: 0
+                  maximum: 6
+                  description: 0=Sunday..6=Saturday; weekly digests only.
+      responses:
+        "201":
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSubscription"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [Reports]
+      summary: List a subscriber's digest subscriptions
+      operationId: listReportSubscriptions
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Active subscriptions for the email
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subscriptions]
+                properties:
+                  subscriptions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportSubscription"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/reports/subscriptions/{id}:
+    delete:
+      tags: [Reports]
+      summary: Delete a digest subscription
+      operationId: deleteReportSubscription
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Subscription removed
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/reports/unsubscribe:
+    get:
+      tags: [Reports]
+      summary: One-click unsubscribe from digest emails
+      operationId: unsubscribeReport
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Unsubscribed
+          content:
+            text/plain:
+              schema:
+                type: string
         "422":
           $ref: "#/components/responses/InvalidInput"
         "500":
@@ -3604,6 +6895,13 @@ components:
             minimum: 1
             maximum: 24
           description: Number of trailing months to include (default 12).
+        - name: through_month
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-[0-9]{2}$"
+          description: Inclusive YYYY-MM month to end the history window at.
       responses:
         "200":
           description: Monthly SLA history
@@ -3667,26 +6965,345 @@ components:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/v1/rules:
+    get:
+      tags: [Alert rules]
+      summary: List alert rules
+      description: |
+        Returns every stored rule, newest first. A rule is the source text of
+        the Sorolens rule language plus its scope (contract, network) and the
+        parsed `for` window.
+      operationId: listAlertRules
+      security:
+        - ApiKeyAuth: [read:contracts]
+      responses:
+        "200":
+          description: Rules, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AlertRule"
+        "500":
+          description: Internal error
+    post:
+      tags: [Alert rules]
+      summary: Create an alert rule
+      description: |
+        Parses and validates `source` before storing it, so a malformed rule
+        can never reach the evaluator. Returns 422 with a structured
+        diagnostic (line, column, hint) when the rule does not validate, and
+        409 when an identical rule already exists.
+      operationId: createAlertRule
+      security:
+        - ApiKeyAuth: [write:contracts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, source]
+              properties:
+                name: { type: string }
+                source:
+                  type: string
+                  example: "fee_per_invocation > 0.5 XLM for 5m"
+                severity:
+                  type: string
+                  enum: [Info, Warning, Critical]
+                  default: Warning
+                contract_id: { type: string }
+                network: { type: string }
+      responses:
+        "201":
+          description: Rule created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRule"
+        "409":
+          description: An identical rule already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Rule did not validate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal error
+
+  /api/v1/rules/validate:
+    post:
+      tags: [Alert rules]
+      summary: Validate a rule without storing it
+      description: |
+        Parses and checks the rule, returning either the normalized source
+        with the metrics it references, or a structured diagnostic. Never
+        writes.
+      operationId: validateAlertRule
+      security:
+        - ApiKeyAuth: [read:contracts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                source: { type: string }
+      responses:
+        "200":
+          description: Validation outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  normalized: { type: string }
+                  metrics:
+                    type: array
+                    items: { type: string }
+                  window: { type: string }
+                  errors:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RuleDiagnostic"
+        "422":
+          description: Invalid JSON body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/rules/preview:
+    post:
+      tags: [Alert rules]
+      summary: Evaluate a rule against live metric samples
+      description: |
+        Runs the real evaluator against the contract's recent per-minute
+        metric buckets so the dashboard editor can show exactly what the
+        indexer would decide.
+      operationId: previewAlertRule
+      security:
+        - ApiKeyAuth: [write:contracts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source: { type: string }
+                contract_id: { type: string }
+                window: { type: string, example: "1h" }
+      responses:
+        "200":
+          description: Evaluation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  fired: { type: boolean }
+                  op: { type: string }
+                  value: { type: number, nullable: true }
+                  threshold: { type: number, nullable: true }
+                  reason: { type: string }
+                  window: { type: string }
+                  evaluated_at: { type: string, format: date-time }
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: { type: string, format: date-time }
+                        value: { type: number, nullable: true }
+                        fired: { type: boolean }
+                  errors:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RuleDiagnostic"
+        "422":
+          description: Invalid JSON body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Internal error
+
+  /api/v1/rules/metrics:
+    get:
+      tags: [Alert rules]
+      summary: Rule metric catalog
+      description: |
+        Every metric the rule language understands, with its unit and a short
+        description, plus the aggregation functions and valid network names.
+        The dashboard editor uses this for autocomplete and unit hints.
+      operationId: listRuleMetrics
+      security:
+        - ApiKeyAuth: [read:contracts]
+      responses:
+        "200":
+          description: Metric catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metrics:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        unit: { type: string }
+                        description: { type: string }
+                  aggregations:
+                    type: array
+                    items: { type: string }
+                  networks:
+                    type: array
+                    items: { type: string }
+
+  /api/v1/rules/library:
+    get:
+      tags: [Alert rules]
+      summary: Curated sample rules
+      description: |
+        A small library of example rules that are guaranteed to validate.
+        The dashboard offers them as starting points in the editor.
+      operationId: listRuleLibrary
+      security:
+        - ApiKeyAuth: [read:contracts]
+      responses:
+        "200":
+          description: Sample rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        description: { type: string }
+                        severity: { type: string }
+                        source: { type: string }
+
+  /api/v1/rules/{id}:
+    patch:
+      tags: [Alert rules]
+      summary: Enable or pause a rule
+      operationId: setAlertRuleEnabled
+      security:
+        - ApiKeyAuth: [write:contracts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Updated rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRule"
+        "404":
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags: [Alert rules]
+      summary: Delete a rule
+      operationId: deleteAlertRule
+      security:
+        - ApiKeyAuth: [write:contracts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "204":
+          description: Rule deleted
+        "404":
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+
 
 components:
   securitySchemes:
     ApiKeyAuth:
       type: http
       scheme: bearer
-      description: "Scoped API key. Send as `Authorization: Bearer <token>` (or `X-API-Key`)."
+      description: |
+        Scoped API key. Send as `Authorization: Bearer <token>` (or `X-API-Key`).
+
+        A key may carry two optional allowlists (issue #793). `allowed_cidrs`
+        restricts the source network; the client address is the direct peer,
+        or the `X-Forwarded-For` entry when the peer is listed in the server's
+        `TRUSTED_PROXIES`. `allowed_origins` restricts browser use: when the
+        request carries an `Origin` header it must match one of the listed
+        origins exactly. A request without an `Origin` header is not a browser
+        cross-origin request and is unaffected. Use outside either list is
+        rejected with `403` and error code `API_KEY_RESTRICTED`; an empty list
+        means unrestricted.
+    SessionAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Workspace session token minted by POST /api/v1/auth/session
+        (`Authorization: Bearer sls_...`). Establishes the caller's user and
+        role; the token is HMAC-signed and expires at the returned
+        `expires_at`.
     RoleAuth:
       type: apiKey
       in: header
       name: X-User-ID
+      deprecated: true
       description: |
-        Role-based auth. Resolve a user identity from one of
-        X-User-ID, X-GitHub-Login, X-User-Sub, or X-GitHub-ID and enforce the
-        minimum role declared next to this security scheme.
+        Deprecated and ignored (issue #518). Role is derived from the verified
+        session token or user-bound API key instead of request headers.
     IdentityHeaderAuth:
       type: apiKey
       in: header
       name: X-User-ID
-      description: Watchlist endpoints read the user ID from X-User-ID.
+      deprecated: true
+      description: |
+        Deprecated and ignored (issue #518). Watchlist, group, note and label
+        endpoints require a session token or user-bound API key.
 
   parameters:
     ContractID:
@@ -3720,6 +7337,16 @@ components:
         type: string
         enum: [testnet, mainnet, futurenet, standalone]
       description: Network filter; empty means all networks.
+    FailureCategoryParam:
+      name: failure_category
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/FailureCategory"
+      description: >-
+        Show only failed invocations of this category (case-insensitive).
+        Invocations indexed before failure classification existed have no
+        category and never match. An unknown value returns 422.
     TagParam:
       name: tag
       in: query
@@ -3747,6 +7374,23 @@ components:
       schema:
         type: string
       description: Caller user ID.
+    GroupID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Group ID.
+
+    NoteID:
+      name: noteID
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Contract note ID.
     WatchlistContractID:
       name: contractId
       in: path
@@ -3802,7 +7446,6 @@ components:
       schema:
         type: string
       description: Opaque alert cursor from a previous page's next_cursor.
-
 
   headers:
     XCache:
@@ -3872,6 +7515,104 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    Integration:
+      type: object
+      description: A notification integration surfaced on the web Integrations page (issue #612).
+      required: [id, name, description, install_url, setup_steps, configured]
+      properties:
+        id:
+          type: string
+          enum: [slack, discord, telegram]
+        name:
+          type: string
+        description:
+          type: string
+        install_url:
+          type: string
+          format: uri
+        setup_steps:
+          type: array
+          items:
+            type: string
+        configured:
+          type: boolean
+          description: Whether this deployment has the environment variables needed to deliver through the integration.
+
+    ContractNote:
+      type: object
+      required: [id, contract_id, author, body, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        contract_id:
+          type: string
+        author:
+          type: string
+          description: |
+            Identity that wrote the note (X-User-ID). Only that identity may
+            rewrite or delete it.
+        body:
+          type: string
+          maxLength: 8192
+          description: |
+            Markdown source. Raw HTML is escaped rather than interpreted when
+            the note is rendered.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ContractNoteRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: Note markdown. A whitespace-only body is rejected.
+
+    ContractNoteList:
+      type: object
+      required: [contract_id, notes]
+      properties:
+        contract_id:
+          type: string
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractNote"
+
+    AlertRule:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        source:
+          type: string
+          description: Rule text in the Sorolens rule language.
+          example: "error_rate > 5% for 15m"
+        severity: { type: string, enum: [Info, Warning, Critical] }
+        contract_id: { type: string }
+        network: { type: string }
+        window: { type: string, example: "15m" }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    RuleDiagnostic:
+      type: object
+      description: >
+        A rule validation problem, positioned for the dashboard editor.
+      properties:
+        message: { type: string }
+        hint: { type: string }
+        line: { type: integer }
+        column: { type: integer }
+
     Error:
       type: object
       required: [error]
@@ -3943,6 +7684,74 @@ components:
           items:
             type: string
           description: User-defined tags, sorted ascending. Always present; empty when the contract has no tags.
+        backfill:
+          $ref: "#/components/schemas/ContractBackfill"
+        token:
+          $ref: "#/components/schemas/TokenMetadata"
+
+    TokenMetadata:
+      type: object
+      description: Enriched metadata for Stellar Asset Contracts (SAC) or tokens.
+      required: [asset_code, issuer, decimals, symbol, name]
+      properties:
+        asset_code:
+          type: string
+          description: Stellar asset code (e.g. USDC or native).
+        issuer:
+          type: string
+          description: Stellar asset issuer account ID (or empty for native).
+        decimals:
+          type: integer
+          format: int32
+          description: Number of decimal places (SAC deterministically uses 7).
+        symbol:
+          type: string
+          description: Token symbol.
+        name:
+          type: string
+          description: Token name or asset identifier.
+
+    ContractBackfill:
+      type: object
+      description: >-
+        Progress of the new-contract backfill, returned by the contract detail
+        endpoint once the indexer has started it. Ledgers are scanned from
+        newest_ledger down to oldest_ledger, and a restarted indexer resumes at
+        next_ledger.
+      required: [oldest_ledger, newest_ledger, next_ledger, ledgers_total, ledgers_done, percent, started_at, updated_at, completed_at]
+      properties:
+        oldest_ledger:
+          type: integer
+          format: int64
+          description: Oldest ledger the backfill will reach.
+        newest_ledger:
+          type: integer
+          format: int64
+          description: Chain head when the backfill started.
+        next_ledger:
+          type: integer
+          format: int64
+          description: Newest ledger not scanned yet. Below oldest_ledger once finished.
+        ledgers_total:
+          type: integer
+          format: int64
+        ledgers_done:
+          type: integer
+          format: int64
+        percent:
+          type: number
+          format: double
+          description: Scanned share of the range, from 0 to 100.
+        started_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
 
     ContractTagRequest:
       type: object
@@ -3970,6 +7779,10 @@ components:
       type: object
       required: [ids, action]
       properties:
+        preview:
+          type: boolean
+          default: false
+          description: Validate and return eligible_ids and skipped_ids in request order without applying either action. Repeated IDs appear once; affected is zero.
         ids:
           type: array
           minItems: 1
@@ -4004,7 +7817,20 @@ components:
         affected:
           type: integer
           format: int64
-          description: Number of contracts actually changed (unknown IDs are ignored).
+          description: Number of contracts actually changed (unknown IDs are ignored). Always zero in preview mode.
+        preview:
+          type: boolean
+          description: Present and true for a preview response.
+        eligible_ids:
+          type: array
+          description: Existing contract IDs eligible for the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
+        skipped_ids:
+          type: array
+          description: Unknown contract IDs skipped by the action, present in preview mode. Preserves first occurrence order.
+          items:
+            type: string
 
     Event:
       type: object
@@ -4110,6 +7936,71 @@ components:
           format: int64
         application_order:
           type: integer
+        failure_category:
+          $ref: "#/components/schemas/FailureCategory"
+        failure_code:
+          type: string
+          description: >-
+            Raw error behind failure_category, kept for every failed
+            invocation: the host error as "Error(<Type>, <Code>)" (for example
+            "Error(Contract, #4)" or "Error(Budget, ExceededLimit)"), else the
+            operation result code ("INVOKE_HOST_FUNCTION_TRAPPED") or
+            transaction result code ("txSOROBAN_INVALID"), or "UNKNOWN" when
+            nothing could be decoded. Unknown enum values are kept as numbers,
+            for example "Error(#12, #3)". Omitted with failure_category.
+          example: "Error(Contract, #4)"
+
+    FailureCategory:
+      type: string
+      description: >-
+        Why a failed invocation failed, derived from the Soroban host error
+        and the InvokeHostFunction result code (see docs/failure-categories.md).
+        Set only on FAILED invocations; omitted for every other status and
+        for invocations indexed before classification existed.
+        budget_exceeded: the invocation ran out of declared resources (host
+        error type Budget, or result RESOURCE_LIMIT_EXCEEDED /
+        INSUFFICIENT_REFUNDABLE_FEE). contract_error: the contract returned
+        its own error code (type Contract). auth_failure: authorization
+        failed (type Auth). storage: a ledger entry was missing or archived
+        (type Storage, or result ENTRY_ARCHIVED). wasm_trap: the contract's
+        Wasm trapped (type WasmVm). other: anything else, including unknown
+        or undecodable errors; failure_code keeps the raw value.
+      enum: [budget_exceeded, contract_error, auth_failure, storage, wasm_trap, other]
+
+    FailureCountsByCategory:
+      type: object
+      description: Classified failures per FailureCategory. Every category is present, with 0 when it has none.
+      required: [budget_exceeded, contract_error, auth_failure, storage, wasm_trap, other]
+      properties:
+        budget_exceeded:
+          type: integer
+          format: int64
+        contract_error:
+          type: integer
+          format: int64
+        auth_failure:
+          type: integer
+          format: int64
+        storage:
+          type: integer
+          format: int64
+        wasm_trap:
+          type: integer
+          format: int64
+        other:
+          type: integer
+          format: int64
+
+    InvocationDetail:
+      allOf:
+        - $ref: "#/components/schemas/Invocation"
+        - type: object
+          required: [events]
+          properties:
+            events:
+              type: array
+              items:
+                $ref: "#/components/schemas/Event"
 
     StorageEntry:
       type: object
@@ -4170,6 +8061,87 @@ components:
           format: int64
         window_duration:
           type: string
+        resource_percentiles:
+          $ref: "#/components/schemas/ResourcePercentiles"
+
+    PercentileValues:
+      type: object
+      required: [p50, p95, p99]
+      properties:
+        p50:
+          type: number
+          format: double
+        p95:
+          type: number
+          format: double
+        p99:
+          type: number
+          format: double
+
+    ResourcePercentiles:
+      type: object
+      description: >-
+        Per-invocation resource usage percentiles over the requested window.
+        Returned by the contract stats endpoint; every value is 0 when the
+        window has no invocations.
+      required: [cpu_insn, mem_byte, fee]
+      properties:
+        cpu_insn:
+          $ref: "#/components/schemas/PercentileValues"
+        mem_byte:
+          $ref: "#/components/schemas/PercentileValues"
+        fee:
+          $ref: "#/components/schemas/PercentileValues"
+
+    ContractInvocationStats:
+      type: object
+      required: [windows]
+      properties:
+        windows:
+          type: object
+          required: ["24h", "7d", "30d"]
+          properties:
+            "24h":
+              $ref: "#/components/schemas/InvocationWindowStats"
+            "7d":
+              $ref: "#/components/schemas/InvocationWindowStats"
+            "30d":
+              $ref: "#/components/schemas/InvocationWindowStats"
+
+    InvocationWindowStats:
+      type: object
+      description: >-
+        Fees are measured in stroops, CPU in instructions, and failure_rate is
+        a ratio from 0 to 1. failures_by_category counts classified failures;
+        failed invocations indexed before classification existed count toward
+        failed_invocations only, so the categories can sum to less.
+      required: [invocation_count, failed_invocations, failure_rate, avg_fee, p95_fee, avg_cpu, p95_cpu, failures_by_category]
+      properties:
+        invocation_count:
+          type: integer
+          format: int64
+        failed_invocations:
+          type: integer
+          format: int64
+        failure_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        avg_fee:
+          type: number
+          format: double
+        p95_fee:
+          type: number
+          format: double
+        avg_cpu:
+          type: number
+          format: double
+        p95_cpu:
+          type: number
+          format: double
+        failures_by_category:
+          $ref: "#/components/schemas/FailureCountsByCategory"
 
     ForecastPoint:
       type: object
@@ -4229,6 +8201,20 @@ components:
           nullable: true
           type: object
 
+    Session:
+      type: object
+      required: [user_id, token, expires_at]
+      properties:
+        user_id:
+          type: string
+          description: Server-minted workspace user ID.
+        token:
+          type: string
+          description: HMAC-signed bearer token, valid until expires_at.
+        expires_at:
+          type: string
+          format: date-time
+
     APIKey:
       type: object
       required: [id, name, key_prefix, scopes, created_at, last_used_at, revoked_at]
@@ -4239,6 +8225,10 @@ components:
           type: string
         key_prefix:
           type: string
+        user_id:
+          type: string
+          nullable: true
+          description: User this key acts as. Null for scope-only keys.
         scopes:
           type: array
           items:
@@ -4254,6 +8244,112 @@ components:
           type: string
           format: date-time
           nullable: true
+        rotated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the key's secret was last rotated in place.
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the key expires, or null if it does not expire.
+        monthly_quota:
+          type: integer
+          nullable: true
+          description: Monthly request quota, or null if unmetered.
+        allowed_cidrs:
+          type: array
+          items:
+            type: string
+          description: |
+            Source networks allowed to use this key, as normalized CIDR ranges
+            (a bare IP is stored as `/32` or `/128`). Empty means any address.
+            Requests from outside the list are rejected with `403` and error
+            code `API_KEY_RESTRICTED`.
+        allowed_origins:
+          type: array
+          items:
+            type: string
+          description: |
+            Browser Origins allowed to use this key. Empty means any origin. A
+            request whose `Origin` header is not listed is rejected with `403`
+            and error code `API_KEY_RESTRICTED`.
+
+    UsageTimelinePoint:
+      type: object
+      required: [date, total_requests, by_group]
+      properties:
+        date:
+          type: string
+          example: "2026-11-20"
+        total_requests:
+          type: integer
+          format: int64
+          example: 125
+        by_group:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+    KeyUsageSummary:
+      type: object
+      required: [key_id, from, to, total_requests, by_group, timeline, month_used]
+      properties:
+        key_id:
+          type: string
+          example: "key_01h7..."
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        total_requests:
+          type: integer
+          format: int64
+          example: 1540
+        by_group:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        timeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageTimelinePoint"
+        monthly_quota:
+          type: integer
+          nullable: true
+          example: 50000
+        month_used:
+          type: integer
+          format: int64
+          example: 1540
+        month_remaining:
+          type: integer
+          format: int64
+          nullable: true
+          example: 48460
+
+    ReportSubscription:
+      type: object
+      required: [id, email, frequency, day_of_week, created_at]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        frequency:
+          type: string
+          enum: [daily, weekly]
+        day_of_week:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
 
     Watchlist:
       type: object
@@ -4280,6 +8376,55 @@ components:
       properties:
         in_watchlist:
           type: boolean
+
+    WatchedAccount:
+      type: object
+      required: [account_id, discovered_count, created_at]
+      properties:
+        account_id:
+          type: string
+          description: Stellar account ID (56 chars, starts with G).
+        added_by:
+          type: string
+          description: Actor that registered the account; empty when seeded internally.
+        discovered_count:
+          type: integer
+          format: int64
+          description: Contracts deployed by this account that the indexer has tracked.
+        created_at:
+          type: string
+          format: date-time
+
+    AuditEvent:
+      type: object
+      required: [id, action, status, at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor:
+          type: string
+          description: Authenticated actor (API key label or role identity); empty for anonymous requests.
+        action:
+          type: string
+          description: Method and route pattern, e.g. "POST /api/v1/contracts".
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        ip:
+          type: string
+        user_agent:
+          type: string
+        request_body_hash:
+          type: string
+          description: SHA-256 hex of the request body; never the body itself.
+        status:
+          type: integer
+          description: HTTP response status returned for the request.
+        at:
+          type: string
+          format: date-time
 
     WatchdogStats:
       type: object
@@ -4308,6 +8453,9 @@ components:
       type: object
       required: [contract_id, severity, message, ledger, tx_hash, timestamp]
       properties:
+        id:
+          type: integer
+          format: int64
         contract_id:
           type: string
         severity:
@@ -4321,6 +8469,217 @@ components:
         tx_hash:
           type: string
         timestamp:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [open, acknowledged, snoozed, resolved]
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledged_by:
+          type: string
+        snoozed_until:
+          type: string
+          format: date-time
+          nullable: true
+        snoozed_at:
+          type: string
+          format: date-time
+          nullable: true
+        snoozed_by:
+          type: string
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolved_by:
+          type: string
+        maintenance_window_id:
+          type: integer
+          format: int64
+          nullable: true
+
+    MaintenanceWindow:
+      type: object
+      required: [id, name, scope, start_time, end_time, timezone, recurrence, suppress_notifications]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [global, contract, group]
+        target_id:
+          type: string
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+        recurrence:
+          type: string
+          enum: [none, daily, weekly]
+        suppress_notifications:
+          type: boolean
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateMaintenanceWindowRequest:
+      type: object
+      required: [name, start_time, end_time]
+      properties:
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [global, contract, group]
+          default: global
+        target_id:
+          type: string
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+          default: UTC
+        recurrence:
+          type: string
+          enum: [none, daily, weekly]
+          default: none
+        suppress_notifications:
+          type: boolean
+          default: true
+
+    UpdateMaintenanceWindowRequest:
+      type: object
+      required: [name, start_time, end_time]
+      properties:
+        name:
+          type: string
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+          default: UTC
+        recurrence:
+          type: string
+          enum: [none, daily, weekly]
+          default: none
+        suppress_notifications:
+          type: boolean
+          default: true
+
+    EscalationStep:
+      type: object
+      required: [order, channel, recipients, delay_mins]
+      properties:
+        order:
+          type: integer
+          minimum: 1
+        channel:
+          type: string
+          description: Delivery channel (e.g. email, slack, pagerduty).
+        recipients:
+          type: array
+          items:
+            type: string
+          description: List of recipient addresses or identifiers for this step.
+        delay_mins:
+          type: integer
+          minimum: 0
+          description: Minutes to wait before escalating to the next step.
+
+    EscalationPolicy:
+      type: object
+      required: [id, name, steps, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/EscalationStep"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateEscalationPolicyRequest:
+      type: object
+      required: [name, steps]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        steps:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/EscalationStep"
+
+    TTLOperation:
+      type: object
+      required: [id, contract_id, network, tx_hash, ledger, ledger_closed_at, op_type, key_xdr, inserted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        contract_id:
+          type: string
+        network:
+          type: string
+          enum: [mainnet, testnet, futurenet, standalone]
+        tx_hash:
+          type: string
+        ledger:
+          type: integer
+          format: int64
+        ledger_closed_at:
+          type: string
+          format: date-time
+        op_type:
+          type: string
+          enum: [extend_ttl, restore_footprint]
+        key_xdr:
+          type: string
+          description: Base64-encoded LedgerKey XDR identifying the storage entry.
+        old_live_ledger:
+          type: integer
+          format: int64
+          nullable: true
+          description: Live-until ledger before the operation (null for restores).
+        new_live_ledger:
+          type: integer
+          format: int64
+          nullable: true
+          description: Live-until ledger after the operation.
+        inserted_at:
           type: string
           format: date-time
 
@@ -4458,6 +8817,10 @@ components:
         added_at:
           type: string
           format: date-time
+        backfill:
+          $ref: "#/components/schemas/ContractBackfill"
+        token:
+          $ref: "#/components/schemas/TokenMetadata"
 
     V2Event:
       type: object
@@ -4610,6 +8973,9 @@ components:
         total_storage_entries:
           type: integer
           format: int64
+        approximate:
+          type: boolean
+          description: True when large table counts are estimated rather than exact.
 
     V2ContractRate:
       type: object
@@ -4965,58 +9331,6 @@ components:
               type: boolean
               description: Present and true only when storage hit the 1000-entry cap.
 
-    APIKey:
-      type: object
-      required: [id, name, key_prefix, scopes, created_at, last_used_at, revoked_at]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        key_prefix:
-          type: string
-        scopes:
-          type: array
-          items:
-            type: string
-        created_at:
-          type: string
-          format: date-time
-        last_used_at:
-          type: string
-          format: date-time
-          nullable: true
-        revoked_at:
-          type: string
-          format: date-time
-          nullable: true
-
-    Watchlist:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/WatchlistItem"
-
-    WatchlistItem:
-      type: object
-      required: [contract_id, added_at]
-      properties:
-        contract_id:
-          type: string
-        added_at:
-          type: string
-          format: date-time
-
-    InWatchlist:
-      type: object
-      required: [in_watchlist]
-      properties:
-        in_watchlist:
-          type: boolean
-
     Group:
       type: object
       required: [id, owner_id, name, created_at]
@@ -5121,29 +9435,6 @@ components:
       properties:
         deleted:
           type: boolean
-
-    WatchdogStats:
-      type: object
-      required: [total_monitored, healthy, degraded, unresponsive, total_alerts, critical_alerts]
-      properties:
-        total_monitored:
-          type: integer
-          format: int64
-        healthy:
-          type: integer
-          format: int64
-        degraded:
-          type: integer
-          format: int64
-        unresponsive:
-          type: integer
-          format: int64
-        total_alerts:
-          type: integer
-          format: int64
-        critical_alerts:
-          type: integer
-          format: int64
 
     FailedEvent:
       type: object
@@ -5358,6 +9649,33 @@ components:
           type: string
           format: date-time
 
+    ContractVersion:
+      type: object
+      description: One Wasm hash a contract has run (issue #276).
+      required: [id, contract_id, wasm_hash, first_seen_ledger, recorded_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        contract_id:
+          type: string
+        wasm_hash:
+          type: string
+          description: Wasm hash (hex).
+        first_seen_ledger:
+          type: integer
+          format: int64
+          description: Ledger at which this hash was first observed.
+        tx_hash:
+          type: string
+          description: Transaction that installed the hash, when known.
+        verified_source_ref:
+          type: string
+          description: Verified source reference, when the hash has been verified.
+        recorded_at:
+          type: string
+          format: date-time
+
     HealthScore:
       type: object
       required: [contract_id, score, components, computed_at]
@@ -5383,6 +9701,20 @@ components:
         computed_at:
           type: string
           format: date-time
+        history:
+          type: array
+          description: Recorded hourly snapshots, oldest first. Included when history_limit or history_since is requested.
+          items:
+            type: object
+            required: [computed_at, score]
+            properties:
+              computed_at:
+                type: string
+                format: date-time
+              score:
+                type: integer
+                minimum: 0
+                maximum: 100
 
     ContractSummary:
       type: object
@@ -5445,6 +9777,63 @@ components:
                 type: string
               count:
                 type: integer
+
+    ContractEventSchemasResponse:
+      type: object
+      required: [contract_id, event_schemas]
+      properties:
+        contract_id:
+          type: string
+        event_schemas:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractEventSchema"
+        declared_spec:
+          type: object
+          description: Declared SEP-48 interface spec if available.
+
+    ContractEventSchema:
+      type: object
+      required: [contract_id, event_name, topic_arity, topic_types, value_shape, observed_shapes, first_seen_ledger, last_seen_ledger, updated_at]
+      properties:
+        contract_id:
+          type: string
+        event_name:
+          type: string
+        topic_arity:
+          type: integer
+        topic_types:
+          type: array
+          items:
+            type: string
+        value_shape:
+          type: string
+        observed_shapes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObservedShape"
+        first_seen_ledger:
+          type: integer
+        last_seen_ledger:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+
+    ObservedShape:
+      type: object
+      required: [topic_arity, topic_types, value_type, count]
+      properties:
+        topic_arity:
+          type: integer
+        topic_types:
+          type: array
+          items:
+            type: string
+        value_type:
+          type: string
+        count:
+          type: integer
 
     ContractSpec:
       type: object
@@ -5567,6 +9956,19 @@ components:
         health_score:
           type: integer
           nullable: true
+        health_components:
+          type: object
+          description: Latest component scores. Omitted when health has not yet been computed.
+          required: [uptime, error_rate, performance, storage_ttl]
+          properties:
+            uptime:
+              type: integer
+            error_rate:
+              type: integer
+            performance:
+              type: integer
+            storage_ttl:
+              type: integer
         last_synced_ledger:
           type: integer
           format: int64
@@ -5608,6 +10010,48 @@ components:
         severity_filter:
           type: string
           enum: [Info, Warning, Critical]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    WebhookDelivery:
+      type: object
+      description: One webhook delivery attempt for an alert subscription (issue #828).
+      required: [id, subscription_id, attempt_number, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        subscription_id:
+          type: string
+        attempt_number:
+          type: integer
+        status:
+          type: string
+          enum: [pending, delivered, failed]
+        signed_payload:
+          type: object
+          description: The JSONB body sent (or to be sent) to the webhook URL.
+          nullable: true
+        response_status:
+          type: integer
+          nullable: true
+          description: HTTP status code returned by the destination.
+        response_body:
+          type: string
+          nullable: true
+          description: Response body from the destination (truncated at 4 KiB).
+        last_error:
+          type: string
+          nullable: true
+          description: Last transport-level error (network timeout, DNS failure, etc.).
+        next_retry_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the delivery will next be retried; null if no retry scheduled.
         created_at:
           type: string
           format: date-time

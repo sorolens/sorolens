@@ -3,9 +3,11 @@ package handler_test
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sorolens/sorolens/apps/api/internal/store"
@@ -23,7 +25,7 @@ func groupRequest(t *testing.T, srv http.Handler, method, path, body string) *ht
 	}
 	req := httptest.NewRequest(method, path, reader)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-User-ID", groupUser)
+	req = withTestIdentity(req, groupUser)
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 	return w
@@ -195,6 +197,88 @@ func TestGroupCRUDAndMembership(t *testing.T) {
 	}
 }
 
+func TestGetGroupMembershipCSV(t *testing.T) {
+	ctx := context.Background()
+	ms := store.NewMockStore()
+	for _, c := range []store.Contract{
+		{ID: "CONTRACT_A", Network: "testnet", Label: "Alpha, \"quoted\"\nline", Status: "active"},
+		{ID: "CONTRACT_B", Network: "mainnet", Label: "Beta", Status: "active"},
+	} {
+		if err := ms.UpsertContract(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := newTestHandler(ms, true, true)
+	groupID := createGroup(t, srv, "Protocol Core")
+	for _, id := range []string{"CONTRACT_A", "CONTRACT_B"} {
+		if w := groupRequest(t, srv, http.MethodPost, "/api/v1/groups/"+groupID+"/contracts", `{"contract_id":"`+id+`"}`); w.Code != http.StatusCreated {
+			t.Fatalf("add %s: got %d (%s)", id, w.Code, w.Body.String())
+		}
+	}
+
+	w := groupRequest(t, srv, http.MethodGet, "/api/v1/groups/"+groupID+"?format=csv", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("csv group: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != "text/csv; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want text/csv; charset=utf-8", got)
+	}
+	records, err := csv.NewReader(strings.NewReader(w.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("parse csv: %v\n%s", err, w.Body.String())
+	}
+	wantHeader := []string{"group_id", "group_name", "contract_id", "network", "label", "status", "health_score", "last_activity_at"}
+	if len(records) == 0 || strings.Join(records[0], "|") != strings.Join(wantHeader, "|") {
+		t.Fatalf("header = %v, want %v", records[0], wantHeader)
+	}
+	if len(records) != 3 {
+		t.Fatalf("rows = %d, want header + 2 contracts", len(records))
+	}
+	byContract := map[string][]string{}
+	for _, row := range records[1:] {
+		byContract[row[2]] = row
+	}
+	alpha := byContract["CONTRACT_A"]
+	if alpha == nil {
+		t.Fatalf("missing CONTRACT_A row: %v", records)
+	}
+	if alpha[0] != groupID || alpha[1] != "Protocol Core" || alpha[4] != "Alpha, \"quoted\"\nline" {
+		t.Errorf("CONTRACT_A row = %v", alpha)
+	}
+	if beta := byContract["CONTRACT_B"]; beta == nil || beta[3] != "mainnet" || beta[4] != "Beta" {
+		t.Errorf("CONTRACT_B row = %v", beta)
+	}
+
+	// Accept header negotiates the same format without a query string.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/groups/"+groupID, nil)
+	req.Header.Set("Accept", "text/csv")
+	req = withTestIdentity(req, groupUser)
+	aw := httptest.NewRecorder()
+	srv.ServeHTTP(aw, req)
+	if aw.Code != http.StatusOK || aw.Header().Get("Content-Type") != "text/csv; charset=utf-8" {
+		t.Fatalf("Accept csv: code=%d type=%q body=%s", aw.Code, aw.Header().Get("Content-Type"), aw.Body.String())
+	}
+
+	// An empty group still returns the stable header row.
+	emptyID := createGroup(t, srv, "Empty CSV")
+	ew := groupRequest(t, srv, http.MethodGet, "/api/v1/groups/"+emptyID+"?format=csv", "")
+	if ew.Code != http.StatusOK {
+		t.Fatalf("empty csv: want 200, got %d (%s)", ew.Code, ew.Body.String())
+	}
+	emptyRecords, err := csv.NewReader(strings.NewReader(ew.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("parse empty csv: %v", err)
+	}
+	if len(emptyRecords) != 1 || strings.Join(emptyRecords[0], "|") != strings.Join(wantHeader, "|") {
+		t.Fatalf("empty csv records = %v, want header only", emptyRecords)
+	}
+
+	bad := groupRequest(t, srv, http.MethodGet, "/api/v1/groups/"+groupID+"?format=xml", "")
+	if bad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid format: want 422, got %d (%s)", bad.Code, bad.Body.String())
+	}
+}
+
 func TestGroupStatsEndpoint(t *testing.T) {
 	ctx := context.Background()
 	ms := store.NewMockStore()
@@ -250,7 +334,7 @@ func TestGroupRoutesScopedToOwner(t *testing.T) {
 	groupID := createGroup(t, srv, "Mine")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/groups/"+groupID, nil)
-	req.Header.Set("X-User-ID", "someone_else")
+	req = withTestIdentity(req, "someone_else")
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 
@@ -260,7 +344,7 @@ func TestGroupRoutesScopedToOwner(t *testing.T) {
 
 	// A malformed group ID is also a clean 404.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/groups/not-a-uuid", nil)
-	req.Header.Set("X-User-ID", groupUser)
+	req = withTestIdentity(req, groupUser)
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {

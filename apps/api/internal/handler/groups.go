@@ -1,9 +1,14 @@
 package handler
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -45,6 +50,17 @@ type groupContractResponse struct {
 type groupDetailResponse struct {
 	groupResponse
 	Contracts []groupContractResponse `json:"contracts"`
+}
+
+var groupMembershipCSVHeader = []string{
+	"group_id",
+	"group_name",
+	"contract_id",
+	"network",
+	"label",
+	"status",
+	"health_score",
+	"last_activity_at",
 }
 
 type groupDeletedResponse struct {
@@ -94,7 +110,7 @@ func groupContractFromStore(c store.GroupContract) groupContractResponse {
 func requireGroupUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	userID := getUserID(r)
 	if userID == "" {
-		writeError(w, r, http.StatusUnauthorized, CodeInvalidInput, "X-User-ID header is required")
+		writeError(w, r, http.StatusUnauthorized, CodeInvalidInput, "authentication required: present a session token or user-bound API key")
 		return "", false
 	}
 	return userID, true
@@ -184,7 +200,7 @@ func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	for i, s := range summaries {
 		resp[i] = groupSummaryResponse{
 			groupResponse: groupFromStore(s.Group),
-			Stats:         groupStatsFromStore(store.GroupStats{
+			Stats: groupStatsFromStore(store.GroupStats{
 				GroupID:            s.ID,
 				ContractCount:      s.ContractCount,
 				EventCount:         s.EventCount,
@@ -197,11 +213,72 @@ func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"groups": resp})
 }
 
+// groupDetailFormat negotiates the GET /groups/{id} representation. The
+// explicit ?format= query wins; otherwise Accept: text/csv selects CSV and
+// everything else keeps the JSON response.
+func groupDetailFormat(r *http.Request) (string, bool) {
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/csv") {
+			return "csv", true
+		}
+		return "json", true
+	}
+	switch format {
+	case "json", "csv":
+		return format, true
+	default:
+		return "", false
+	}
+}
+
+func renderGroupMembershipCSV(g store.Group, contracts []store.GroupContract) ([]byte, error) {
+	var buf bytes.Buffer
+	cw := csv.NewWriter(&buf)
+	if err := cw.Write(groupMembershipCSVHeader); err != nil {
+		return nil, err
+	}
+	for _, c := range contracts {
+		health := ""
+		if c.HealthScore != nil {
+			health = strconv.FormatInt(int64(*c.HealthScore), 10)
+		}
+		lastActivity := ""
+		if c.LastActivityAt != nil {
+			lastActivity = c.LastActivityAt.UTC().Format(time.RFC3339)
+		}
+		if err := cw.Write([]string{
+			g.ID,
+			g.Name,
+			c.ContractID,
+			c.Network,
+			c.Label,
+			c.Status,
+			health,
+			lastActivity,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 // GetGroup handles GET /api/v1/groups/{id}. It returns the group together with
-// its member contracts and their per-contract health/activity signals.
+// its member contracts and their per-contract health/activity signals. A
+// caller can negotiate CSV with ?format=csv or Accept: text/csv to download
+// the same membership as a spreadsheet-safe table.
 func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	userID, ok := requireGroupUser(w, r)
 	if !ok {
+		return
+	}
+	format, ok := groupDetailFormat(r)
+	if !ok {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "format must be one of: json, csv")
 		return
 	}
 	groupID := chi.URLParam(r, "id")
@@ -223,6 +300,21 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Logger.Error("list group contracts", "err", err, "group_id", groupID)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to fetch group contracts")
+		return
+	}
+
+	if format == "csv" {
+		body, err := renderGroupMembershipCSV(g, contracts)
+		if err != nil {
+			h.Logger.Error("render group membership csv", "err", err, "group_id", groupID)
+			writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to render group membership CSV")
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "group-"+groupID+"-members.csv"))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
 		return
 	}
 

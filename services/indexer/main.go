@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,37 +12,59 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/sorolens/sorolens/services/indexer/internal/coordinator"
+	"github.com/sorolens/sorolens/services/indexer/internal/expiryalert"
+	"github.com/sorolens/sorolens/services/indexer/internal/lock"
 	"github.com/sorolens/sorolens/services/indexer/internal/metrics"
+	"github.com/sorolens/sorolens/services/indexer/internal/pgstore"
 	"github.com/sorolens/sorolens/services/indexer/internal/poller"
+	"github.com/sorolens/sorolens/services/indexer/internal/rulesengine"
+	"github.com/sorolens/sorolens/services/indexer/internal/scval"
 	"github.com/sorolens/sorolens/services/indexer/internal/watchdog"
+)
+
+// Set by the image build through Go linker flags.
+var (
+	version = "dev"
+	gitSHA  = "dev"
+	builtAt = "dev"
 )
 
 func main() {
 	defer reportPanic()
+
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Printf("sorolens-indexer %s (%s, %s)\n", version, gitSHA, builtAt)
+		return
+	}
 
 	tp, _ := poller.InitTracer()
 	if tp != nil {
 		defer tp.Shutdown(context.Background())
 	}
 
-	mode := flag.String("mode", "once", "Run mode: once or continuous")
+	mode := flag.String("mode", "once", "Run mode: once, continuous, or import (history from Hubble; needs -tags hubble)")
 	maxDuration := flag.Duration("max-duration", 270*time.Second, "Maximum duration for a single pass (once mode)")
 	pollInterval := flag.Duration("poll-interval", 5*time.Minute, "Sleep between passes (continuous mode)")
 	ledgerWindow := flag.Uint("ledger-window", 120960, "Ledger window per getEvents call")
-	metricsAddr := flag.String("metrics-addr", envString("INDEXER_METRICS_ADDR", ":9100"), "Address for the Prometheus /metrics HTTP server (empty disables it)")
-	workers := envInt("INDEXER_WORKERS", runtime.GOMAXPROCS(0))
+	backfillWindow := flag.Uint("backfill-window", uint(envInt("INDEXER_BACKFILL_WINDOW", int(poller.DefaultBackfillWindow))), "Ledgers scanned per new-contract backfill step")
+	metricsAddr := flag.String("metrics-addr", envString("INDEXER_METRICS_ADDR", ":9100"), "Address for the Prometheus /metrics, /healthz and /readyz HTTP server (empty disables it)")
+	redisURL := flag.String("redis-url", envString("REDIS_URL", "redis://localhost:6379"), "Redis URL for the run lock (empty disables locking, falls back to stub)")
+	// INDEXER_CONCURRENCY (or the older INDEXER_WORKERS) is how many contracts
+	// one pass indexes concurrently; defaults to the number of usable CPUs.
+	concurrency := flag.Int("concurrency", envInt("INDEXER_CONCURRENCY", envInt("INDEXER_WORKERS", runtime.GOMAXPROCS(0))), "Bounded worker pool concurrency for contract processing")
+	workers := *concurrency
 	// Sharded topology (issue #272). The default role preserves the original
 	// single-process behaviour: index every contract in this process.
 	role := flag.String("role", envString("INDEXER_ROLE", "all"), "Role: all, coordinator, or worker")
 	shardCount := flag.Int("shard-count", envInt("INDEXER_SHARD_COUNT", coordinator.DefaultShardCount), "Number of shards contracts are spread across")
 	workerID := flag.String("worker-id", envString("INDEXER_WORKER_ID", ""), "Unique id for this process (required for coordinator and worker roles)")
-	shardStoreKind := flag.String("shard-store", envString("INDEXER_SHARD_STORE", ""), "Shard store backend: memory (single node only)")
+	shardStoreKind := flag.String("shard-store", envString("INDEXER_SHARD_STORE", ""), "Shard store backend: postgres (shared) or memory (single node only)")
+	importOpts := registerImportFlags(flag.CommandLine)
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
@@ -62,47 +85,89 @@ func main() {
 		}
 	}
 
+	log.Info("indexer build", "version", version, "git_sha", gitSHA, "built_at", builtAt)
+
 	cfg := poller.Config{
 		Workers:              workers,
+		Concurrency:          *concurrency,
 		LedgerWindow:         uint32(*ledgerWindow),
+		BackfillWindow:       uint32(*backfillWindow),
 		PollInterval:         *pollInterval,
 		MaxDuration:          *maxDuration,
 		AnomalyEnabled:       envBool("INDEXER_ANOMALY_ENABLED", false),
 		AnomalyLookbackHours: envInt("INDEXER_ANOMALY_LOOKBACK_HOURS", 168),
 		AnomalySigma:         envFloat("INDEXER_ANOMALY_SIGMA", 3),
 		AnomalyMinHistory:    envInt("INDEXER_ANOMALY_MIN_HISTORY", 12),
+		// On by default; set INDEXER_FN_CALL_FALLBACK=false to only trust
+		// diagnostic events for function names (issue #504).
+		DisableFnCallFallback: !envBool("INDEXER_FN_CALL_FALLBACK", true),
 	}
 
-	// Wire up real dependencies.
-	// In production, substitute the real RPC client, store, and Redis client here.
-	// See apps/api/internal/soroban and apps/api/internal/store for implementations.
-	clients := make(map[string]poller.RPCClient)
-	for _, network := range []string{"testnet", "mainnet", "futurenet"} {
-		url := os.Getenv("SOROBAN_RPC_URL_" + strings.ToUpper(network))
-		if url == "" {
-			continue
+	// Soroban RPC: one client per configured network (issue #499).
+	clients, err := buildRPCClients(os.Getenv)
+	if err != nil {
+		log.Error("indexer: RPC configuration", "err", err)
+		os.Exit(1)
+	}
+	for network, c := range clients {
+		log.Info("indexer: soroban rpc configured", "network", networkLabel(network), "endpoint", c.Endpoint())
+	}
+	rpcClients := make(map[string]poller.RPCClient, len(clients))
+	for network, c := range clients {
+		rpcClients[network] = c
+	}
+
+	// Postgres: the same schema the API reads (issue #500). A missing or
+	// unreachable database stops the indexer at startup.
+	st, err := pgstore.Connect(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Error("indexer: database unavailable", "err", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	// Import mode (issue #511) copies one contract's history from Hubble and
+	// exits; it never starts the poller.
+	if *mode == "import" {
+		if err := runImport(context.Background(), importOpts, importStore{st}, rpcClients, newBigQueryReader, os.Stdout, log); err != nil {
+			log.Error("indexer: history import failed", "err", err)
+			st.Close()
+			os.Exit(1)
 		}
-		clients[network] = &stubRPC{endpoint: url}
+		return
 	}
-	if len(clients) == 0 {
-		clients[""] = &stubRPC{}
-	}
-	st := &stubStore{}
-	redis := &stubRedis{}
 
-	// Wire watchdog interceptor. The stub store implements no watchdog
+	// Redis: the run lock. A missing or unreachable Redis stops the indexer
+	// at startup so two runners can never process the same ledgers.
+	var redis poller.RedisClient = &stubRedis{}
+	var redisLock *lock.Lock
+	if *redisURL != "" {
+		rl, err := lock.New(*redisURL)
+		if err != nil {
+			log.Error("indexer: redis unavailable", "err", err)
+			os.Exit(1)
+		}
+		defer rl.Close()
+		redisLock = rl
+		redis = rl
+		log.Info("indexer: redis run lock connected", "url", *redisURL)
+	}
+
+	// Wire watchdog interceptor. pgstore does not implement the watchdog
 	// surface yet, so wdStore stays nil and the interceptor no-ops; the
-	// any-assertion lights up once the real FullStore is wired here.
+	// any-assertion lights up once the store grows those methods.
 	var storeAny any = st
 	var wdStore watchdogStore
 	if ws, ok := storeAny.(watchdogStore); ok {
 		wdStore = ws
 	}
+	// WATCHDOG_ENABLED set to "true" makes the indexer record watchdog heartbeats
+	// for WATCHDOG_CONTRACT_ID while it polls.
 	watchdogEnabled := os.Getenv("WATCHDOG_ENABLED") == "true"
 	watchdogContractID := os.Getenv("WATCHDOG_CONTRACT_ID")
 
-	for k, c := range clients {
-		clients[k] = &watchdogInterceptor{
+	for k, c := range rpcClients {
+		rpcClients[k] = &watchdogInterceptor{
 			RPCClient: c,
 			store:     wdStore,
 			enabled:   watchdogEnabled,
@@ -111,14 +176,43 @@ func main() {
 		}
 	}
 
-	p := poller.NewWithRPCClients(clients, st, redis, cfg, log)
+	p := poller.NewWithRPCClients(rpcClients, st, redis, cfg, log)
+
+	// User-defined alert rules. pgstore does not implement the rule surface
+	// yet, so this stays inert until it does; a store that implements it gets
+	// rule evaluation at the end of every pass.
+	if rs, ok := any(st).(rulesengine.Store); ok {
+		p.SetRuleEvaluator(rulesengine.New(rs, log))
+	}
+
+	// Storage expiry alerting (issue #510): after every pass the indexer scans
+	// the tracked storage entries whose TTL falls within
+	// INDEXER_STORAGE_EXPIRY_THRESHOLD_LEDGERS (default 5000) of the contract's
+	// last indexed ledger and raises one Critical summary per contract whose
+	// near-expiry set changed. Delivery reuses the watchdog notifier, so the
+	// summary lands on the webhook/Slack/Discord/PagerDuty subscriptions the
+	// user registered. Set INDEXER_STORAGE_EXPIRY_ALERT_ENABLED=false to opt out.
+	if expiryalert.Enabled(os.Getenv) {
+		if es, ok := any(st).(expiryalert.Store); ok {
+			ecfg := expiryalert.ConfigFromEnv(os.Getenv)
+			p.SetExpiryAlerter(expiryalert.New(es, newExpiryNotifier(st, log), ecfg, log))
+			log.Info("indexer: storage expiry alerting enabled",
+				"threshold_ledgers", ecfg.ThresholdLedgers,
+				"max_entries", ecfg.MaxEntries,
+			)
+		}
+	}
 
 	// Prometheus metrics (issue #198): the indexer exposes per-network lag on
-	// /metrics. The server is best-effort — a bind failure is logged but does
-	// not stop indexing.
+	// /metrics, plus /healthz and /readyz for orchestrators. The server is
+	// best-effort — a bind failure is logged but does not stop indexing.
 	recorder := metrics.New()
 	p.SetMetrics(recorder)
-	metricsSrv := startMetricsServer(*metricsAddr, recorder.Handler(), log)
+	hc := &healthChecker{postgres: st.Pool()}
+	if redisLock != nil {
+		hc.redis = redisLock
+	}
+	metricsSrv := startMetricsServer(*metricsAddr, recorder.Handler(), hc, log)
 	defer func() {
 		if metricsSrv == nil {
 			return
@@ -173,7 +267,7 @@ func main() {
 		}
 
 	case "coordinator", "worker":
-		shardStore, err := buildShardStore(*shardStoreKind)
+		shardStore, err := buildShardStore(*shardStoreKind, st)
 		if err != nil {
 			log.Error("indexer: shard store unavailable", "role", *role, "err", err)
 			os.Exit(1)
@@ -201,7 +295,7 @@ func main() {
 			// The poller is wrapped so it only ever sees the contracts this
 			// worker's shards cover; every other store call passes through.
 			scoped := newScopedStore(st)
-			wp := poller.NewWithRPCClients(clients, scoped, redis, cfg, log)
+			wp := poller.NewWithRPCClients(rpcClients, scoped, redis, cfg, log)
 			wp.SetMetrics(recorder)
 			run := func(passCtx context.Context, contractIDs []string) error {
 				scoped.SetScope(contractIDs)
@@ -230,7 +324,7 @@ func decodeWatchdogValue(valueXDR string) map[string]any {
 	if valueXDR == "" {
 		return out
 	}
-	sc, err := decodeScVal(valueXDR)
+	sc, err := scval.Decode(valueXDR)
 	if err != nil {
 		return out
 	}
@@ -250,6 +344,10 @@ type watchdogInterceptor struct {
 	contract string
 	log      *slog.Logger
 }
+
+// Unwrap exposes the wrapped client so the poller can reach its optional
+// capabilities (getTransactions for contract discovery).
+func (w *watchdogInterceptor) Unwrap() poller.RPCClient { return w.RPCClient }
 
 func (w *watchdogInterceptor) GetEvents(ctx context.Context, start, end uint32, filters []poller.EventFilter) (*poller.GetEventsResult, error) {
 	res, err := w.RPCClient.GetEvents(ctx, start, end, filters)
@@ -316,107 +414,49 @@ func (w *watchdogInterceptor) GetEvents(ctx context.Context, start, end uint32, 
 	return res, nil
 }
 
-// ---- stub adapters (replaced in a future session when apps/api is wired) --
+// ---- stub adapters ---------------------------------------------------------
 
-type stubRPC struct {
-	endpoint string
-}
-
-func (s *stubRPC) GetLatestLedger(ctx context.Context) (*poller.LatestLedger, error) {
-	if s.endpoint == "" {
-		return nil, fmt.Errorf("stub: RPC not wired; set up apps/api soroban.Client")
-	}
-	return &poller.LatestLedger{Sequence: 1, ProtocolVersion: 22}, nil
-}
-func (s *stubRPC) GetEvents(ctx context.Context, start, end uint32, filters []poller.EventFilter) (*poller.GetEventsResult, error) {
-	if s.endpoint == "" {
-		return nil, fmt.Errorf("stub: RPC not wired")
-	}
-	return &poller.GetEventsResult{}, nil
-}
-func (s *stubRPC) GetTransaction(ctx context.Context, hash string) (*poller.TransactionResult, error) {
-	if s.endpoint == "" {
-		return nil, fmt.Errorf("stub: RPC not wired")
-	}
-	return &poller.TransactionResult{}, nil
-}
-func (s *stubRPC) GetLedgerEntries(ctx context.Context, keys []string) (*poller.GetLedgerEntriesResult, error) {
-	if s.endpoint == "" {
-		return nil, fmt.Errorf("stub: RPC not wired")
-	}
-	return &poller.GetLedgerEntriesResult{}, nil
-}
-func (s *stubRPC) GetContractWasmHash(_ context.Context, _ string) (string, error) {
-	return "", nil
-}
-
-type stubStore struct{}
-
-func (s *stubStore) ListContracts(ctx context.Context, cursor string, limit int) ([]poller.Contract, string, error) {
-	return nil, "", nil
-}
-func (s *stubStore) BatchInsertEvents(ctx context.Context, events []poller.Event) error {
-	return nil
-}
-func (s *stubStore) BatchInsertInvocations(ctx context.Context, invocations []poller.Invocation) error {
-	return nil
-}
-
-// InsertFailedEvent parks an event that exhausted its insert retries in the DLQ
-// (issue #202). The stub drops it; the real store is wired in apps/api.
-func (s *stubStore) InsertFailedEvent(_ context.Context, _ poller.FailedEvent) error {
-	return nil
-}
-func (s *stubStore) GetSyncState(ctx context.Context, contractID string) (poller.SyncState, error) {
-	return poller.SyncState{ContractID: contractID}, nil
-}
-func (s *stubStore) UpsertSyncState(ctx context.Context, state poller.SyncState) error {
-	return nil
-}
-func (s *stubStore) CreateNextMonthPartition(_ context.Context) error { return nil }
-func (s *stubStore) CreateMonthlyPartitionIfNotExists(_ context.Context, _ int, _ int) error {
-	return nil
-}
-func (s *stubStore) GetIndexerCursor(_ context.Context, _ string) (uint32, error) { return 0, nil }
-func (s *stubStore) SetIndexerCursor(_ context.Context, _ string, _ uint32) error { return nil }
-func (s *stubStore) BatchInsertWithCursor(_ context.Context, _ string, _ uint32, _ []poller.Event, _ []poller.Invocation, _ poller.SyncState) error {
-	return nil
-}
-func (s *stubStore) RecentHourlyActivity(ctx context.Context, contractID string, hours int) ([]poller.HourlyActivity, error) {
-	return nil, nil
-}
-func (s *stubStore) InsertAlert(ctx context.Context, a poller.Alert) error { return nil }
-func (s *stubStore) InsertContractUpgrade(_ context.Context, _ poller.ContractUpgrade) error {
-	return nil
-}
-func (s *stubStore) UpdateContractWasmHash(_ context.Context, _ string, _ string) error {
-	return nil
-}
-func (s *stubStore) HasContractWasm(_ context.Context, _ string) (bool, error) {
-	return false, nil
-}
-func (s *stubStore) UpsertContractWasm(_ context.Context, _ string, _ []byte) error {
-	return nil
-}
-func (s *stubStore) ContractHealthInputs(_ context.Context, _ string) (poller.HealthInputs, error) {
-	return poller.HealthInputs{}, nil
-}
-func (s *stubStore) UpsertContractHealthScore(_ context.Context, _ poller.ContractHealthScore) error {
-	return nil
-}
-func (s *stubStore) RecordContractVersion(_ context.Context, _ poller.ContractVersion) error {
-	return nil
-}
-func (s *stubStore) GetLatestContractVersion(_ context.Context, _ string) (poller.ContractVersion, error) {
-	return poller.ContractVersion{}, poller.ErrVersionNotFound
-}
-
+// stubRedis always grants the advisory lock. Used when REDIS_URL is unset so
+// a single indexer can run without Redis.
 type stubRedis struct{}
 
 func (r *stubRedis) SetNX(ctx context.Context, key, value string, ttl time.Duration) (bool, error) {
 	return true, nil
 }
-func (r *stubRedis) Del(ctx context.Context, key string) error { return nil }
+func (r *stubRedis) Del(ctx context.Context, key, expectedValue string) error { return nil }
+func (r *stubRedis) Renew(ctx context.Context, key, expectedValue string, ttl time.Duration) (bool, error) {
+	return true, nil
+}
+
+// pinger is the dependency surface the health checks need. Both *lock.Lock
+// (Redis) and *pgxpool.Pool (Postgres) satisfy it.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// healthChecker reports dependency state for /healthz and /readyz.
+// A service is healthy when both Redis (when configured) and Postgres respond
+// to a ping.
+type healthChecker struct {
+	redis    pinger // nil when locking is disabled (stub)
+	postgres pinger
+}
+
+// check pings Redis and Postgres and returns a combined error if either is
+// unreachable. It is best-effort: one failing dependency is reported but the
+// other is still checked.
+func (h *healthChecker) check(ctx context.Context) error {
+	var errs []error
+	if h.redis != nil {
+		if err := h.redis.Ping(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("redis: %w", err))
+		}
+	}
+	if err := h.postgres.Ping(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("postgres: %w", err))
+	}
+	return errors.Join(errs...)
+}
 
 // reportPanic reports a recovered panic to Sentry (a no-op when Sentry was
 // not initialized), flushes, then re-panics so the process still crashes and
@@ -431,28 +471,61 @@ func reportPanic() {
 	}
 }
 
-// startMetricsServer serves the Prometheus /metrics endpoint on addr and
-// returns the server so the caller can shut it down. It returns nil when addr
-// is empty, which disables the endpoint. Startup errors are logged rather than
-// fatal so a port clash never takes the indexer down.
-func startMetricsServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
+// startMetricsServer serves Prometheus /metrics plus /healthz and /readyz on
+// addr and returns the server so the caller can shut it down. It returns nil
+// when addr is empty, which disables the endpoint. Startup errors are logged
+// rather than fatal so a port clash never takes the indexer down.
+func startMetricsServer(addr string, h http.Handler, hc *healthChecker, log *slog.Logger) *http.Server {
 	if addr == "" {
 		return nil
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", h)
+	mux.HandleFunc("/healthz", hc.serveHealthz)
+	mux.HandleFunc("/readyz", hc.serveReadyz)
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Info("indexer metrics listening", "addr", addr, "path", "/metrics")
+		log.Info("indexer metrics listening", "addr", addr,
+			"paths", []string{"/metrics", "/healthz", "/readyz"})
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("indexer metrics server", "addr", addr, "err", err)
 		}
 	}()
 	return srv
+}
+
+// healthResponse is the JSON body served by /healthz and /readyz. Error is
+// omitted on success; encoding/json escapes it, so dependency error text with
+// quotes, backslashes or newlines still produces a valid JSON document.
+type healthResponse struct {
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+func (h *healthChecker) serveHealthz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	status := http.StatusOK
+	resp := healthResponse{Status: "ok"}
+	if err := h.check(ctx); err != nil {
+		status = http.StatusServiceUnavailable
+		resp = healthResponse{Status: "fail", Error: err.Error()}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *healthChecker) serveReadyz(w http.ResponseWriter, r *http.Request) {
+	// readyz uses the same dependency checks as healthz: when the indexer can
+	// reach Redis and Postgres it is ready to serve traffic.
+	h.serveHealthz(w, r)
 }
 
 // envString reads a string env var with a default.
@@ -518,20 +591,23 @@ func envDuration(key string, def time.Duration) time.Duration {
 
 // buildShardStore resolves the store the coordinator and workers share.
 //
-// Only the in-memory backend is wired today. It keeps the shard table inside
-// one process, which is enough to exercise the topology on a single node but is
-// NOT safe for replicas: each process would hold its own table and believe it
-// owned every shard. Real horizontal scaling needs a coordinator.Store backed
-// by Postgres; the schema it must write is
-// apps/api/internal/db/migrations/000011_indexer_shards.up.sql. It fails fast
-// rather than silently degrading to per-process ownership.
-func buildShardStore(kind string) (coordinator.Store, error) {
+// postgres is the multi-replica backend: every process reads and writes the
+// indexer_shards / indexer_workers tables in the database the indexer already
+// uses, and leadership is a session-scoped advisory lock (see
+// docs/indexer-sharding.md). memory keeps the shard table inside one process,
+// which is enough to exercise the topology on a single node but is NOT safe for
+// replicas: each process would hold its own table and believe it owned every
+// shard. Anything else fails fast rather than silently degrading to
+// per-process ownership.
+func buildShardStore(kind string, st *pgstore.Store) (coordinator.Store, error) {
 	switch kind {
+	case "postgres":
+		return pgstore.NewCoordinatorStore(st.Pool()), nil
 	case "memory":
 		return coordinator.NewMemStore(), nil
 	default:
 		return nil, fmt.Errorf(
-			"set --shard-store=memory for a single-node run; multi-replica sharding requires a shared coordinator.Store (see docs/indexer-sharding.md), got %q",
+			"set --shard-store=postgres for a shared deployment or --shard-store=memory for a single-node run (see docs/indexer-sharding.md), got %q",
 			kind,
 		)
 	}

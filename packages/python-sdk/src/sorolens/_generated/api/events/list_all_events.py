@@ -20,8 +20,11 @@ def _get_kwargs(
     contract_id: str | Unset = UNSET,
     type_: ListAllEventsType | Unset = UNSET,
     network: ListAllEventsNetwork | Unset = UNSET,
+    from_: datetime.datetime | Unset = UNSET,
+    to: datetime.datetime | Unset = UNSET,
     since: datetime.datetime | Unset = UNSET,
     until: datetime.datetime | Unset = UNSET,
+    filter_: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -44,6 +47,16 @@ def _get_kwargs(
 
     params["network"] = json_network
 
+    json_from_: str | Unset = UNSET
+    if not isinstance(from_, Unset):
+        json_from_ = from_.isoformat()
+    params["from"] = json_from_
+
+    json_to: str | Unset = UNSET
+    if not isinstance(to, Unset):
+        json_to = to.isoformat()
+    params["to"] = json_to
+
     json_since: str | Unset = UNSET
     if not isinstance(since, Unset):
         json_since = since.isoformat()
@@ -53,6 +66,8 @@ def _get_kwargs(
     if not isinstance(until, Unset):
         json_until = until.isoformat()
     params["until"] = json_until
+
+    params["filter"] = filter_
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -108,8 +123,11 @@ def sync_detailed(
     contract_id: str | Unset = UNSET,
     type_: ListAllEventsType | Unset = UNSET,
     network: ListAllEventsNetwork | Unset = UNSET,
+    from_: datetime.datetime | Unset = UNSET,
+    to: datetime.datetime | Unset = UNSET,
     since: datetime.datetime | Unset = UNSET,
     until: datetime.datetime | Unset = UNSET,
+    filter_: str | Unset = UNSET,
 ) -> Response[Error | ListAllEventsResponse200]:
     """List events across all tracked contracts
 
@@ -121,8 +139,11 @@ def sync_detailed(
         contract_id (str | Unset):
         type_ (ListAllEventsType | Unset):
         network (ListAllEventsNetwork | Unset):
+        from_ (datetime.datetime | Unset):
+        to (datetime.datetime | Unset):
         since (datetime.datetime | Unset):
         until (datetime.datetime | Unset):
+        filter_ (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -138,8 +159,11 @@ def sync_detailed(
         contract_id=contract_id,
         type_=type_,
         network=network,
+        from_=from_,
+        to=to,
         since=since,
         until=until,
+        filter_=filter_,
     )
 
     response = client.get_httpx_client().request(
@@ -157,8 +181,11 @@ def sync(
     contract_id: str | Unset = UNSET,
     type_: ListAllEventsType | Unset = UNSET,
     network: ListAllEventsNetwork | Unset = UNSET,
+    from_: datetime.datetime | Unset = UNSET,
+    to: datetime.datetime | Unset = UNSET,
     since: datetime.datetime | Unset = UNSET,
     until: datetime.datetime | Unset = UNSET,
+    filter_: str | Unset = UNSET,
 ) -> Error | ListAllEventsResponse200 | None:
     """List events across all tracked contracts
 
@@ -170,8 +197,11 @@ def sync(
         contract_id (str | Unset):
         type_ (ListAllEventsType | Unset):
         network (ListAllEventsNetwork | Unset):
+        from_ (datetime.datetime | Unset):
+        to (datetime.datetime | Unset):
         since (datetime.datetime | Unset):
         until (datetime.datetime | Unset):
+        filter_ (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -188,8 +218,11 @@ def sync(
         contract_id=contract_id,
         type_=type_,
         network=network,
+        from_=from_,
+        to=to,
         since=since,
         until=until,
+        filter_=filter_,
     ).parsed
 
 
@@ -201,8 +234,11 @@ async def asyncio_detailed(
     contract_id: str | Unset = UNSET,
     type_: ListAllEventsType | Unset = UNSET,
     network: ListAllEventsNetwork | Unset = UNSET,
+    from_: datetime.datetime | Unset = UNSET,
+    to: datetime.datetime | Unset = UNSET,
     since: datetime.datetime | Unset = UNSET,
     until: datetime.datetime | Unset = UNSET,
+    filter_: str | Unset = UNSET,
 ) -> Response[Error | ListAllEventsResponse200]:
     """List events across all tracked contracts
 
@@ -214,8 +250,11 @@ async def asyncio_detailed(
         contract_id (str | Unset):
         type_ (ListAllEventsType | Unset):
         network (ListAllEventsNetwork | Unset):
+        from_ (datetime.datetime | Unset):
+        to (datetime.datetime | Unset):
         since (datetime.datetime | Unset):
         until (datetime.datetime | Unset):
+        filter_ (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -231,8 +270,11 @@ async def asyncio_detailed(
         contract_id=contract_id,
         type_=type_,
         network=network,
+        from_=from_,
+        to=to,
         since=since,
         until=until,
+        filter_=filter_,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -248,8 +290,11 @@ async def asyncio(
     contract_id: str | Unset = UNSET,
     type_: ListAllEventsType | Unset = UNSET,
     network: ListAllEventsNetwork | Unset = UNSET,
+    from_: datetime.datetime | Unset = UNSET,
+    to: datetime.datetime | Unset = UNSET,
     since: datetime.datetime | Unset = UNSET,
     until: datetime.datetime | Unset = UNSET,
+    filter_: str | Unset = UNSET,
 ) -> Error | ListAllEventsResponse200 | None:
     """List events across all tracked contracts
 
@@ -261,8 +306,11 @@ async def asyncio(
         contract_id (str | Unset):
         type_ (ListAllEventsType | Unset):
         network (ListAllEventsNetwork | Unset):
+        from_ (datetime.datetime | Unset):
+        to (datetime.datetime | Unset):
         since (datetime.datetime | Unset):
         until (datetime.datetime | Unset):
+        filter_ (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -280,7 +328,10 @@ async def asyncio(
             contract_id=contract_id,
             type_=type_,
             network=network,
+            from_=from_,
+            to=to,
             since=since,
             until=until,
+            filter_=filter_,
         )
     ).parsed

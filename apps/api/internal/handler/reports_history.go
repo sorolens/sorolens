@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -9,10 +10,11 @@ import (
 )
 
 // GetContractReportHistory handles
-// GET /api/v1/reports/{contract_id}/history?months=12.
+// GET /api/v1/reports/{contract_id}/history?months=12&through_month=YYYY-MM.
 //
 // Backs the trend chart: one SLA bucket per calendar month, oldest first, so
-// the UI renders a series rather than issuing a request per month.
+// the UI renders a series rather than issuing a request per month. The optional
+// through_month is inclusive and anchors the trailing window to that month.
 func (h *Handler) GetContractReportHistory(w http.ResponseWriter, r *http.Request) {
 	contractID := chi.URLParam(r, "contract_id")
 
@@ -22,14 +24,23 @@ func (h *Handler) GetContractReportHistory(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	throughMonth := strings.TrimSpace(r.URL.Query().Get("through_month"))
+	_, _, nextMonth, err := reportMonth(throughMonth)
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "through_month must be formatted YYYY-MM")
+		return
+	}
+	// Anchor inside the requested month so HistoryRange and
+	// ComputeMonthlySLAHistory both treat it as the inclusive end month.
+	anchor := nextMonth.Add(-time.Nanosecond)
+
 	s, ok := h.slaStore()
 	if !ok {
 		writeError(w, r, http.StatusNotImplemented, CodeInternal, errSLANotSupported.Error())
 		return
 	}
 
-	now := time.Now()
-	from, to := store.HistoryRange(months, now)
+	from, to := store.HistoryRange(months, anchor)
 
 	checks, err := s.ListHealthChecksInRange(r.Context(), contractID, from, to)
 	if err != nil {
@@ -46,6 +57,6 @@ func (h *Handler) GetContractReportHistory(w http.ResponseWriter, r *http.Reques
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contract_id": contractID,
-		"months":      store.ComputeMonthlySLAHistory(contractID, months, now, checks, alerts),
+		"months":      store.ComputeMonthlySLAHistory(contractID, months, anchor, checks, alerts),
 	})
 }

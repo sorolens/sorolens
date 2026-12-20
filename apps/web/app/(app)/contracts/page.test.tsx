@@ -37,33 +37,44 @@ vi.mock("next/link", () => ({
 }));
 
 // ── Mock next/navigation ────────────────────────────────────────────────────
-// router.replace() updates the shared search params, so the component re-reads
-// the new sort state on the next render just as a real navigation would.
+// router.replace()/push() apply the target URL to the shared search params,
+// so the component re-reads the new state on the next render just as a real
+// navigation would. A test can simulate Back by reverting the params and
+// re-rendering.
 const nav = vi.hoisted(() => {
-  let query = new URLSearchParams("");
-  const replace = vi.fn((href: string) => {
-    query = new URLSearchParams(href.startsWith("?") ? href.slice(1) : href);
-  });
-  const push = vi.fn();
-  return {
-    replace,
-    push,
-    getQuery: () => query,
-    setQuery: (q: string | URLSearchParams) => {
-      query = new URLSearchParams(q);
-    },
+  const searchParams = new URLSearchParams();
+  const applyTo = (url: string) => {
+    const queryIndex = url.indexOf("?");
+    const qs = queryIndex >= 0 ? url.slice(queryIndex + 1) : "";
+    for (const key of Array.from(searchParams.keys())) searchParams.delete(key);
+    for (const [key, value] of new URLSearchParams(qs)) {
+      searchParams.set(key, value);
+    }
   };
+  const replace = vi.fn((url: string) => applyTo(url));
+  const push = vi.fn((url: string) => applyTo(url));
+  return { replace, push, searchParams };
 });
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: nav.replace, push: nav.push }),
-  useSearchParams: () => nav.getQuery(),
+  useRouter: () => ({ replace: nav.replace, push: nav.push, back: vi.fn() }),
+  useSearchParams: () => nav.searchParams,
+  usePathname: () => "/contracts",
 }));
 
+function resetQuery() {
+  for (const key of Array.from(nav.searchParams.keys()))
+    nav.searchParams.delete(key);
+  nav.replace.mockClear();
+  nav.push.mockClear();
+}
+
 // ── Mock @sorolens/ui so we don't need the built dist ───────────────────────
+// Toast mirrors the real component's a11y contract (packages/ui/src/Toast.tsx):
+// errors announce as role="alert", everything else politely as role="status".
 vi.mock("@sorolens/ui", () => ({
-  Toast: ({ message }: { message: string }) => (
-    <div role="alert">{message}</div>
+  Toast: ({ message, variant }: { message: string; variant?: string }) => (
+    <div role={variant === "error" ? "alert" : "status"}>{message}</div>
   ),
   DataTable: <T,>({
     data,
@@ -179,6 +190,10 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/lib/useSession", () => ({
+  useSessionUserId: () => "user_1",
+}));
+
 // ── Mock @/components/Skeleton ───────────────────────────────────────────────
 vi.mock("@/components/Skeleton", () => ({
   TableSkeleton: ({ rows }: { rows?: number }) => (
@@ -223,7 +238,7 @@ function rowTexts(): string[] {
 describe("ContractsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    nav.setQuery("");
+    resetQuery();
     mockBatchContracts.mockResolvedValue({
       action: "untrack",
       requested: 1,
@@ -238,14 +253,15 @@ describe("ContractsPage", () => {
 
   afterEach(() => {
     cleanup();
+    resetQuery();
   });
 
   // Helper: dynamic import so mocks are in place before module loads.
   // Each render mounts a fresh SWR cache so tests stay independent, and
   // deduping is disabled so a revalidation is observable immediately.
   async function renderPage() {
-    const { default: ContractsPage } =
-      await import("@/app/(app)/contracts/page");
+    const { default: ContractsClient } =
+      await import("@/app/(app)/contracts/ContractsClient");
     return render(
       <SWRConfig
         value={{
@@ -256,7 +272,7 @@ describe("ContractsPage", () => {
           shouldRetryOnError: false,
         }}
       >
-        <ContractsPage />
+        <ContractsClient />
       </SWRConfig>
     );
   }
@@ -420,6 +436,34 @@ describe("ContractsPage", () => {
     expect(screen.getByText(/2 selected/i)).toBeDefined();
   });
 
+  // ── Compare entry point (#607) ───────────────────────────────────────────
+
+  it("links a two-contract selection to the shared /compare URL", async () => {
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+
+    // One selected: the Compare action is visible but inert.
+    selectRow(CONTRACT_A.id);
+    const inert = document.getElementById(
+      "bulk-compare-btn"
+    ) as HTMLButtonElement;
+    expect(inert.tagName).toBe("BUTTON");
+    expect(inert.disabled).toBe(true);
+
+    // Two selected: it becomes a real link carrying the whole selection.
+    selectRow(CONTRACT_B.id);
+    const link = document.getElementById(
+      "bulk-compare-btn"
+    ) as HTMLAnchorElement;
+    expect(link.tagName).toBe("A");
+    const href = decodeURIComponent(link.getAttribute("href") ?? "");
+    expect(href.startsWith("/compare?ids=")).toBe(true);
+    const ids = href.replace("/compare?ids=", "").split(",");
+    expect(ids).toContain(CONTRACT_A.id);
+    expect(ids).toContain(CONTRACT_B.id);
+    expect(ids).toHaveLength(2);
+  });
+
   it("untracks selected contracts after confirmation and refreshes the list", async () => {
     mockListContracts
       .mockResolvedValueOnce({
@@ -453,7 +497,7 @@ describe("ContractsPage", () => {
     await waitFor(() => expect(mockBatchContracts).toHaveBeenCalledTimes(1));
     expect(mockBatchContracts).toHaveBeenCalledWith(
       { ids: [CONTRACT_A.id], action: "untrack", args: undefined },
-      ""
+      "user_1"
     );
 
     // Modal closes, selection clears and the list refetches without A.
@@ -501,7 +545,7 @@ describe("ContractsPage", () => {
 
     await waitFor(() => expect(mockBatchContracts).toHaveBeenCalledTimes(1));
     const [req, userId] = mockBatchContracts.mock.calls[0];
-    expect(userId).toBe("");
+    expect(userId).toBe("user_1");
     expect(req.action).toBe("tag");
     expect(req.args).toEqual({ label: "payments" });
     expect([...req.ids].sort()).toEqual([CONTRACT_A.id, CONTRACT_B.id].sort());
@@ -630,7 +674,9 @@ describe("ContractsPage", () => {
       )
     );
     // …and the active sort is written to the URL so the view is shareable.
-    expect(nav.replace).toHaveBeenCalledWith("?sort=label&dir=asc");
+    expect(nav.replace).toHaveBeenCalledWith("/contracts?sort=label&dir=asc", {
+      scroll: false,
+    });
     // The visual indicator is rendered for the active sort column.
     expect(screen.getByText("▲")).toBeDefined();
   });
@@ -643,20 +689,28 @@ describe("ContractsPage", () => {
     // First click on the default column (added_at, desc) flips to asc.
     fireEvent.click(screen.getByTestId("col-added_at"));
     await waitFor(() =>
-      expect(nav.replace).toHaveBeenCalledWith("?sort=added_at&dir=asc")
+      expect(nav.replace).toHaveBeenCalledWith(
+        "/contracts?sort=added_at&dir=asc",
+        {
+          scroll: false,
+        }
+      )
     );
 
-    // Second click flips back to desc.
+    // Second click flips back to desc — the default sort state, so the
+    // URL drops both params and parses back to added_at/desc.
     fireEvent.click(screen.getByTestId("col-added_at"));
     await waitFor(() =>
-      expect(nav.replace).toHaveBeenCalledWith("?sort=added_at&dir=desc")
+      expect(nav.replace).toHaveBeenCalledWith("/contracts", {
+        scroll: false,
+      })
     );
     expect(screen.getByText("▼")).toBeDefined();
   });
 
   it("initializes the sort from the URL on load", async () => {
-    nav.setQuery("?sort=status&dir=asc");
-
+    nav.searchParams.set("sort", "status");
+    nav.searchParams.set("dir", "asc");
     await renderPage();
     await waitFor(() => screen.getByTestId("data-table"));
 
@@ -675,5 +729,174 @@ describe("ContractsPage", () => {
 
     // Visiting /contracts without sort params keeps the URL untouched.
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  // ── Paste-to-add contract (#178) ────────────────────────────────────────────
+
+  function firePaste(text: string) {
+    const evt = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, "clipboardData", {
+      value: { getData: () => text },
+    });
+    document.dispatchEvent(evt);
+  }
+
+  it("surfaces a track confirmation toast when a valid contract id is pasted", async () => {
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+
+    // Soroban contract ids are 56 chars: "C" + 55 base32 chars (see
+    // PASTE_CONTRACT_ID_RE). The confirmation is an info toast, which
+    // announces politely as role="status"; only errors use role="alert".
+    const validId = "C".repeat(56);
+    firePaste(validId);
+
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toMatch(/track this contract/i);
+
+    fireEvent.click(screen.getByTestId("paste-track-confirm"));
+    expect(nav.push).toHaveBeenCalledWith(`/contracts/new?id=${validId}`);
+  });
+
+  it("NEGATIVE: ignores pasted text that is not a contract id", async () => {
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+
+    firePaste("just some notes, not an id");
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  // ── Failed requests ────────────────────────────────────────────────────────
+
+  it("NEGATIVE: shows an error, not the empty state, when the API fails", async () => {
+    mockListContracts.mockRejectedValue(new Error("API down"));
+    await renderPage();
+
+    expect(
+      await screen.findByText("Couldn't load contracts.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("API down")).toBeInTheDocument();
+    expect(screen.queryByText("No contracts tracked yet")).toBeNull();
+    expect(screen.queryByTestId("data-table")).toBeNull();
+  });
+
+  it("retries the request and renders the list once the API recovers", async () => {
+    mockListContracts.mockRejectedValueOnce(new Error("API down"));
+    await renderPage();
+
+    await screen.findByText("Couldn't load contracts.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => screen.getByTestId("data-table"));
+    expect(screen.queryByText("Couldn't load contracts.")).toBeNull();
+    expect(mockListContracts).toHaveBeenCalledTimes(2);
+  });
+
+  it("still shows the empty state when the request succeeds with no contracts", async () => {
+    mockListContracts.mockResolvedValue({
+      contracts: [],
+      cursor: null,
+      has_more: false,
+    });
+    await renderPage();
+
+    expect(
+      await screen.findByText("No contracts tracked yet")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load contracts.")).toBeNull();
+  });
+
+  // ── URL-synced state (issue #618) ─────────────────────────────────────────
+
+  it("restores the tag filter and page from the URL on first render", async () => {
+    nav.searchParams.set("tag", "defi");
+    nav.searchParams.set("cursor", "cur-4");
+    nav.searchParams.set("page", "3");
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(mockListContracts).toHaveBeenCalledWith(
+        expect.objectContaining({ tag: "defi", cursor: "cur-4", limit: 20 })
+      );
+    });
+    expect(screen.getByText("Page 3")).toBeInTheDocument();
+    expect(document.getElementById("contracts-tag-filter")).toHaveValue("defi");
+  });
+
+  it("pushes the cursor and page number when paging forward", async () => {
+    mockListContracts.mockResolvedValue({
+      contracts: [CONTRACT_A, CONTRACT_B],
+      next_cursor: "cur-2",
+      has_more: true,
+    });
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+
+    fireEvent.click(document.getElementById("contracts-next-page")!);
+    await waitFor(() => {
+      expect(mockListContracts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cursor: "cur-2" })
+      );
+    });
+    expect(nav.push).toHaveBeenLastCalledWith(
+      "/contracts?cursor=cur-2&page=2",
+      {
+        scroll: false,
+      }
+    );
+  });
+
+  it("writes the debounced search text into the URL with replace", async () => {
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+
+    fireEvent.change(document.getElementById("contracts-search")!, {
+      target: { value: "My Contract" },
+    });
+
+    // Filtering is immediate, the URL catches up debounced (400ms).
+    expect(screen.getAllByTestId("data-table-row")).toHaveLength(1);
+    expect(nav.replace).not.toHaveBeenCalledWith("/contracts?q=My+Contract", {
+      scroll: false,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(nav.replace).toHaveBeenCalledWith("/contracts?q=My+Contract", {
+      scroll: false,
+    });
+  });
+
+  it("pushes a tag chip click into the URL and resets pagination", async () => {
+    mockListContracts.mockResolvedValue({
+      contracts: [{ ...CONTRACT_A, tags: ["prod"] }, CONTRACT_B],
+      next_cursor: "cur-2",
+      has_more: true,
+    });
+    await renderPage();
+    await waitFor(() => screen.getByTestId("data-table"));
+    fireEvent.click(document.getElementById("contracts-next-page")!);
+    await waitFor(() =>
+      expect(nav.push).toHaveBeenCalledWith("/contracts?cursor=cur-2&page=2", {
+        scroll: false,
+      })
+    );
+
+    fireEvent.click(screen.getByText("prod"));
+
+    // The tag lands in the URL and pagination restarts, all in one write.
+    await waitFor(() => {
+      expect(nav.push).toHaveBeenLastCalledWith("/contracts?tag=prod", {
+        scroll: false,
+      });
+    });
+    await waitFor(() => {
+      expect(mockListContracts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tag: "prod", cursor: undefined })
+      );
+    });
   });
 });

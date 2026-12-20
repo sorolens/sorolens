@@ -56,7 +56,10 @@ export const config = {
   publicBaseUrl: required("PUBLIC_BASE_URL"),
 
   // Sorolens API (backing /status, /alerts, /watch and /unwatch)
-  sorolensApiBaseUrl: optional("SOROLENS_API_BASE_URL", "http://localhost:8080"),
+  sorolensApiBaseUrl: optional(
+    "SOROLENS_API_BASE_URL",
+    "http://localhost:8080"
+  ),
 
   // Optional admin-scoped key (`admin:*`). When set, `/connect` mints a
   // per-contributor key through POST /api/v1/api-keys so each command runs
@@ -66,6 +69,11 @@ export const config = {
 
   // Per-user slash command budget (sliding window of 60s).
   commandRateLimitPerMinute: intOpt("COMMAND_RATE_LIMIT_PER_MINUTE", 10),
+
+  // Alert routing & watchdog subscriptions
+  alertRateLimitPerMinute: intOpt("ALERT_RATE_LIMIT_PER_MINUTE", 5),
+  alertPollIntervalSeconds: intOpt("ALERT_POLL_INTERVAL_SECONDS", 0),
+  alertWebhookSecret: optional("ALERT_WEBHOOK_SECRET", ""),
 
   // HTTP server
   port: intOpt("PORT", 8080),

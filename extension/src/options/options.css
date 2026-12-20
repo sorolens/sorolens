@@ -10,6 +10,7 @@
   --accent: #06b6d4;
   --accent-strong: #0e7490;
   --ok: #16a34a;
+  --warn: #b45309;
   --danger: #dc2626;
 }
 
@@ -23,6 +24,7 @@
     --accent: #06b6d4;
     --accent-strong: #67e8f9;
     --ok: #22c55e;
+    --warn: #f59e0b;
     --danger: #ef4444;
   }
 }
@@ -35,7 +37,11 @@ body {
   margin: 0;
   background: var(--bg-page);
   color: var(--text-primary);
-  font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font:
+    14px/1.55 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 
 .page {
@@ -114,6 +120,110 @@ legend {
   gap: 8px;
   margin-top: 8px;
   font-size: 13px;
+}
+
+.severity-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 8px;
+}
+
+.preview-box {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-page);
+}
+
+.preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.preview-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.preview-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.preview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+
+.preview-item-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preview-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.preview-badge[data-severity="Critical"] {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: var(--danger);
+}
+
+.preview-badge[data-severity="Warning"] {
+  border-color: rgba(245, 158, 11, 0.6);
+  color: var(--warn);
+}
+
+.preview-badge[data-severity="Info"] {
+  border-color: rgba(6, 182, 212, 0.6);
+  color: var(--accent-strong);
+}
+
+.preview-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.preview-message {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.preview-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .hint {

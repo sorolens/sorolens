@@ -1,15 +1,16 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/sorolens/sorolens/cli/internal/client"
 	"github.com/sorolens/sorolens/cli/internal/format"
+	"github.com/spf13/cobra"
 )
 
 var eventsTailCmd = &cobra.Command{
@@ -24,7 +25,10 @@ arrives. Press Ctrl-C to close the stream.`,
 	RunE: runEventsTail,
 }
 
-var eventsTailContract string
+var (
+	eventsTailContract string
+	eventsTailCount    int
+)
 
 func init() {
 	eventsTailCmd.Flags().StringVar(
@@ -32,6 +36,12 @@ func init() {
 		"contract",
 		"",
 		"Contract ID to stream events for (required)",
+	)
+	eventsTailCmd.Flags().IntVar(
+		&eventsTailCount,
+		"count",
+		0,
+		"Stop after printing this many event frames (0 for continuous)",
 	)
 	_ = eventsTailCmd.MarkFlagRequired("contract")
 	eventsCmd.AddCommand(eventsTailCmd)
@@ -42,7 +52,11 @@ func runEventsTail(cmd *cobra.Command, _ []string) error {
 		_ = os.Setenv("NO_COLOR", "1")
 	}
 
-	c := client.New(globalConfig.APIURL, 0)
+	if eventsTailCount < 0 {
+		return fmt.Errorf("--count must be >= 0")
+	}
+
+	c := newClient(0)
 
 	// Ctrl-C / SIGTERM cancel the stream context so the SSE connection closes
 	// cleanly instead of the process being killed mid-frame.
@@ -53,7 +67,10 @@ func runEventsTail(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(os.Stderr, "Streaming events for %s (Ctrl-C to stop)...\n", eventsTailContract)
 	}
 
-	if err := c.StreamEvents(ctx, eventsTailContract, printStreamMessage); err != nil {
+	err := streamEventsWithCount(ctx, func(streamCtx context.Context, handler func(client.StreamMessage) error) error {
+		return c.StreamEvents(streamCtx, eventsTailContract, handler)
+	}, eventsTailCount, printStreamMessage)
+	if err != nil {
 		return fmt.Errorf("stream events: %w", err)
 	}
 
@@ -61,6 +78,30 @@ func runEventsTail(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(os.Stderr, "Stream closed.")
 	}
 	return nil
+}
+
+func streamEventsWithCount(
+	parentCtx context.Context,
+	streamFn func(context.Context, func(client.StreamMessage) error) error,
+	count int,
+	handle func(client.StreamMessage) error,
+) error {
+	ctx, cancel := context.WithCancel(parentCtx)
+	defer cancel()
+
+	seen := 0
+	return streamFn(ctx, func(msg client.StreamMessage) error {
+		if err := handle(msg); err != nil {
+			return err
+		}
+		if count > 0 && msg.Type == "event" && msg.Event != nil {
+			seen++
+			if seen >= count {
+				cancel()
+			}
+		}
+		return nil
+	})
 }
 
 // printStreamMessage pretty-prints a single SSE frame. Heartbeats and any

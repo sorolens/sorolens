@@ -32,12 +32,9 @@ func EnsureNextMonthPartition(ctx context.Context, store Store) error {
 
 // EnsureForTimes creates the monthly partition for every month the given
 // timestamps fall in. Historical rows can predate the partitions the regular
-// pass maintains. Zero times are ignored. Months are deduplicated in UTC and
-// provisioned in chronological order, so the store calls (and the month at
-// which a failure stops) do not depend on the input order.
+// pass maintains. Zero times are ignored.
 func EnsureForTimes(ctx context.Context, store Store, times []time.Time) error {
 	seen := make(map[[2]int]struct{})
-	months := make([][2]int, 0, len(times))
 	for _, t := range times {
 		if t.IsZero() {
 			continue
@@ -48,17 +45,8 @@ func EnsureForTimes(ctx context.Context, store Store, times []time.Time) error {
 			continue
 		}
 		seen[key] = struct{}{}
-		months = append(months, key)
-	}
-	sort.Slice(months, func(i, j int) bool {
-		if months[i][0] != months[j][0] {
-			return months[i][0] < months[j][0]
-		}
-		return months[i][1] < months[j][1]
-	})
-	for _, m := range months {
-		if err := store.CreateMonthlyPartitionIfNotExists(ctx, m[0], m[1]); err != nil {
-			return fmt.Errorf("ensure partition %04d-%02d: %w", m[0], m[1], err)
+		if err := store.CreateMonthlyPartitionIfNotExists(ctx, key[0], key[1]); err != nil {
+			return err
 		}
 	}
 	return nil

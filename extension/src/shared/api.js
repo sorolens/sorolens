@@ -12,22 +12,31 @@
 //   GET    /api/v1/watchlist                        list the user's watchlist
 //
 // Authentication:
-//   Authorization: Bearer <API key from #131>   (scoped key, optional on reads)
-//   X-User-ID: <identity>                       (required by /watchlist routes)
+//   Authorization: Bearer <API key>   the credential; a user-bound key acts as
+//                                      that user, which is what the /watchlist
+//                                      routes key on
+//   X-User-ID: <identity>            sent, but ignored unless a trusted proxy
+//                                      signed it (issue #518)
+//
+// A key is minted by the dashboard (Settings -> Browser extension) with the
+// read:contracts and write:contracts scopes. Reads work with no credential at
+// all on the public v0.1 surface; watchlist writes answer 401 without one.
 
 import { REQUEST_TIMEOUT_MS } from "./constants.js";
 
 export class SorolensApiError extends Error {
   /**
    * @param {string} message
-   * @param {{ status?: number, code?: string, url?: string }} [details]
+   * @param {{ status?: number, code?: string, url?: string, retryAfter?: number }} [details]
    */
-  constructor(message, { status = 0, code = "", url = "" } = {}) {
+  constructor(message, { status = 0, code = "", url = "", retryAfter = 0 } = {}) {
     super(message);
     this.name = "SorolensApiError";
     this.status = status;
     this.code = code;
     this.url = url;
+    /** Seconds requested by Retry-After, or 0 when absent/invalid. */
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -127,7 +136,16 @@ export class SorolensClient {
       if (!response.ok) {
         throw new SorolensApiError(
           (payload && payload.error) || response.statusText || "Request failed",
-          { status: response.status, code: (payload && payload.code) || "", url },
+          {
+            status: response.status,
+            code: (payload && payload.code) || "",
+            url,
+            retryAfter: parseRetryAfter(
+              response.headers && response.headers.get
+                ? response.headers.get("Retry-After")
+                : ""
+            ),
+          }
         );
       }
       return payload;
@@ -135,7 +153,7 @@ export class SorolensClient {
       if (error && error.name === "AbortError") {
         throw new SorolensApiError(
           `Sorolens API timed out after ${this.timeoutMs}ms`,
-          { status: 0, code: "timeout", url },
+          { status: 0, code: "timeout", url }
         );
       }
       throw error;
@@ -157,7 +175,7 @@ export class SorolensClient {
     try {
       return await this.request(
         "GET",
-        `/api/v1/contracts/${encodeURIComponent(contractId)}`,
+        `/api/v1/contracts/${encodeURIComponent(contractId)}`
       );
     } catch (error) {
       if (error instanceof SorolensApiError && error.status === 404) {
@@ -189,7 +207,7 @@ export class SorolensClient {
   async watchlistStatus(contractId) {
     const payload = await this.request(
       "GET",
-      `/api/v1/watchlist/${encodeURIComponent(contractId)}/status`,
+      `/api/v1/watchlist/${encodeURIComponent(contractId)}/status`
     );
     return Boolean(payload && payload.in_watchlist);
   }
@@ -214,7 +232,7 @@ export class SorolensClient {
   async removeFromWatchlist(contractId) {
     const payload = await this.request(
       "DELETE",
-      `/api/v1/watchlist/${encodeURIComponent(contractId)}`,
+      `/api/v1/watchlist/${encodeURIComponent(contractId)}`
     );
     return Boolean(payload && payload.in_watchlist);
   }
@@ -224,6 +242,33 @@ export class SorolensClient {
     const payload = await this.request("GET", "/api/v1/watchlist");
     const items = (payload && payload.items) || [];
     return items.map((item) => item.contract_id).filter(Boolean);
+  }
+
+  /**
+   * `GET /api/v1/alerts?flat=true` — the raw alert feed, newest first.
+   * Optionally scoped to one contract.
+   *
+   * Exposes the response cursor so callers can read past the first page.
+   *
+   * @param {{ contractId?: string, limit?: number, cursor?: string }} [options]
+   * @returns {Promise<{ alerts: Array<Record<string, any>>, nextCursor: string, next_cursor: string }>}
+   */
+  async listAlertsFlat({ contractId = "", limit = 100, cursor = "" } = {}) {
+    const payload = await this.request("GET", "/api/v1/alerts", {
+      params: {
+        flat: "true",
+        limit: String(limit),
+        ...(cursor ? { cursor } : {}),
+        ...(contractId ? { contract_id: contractId } : {}),
+      },
+    });
+    const alerts = (payload && payload.alerts) || [];
+    const nextCursor = (payload && payload.next_cursor) || "";
+    return {
+      alerts: Array.isArray(alerts) ? alerts : [],
+      nextCursor,
+      next_cursor: nextCursor,
+    };
   }
 
   /**
@@ -249,10 +294,13 @@ export class SorolensClient {
     const result = {
       contractId,
       tracked: contract.status === "fulfilled" && Boolean(contract.value),
-      inWatchlist:
-        watchlist.status === "fulfilled" && Boolean(watchlist.value),
+      inWatchlist: watchlist.status === "fulfilled" && Boolean(watchlist.value),
     };
-    if (contract.status === "fulfilled" && contract.value && contract.value.status) {
+    if (
+      contract.status === "fulfilled" &&
+      contract.value &&
+      contract.value.status
+    ) {
       result.status = contract.value.status;
     }
     if (errors.length > 0) {
@@ -285,7 +333,7 @@ export class SorolensClient {
       } catch (error) {
         warnings.push(
           `Contract is not indexed yet: ${describeError(error)}. ` +
-            "Registration needs an API key with write:contracts and a contributor identity.",
+            "Registration needs an API key with write:contracts and a contributor identity."
         );
       }
     }
@@ -310,6 +358,21 @@ export class SorolensClient {
     const inWatchlist = await this.removeFromWatchlist(contractId);
     return { contractId, inWatchlist };
   }
+}
+
+/**
+ * Parses a Retry-After header (seconds or an HTTP date) into seconds. Returns 0
+ * when the value is missing or unparseable, so callers can fall back to their
+ * own backoff.
+ * @param {string} value
+ */
+export function parseRetryAfter(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return 0;
+  return Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
 /** Reads a JSON body without throwing on empty/invalid payloads. */

@@ -24,7 +24,7 @@ func (m *mockRedisClient) Expire(ctx context.Context, key string, expiration tim
 	return true, nil
 }
 
-func newTestHandler(ms *store.MockStore, dbHealthy, redisHealthy bool) http.Handler {
+func newTestHandler(ms handler.APIStore, dbHealthy, redisHealthy bool) http.Handler {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	h := &handler.Handler{
 		Store:       ms,
@@ -104,7 +104,7 @@ func TestRegisterContractInvalidBody(t *testing.T) {
 	srv := newTestHandler(seedRoleStore(t), true, true)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/contracts", bytes.NewBufferString("not json"))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-User-ID", contributorUser)
+	req = withTestIdentity(req, contributorUser)
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 
@@ -123,7 +123,7 @@ func TestRegisterContractInvalidID(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"id": "short", "network": "testnet"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/contracts", bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-User-ID", contributorUser)
+	req = withTestIdentity(req, contributorUser)
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 
@@ -144,7 +144,7 @@ func TestRegisterContractSuccess(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/contracts", bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-User-ID", contributorUser)
+	req = withTestIdentity(req, contributorUser)
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, req)
 
@@ -392,7 +392,7 @@ func TestSearchContracts(t *testing.T) {
 	if items[0]["id"] != "C12345" {
 		t.Fatalf("want C12345, got %v", items[0]["id"])
 	}
-	
+
 	// test hitting search with a query matching multiple (or limit)
 	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/search?q=C", nil)
 	w2 := httptest.NewRecorder()

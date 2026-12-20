@@ -1,17 +1,22 @@
+import type { operations } from "./api.types.generated";
+export interface TokenMetadata {
+  asset_code: string;
+  issuer: string;
+  decimals: number;
+  symbol: string;
+  name: string;
+}
+
 export interface Contract {
   id: string;
   network: string;
   label: string | null;
   status: string;
   wasm_hash: string | null;
+  created_at_ledger: number;
   backfill_complete_at: string | null;
-  sync: {
-    last_ledger: number;
-    last_run_at: string;
-  } | null;
-  storage_entry_count: number;
-  expiring_entry_count: number;
   tags: string[];
+  token?: TokenMetadata | null;
 }
 
 export interface ContractDetail extends Contract {
@@ -50,8 +55,8 @@ export type EventType = "contract" | "system" | "diagnostic";
 
 export interface EventsResponse {
   events: ContractEvent[];
-  cursor: string | null;
-  has_more: boolean;
+  /** Opaque cursor for the next (older) page; empty on the last page. */
+  next_cursor: string;
 }
 
 export interface Invocation {
@@ -90,17 +95,35 @@ export interface StorageEntry {
 }
 
 export interface StorageResponse {
-  current_ledger: number;
-  entries: StorageEntry[];
-  cursor: string | null;
-  has_more: boolean;
+  storage: StorageEntry[];
+  /** Opaque cursor for the next page; empty on the last page. */
+  next_cursor: string;
 }
 
+/** p50/p95/p99 of one per-invocation resource metric. */
+export interface PercentileValues {
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+/** Resource usage percentiles over the requested stats window (issue #329). */
+export interface ResourcePercentiles {
+  cpu_insn: PercentileValues;
+  mem_byte: PercentileValues;
+  fee: PercentileValues;
+}
+
+/** Documented shape of GET /api/v1/contracts/{id}/stats. */
 export interface ContractStats {
-  total_events: number;
-  total_invocations: number;
-  storage_entry_count: number;
-  expiring_entry_count: number;
+  event_count: number;
+  invocation_count: number;
+  storage_count: number;
+  last_synced_ledger: number;
+  window_event_count: number;
+  window_invocation_count: number;
+  window_duration: string;
+  resource_percentiles?: ResourcePercentiles;
 }
 
 export interface VolumePoint {
@@ -109,25 +132,59 @@ export interface VolumePoint {
   count: number;
 }
 
-/** One hour bucket of invocation frequency (issue #185). */
-export interface InvocationFrequencyPoint {
-  hour: string; // "HH:00" UTC hour start
-  count: number;
-}
+export type StatsResponse = ContractStats;
 
-export interface StatsResponse {
-  event_volume: VolumePoint[];
-  invocation_count: VolumePoint[];
-  stats: ContractStats;
-}
+/**
+ * One day of averaged per-invocation resource usage (issue #184).
+ *
+ * Generated from docs/openapi.yaml (issue #599) so the chart cannot drift
+ * from the endpoint it calls.
+ */
+export type ResourceTrendResponse =
+  operations["getContractResourceTrend"]["responses"][200]["content"]["application/json"];
+export type ResourceTrendPoint = ResourceTrendResponse["points"][number];
 
-/** One day of averaged per-invocation resource usage (issue #184). */
-export interface ResourceTrendPoint {
+export interface ContractForecastPoint {
   date: string;
-  avg_cpu_insn: number;
-  avg_mem_byte: number;
-  avg_fee: number;
-  count: number;
+  value: number;
+  lower: number;
+  upper: number;
+}
+
+export interface ContractForecastSeries {
+  metric: "fees" | "invocations" | "events" | string;
+  horizon: number;
+  daily_count: number;
+  points: ContractForecastPoint[];
+}
+
+export interface ContractForecastResponse {
+  contract_id: string;
+  lookback_days: number;
+  series: ContractForecastSeries[];
+}
+
+export interface APIHealthResponse {
+  status: string;
+  db: string;
+  redis: string;
+  timestamp: string;
+}
+
+export interface APIVersionResponse {
+  version: string;
+  git_sha: string;
+  built_at: string;
+}
+
+export interface IndexerNetworkStatus {
+  network: string;
+  last_indexed_ledger: number | null;
+  lag_ledgers: number | null;
+}
+
+export interface IndexerStatusResponse {
+  networks: IndexerNetworkStatus[];
 }
 
 export interface ContractSummary {
@@ -140,12 +197,34 @@ export interface ContractSummary {
   last_activity_at: string | null;
   /** User-defined tags. Absent on optimistic rows built before a response. */
   tags?: string[];
+  token?: TokenMetadata | null;
 }
 
 export interface ContractsListResponse {
   contracts: ContractSummary[];
-  cursor: string | null;
-  has_more: boolean;
+  /** Opaque cursor for the next page; empty on the last page. */
+  next_cursor: string;
+  cursor?: string | null;
+  has_more?: boolean;
+}
+
+/** One contract as returned by GET /api/v1/search (OpenAPI `Contract`, issue #619). */
+export interface SearchContract {
+  id: string;
+  network: string;
+  label: string | null;
+  status: string;
+  wasm_hash: string | null;
+  created_at_ledger: number;
+  backfill_complete_at: string | null;
+  added_at: string;
+  tags: string[] | null;
+  token?: TokenMetadata | null;
+}
+
+/** Response of GET /api/v1/search: `{ "items": [...] }` per docs/openapi.yaml. */
+export interface SearchResponse {
+  items: SearchContract[];
 }
 
 /** Body of POST /api/v1/contracts/:id/tags — the contract's full tag list. */
@@ -159,6 +238,7 @@ export interface ContractTagsResponse {
 export type BatchContractsAction = "untrack" | "tag";
 
 export interface BatchContractsRequest {
+  preview?: boolean;
   ids: string[];
   action: BatchContractsAction;
   // args.label is the tag to apply for action "tag".
@@ -166,6 +246,9 @@ export interface BatchContractsRequest {
 }
 
 export interface BatchContractsResponse {
+  preview?: boolean;
+  eligible_ids?: string[];
+  skipped_ids?: string[];
   action: BatchContractsAction;
   requested: number;
   affected: number;
@@ -197,6 +280,25 @@ export interface LabelResolution {
   label: string;
   value: string;
   scope: string;
+}
+
+export type LabelScope = "public" | "workspace";
+
+/** A readable account/contract name from the label registry. */
+export interface LabelEntry {
+  label: string;
+  value: string;
+  scope: LabelScope | string;
+}
+
+export interface LabelsResponse {
+  labels: LabelEntry[];
+}
+
+export interface CreateLabelRequest {
+  label: string;
+  value: string;
+  scope: LabelScope;
 }
 
 export type TimeWindow = "24h" | "7d" | "30d" | "all";
@@ -295,6 +397,33 @@ export interface AlertsResponse {
   next_cursor: string;
 }
 
+/**
+ * One deduplicated alert group from GET /api/v1/alerts: every raw
+ * ContractAlert sharing the (contract, severity, rule) tuple collapses into a
+ * single row carrying the aggregate count and the first/last seen bounds.
+ */
+export interface AlertGroup {
+  id: number;
+  /** Opaque grouping key: "contractID|severity|rule". */
+  group_key: string;
+  contract_id: string;
+  severity: AlertSeverity;
+  /** Optional rule tag; empty when the producer set none. */
+  rule: string;
+  count: number;
+  dedupe_window_secs: number;
+  first_seen: string;
+  last_seen: string;
+  last_message: string;
+  backfill_eligible: boolean;
+}
+
+export interface AlertGroupsResponse {
+  groups: AlertGroup[];
+  /** Cursor for the next page; empty when the feed is exhausted. */
+  next_cursor: string;
+}
+
 export interface WatchdogStats {
   total_monitored: number;
   healthy: number;
@@ -320,6 +449,12 @@ export interface HealthScoreResponse {
     storage_ttl: number;
   };
   computed_at: string;
+  history?: { computed_at: string; score: number }[];
+}
+
+export interface ContractUpgradeMarker {
+  ledger: number;
+  at: string;
 }
 
 export interface ContractSnapshot {
@@ -344,6 +479,7 @@ export interface GlobalStats {
   total_events: number;
   total_invocations: number;
   total_storage_entries: number;
+  approximate?: boolean;
 }
 
 // ---- live dashboard (#139) --------------------------------------------------
@@ -406,10 +542,16 @@ export interface CompareContractEntry {
   has_data: boolean;
   event_count: number;
   invocation_count: number;
-  avg_cpu: number;
-  avg_fee: number;
+  /**
+   * Window averages. Null when the selected window has no lifetime source
+   * (the "all" comparison, issue #607): they render as "—" instead of a
+   * misleading zero. The API always sends numbers for 24h/7d/30d.
+   */
+  avg_cpu: number | null;
+  avg_fee: number | null;
   /** Cached composite health score, or null when not computed yet. */
   health_score: number | null;
+  health_components?: HealthScoreResponse["components"];
   last_synced_ledger: number;
   event_volume: CompareVolumePoint[];
   /** Set when this contract's lookups failed while others succeeded. */
@@ -447,6 +589,27 @@ export interface AlertSubscription {
 
 export interface SubscriptionsResponse {
   subscriptions: AlertSubscription[];
+}
+
+export type DeliveryStatus = "pending" | "delivered" | "failed";
+
+export interface WebhookDelivery {
+  id: string;
+  subscription_id: string;
+  attempt_number: number;
+  status: DeliveryStatus;
+  signed_payload?: Record<string, unknown>;
+  response_status?: number;
+  response_body?: string;
+  last_error?: string;
+  next_retry_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeliveriesResponse {
+  deliveries: WebhookDelivery[];
+  next_cursor: string;
 }
 
 // ---- groups (contract portfolios) ------------------------------------------
@@ -497,8 +660,6 @@ export interface GroupDeletedResponse {
   deleted: boolean;
 }
 
-
-
 // ---- source verification ---------------------------------------------------
 
 export interface VerificationDiagnostic {
@@ -529,4 +690,157 @@ export interface ContractVerification {
   submitted_at: string;
   verified_at?: string;
   updated_at: string;
+}
+
+/** Aggregated per-contract statistics shown side by side in the compare view. */
+export interface CompareStats {
+  event_count_24h: number;
+  event_count_7d: number;
+  invocation_count: number;
+  avg_cpu: number;
+  avg_fee: number;
+  last_activity: string | null;
+}
+
+/**
+ * One frame of a transaction's cross-contract call tree, as returned by
+ * `GET /api/v1/invocations/{tx_hash}/trace`. `span_id` is a deterministic
+ * call-path string ("0", "0.0", "0.1", "0.0.0"); the root always has "0" and
+ * is backed by the invocations row, every other node by a call_edges row.
+ */
+export interface TraceNode {
+  span_id: string;
+  parent_span_id?: string;
+  contract_id?: string;
+  function_name?: string;
+  cpu: number;
+  mem: number;
+  fee_share: number;
+  depth: number;
+  children: TraceNode[];
+}
+
+export interface TraceResponse {
+  tx_hash: string;
+  status?: string;
+  network?: string;
+  ledger: number;
+  root: TraceNode;
+  edge_count: number;
+  /** False when the transaction recorded no cross-contract calls. */
+  has_edges: boolean;
+  /** True when the indexer's caps dropped frames from the tree. */
+  truncated: boolean;
+}
+
+// ---- alert rules (rule language) -------------------------------------------
+
+export type RuleSeverity = "Info" | "Warning" | "Critical";
+
+/** A positioned validation problem, rendered next to the editor line. */
+export interface RuleDiagnostic {
+  message: string;
+  hint?: string;
+  line: number;
+  column: number;
+}
+
+/** Response of POST /api/v1/rules/validate and /rules/preview. */
+export interface RuleValidation {
+  valid: boolean;
+  normalized?: string;
+  metrics?: string[];
+  window?: string;
+  errors?: RuleDiagnostic[];
+}
+
+/** A stored alert rule. */
+export interface AlertRule {
+  id: number;
+  name: string;
+  source: string;
+  severity: RuleSeverity;
+  contract_id?: string;
+  network?: string;
+  window?: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RulesResponse {
+  rules: AlertRule[];
+}
+
+export interface CreateRuleRequest {
+  name: string;
+  source: string;
+  severity?: RuleSeverity;
+  contract_id?: string;
+  network?: string;
+}
+
+/** One entry of the server-side metric catalog. */
+export interface RuleMetric {
+  name: string;
+  unit: string;
+  description: string;
+}
+
+export interface RuleCatalogResponse {
+  metrics: RuleMetric[];
+  aggregations: string[];
+  networks: string[];
+}
+
+/** A curated sample rule from the server-side library. */
+export interface RuleLibraryEntry {
+  name: string;
+  description: string;
+  severity: string;
+  source: string;
+}
+
+export interface RuleLibraryResponse {
+  rules: RuleLibraryEntry[];
+}
+
+export interface RulePreviewPoint {
+  at: string;
+  value: number | null;
+  fired: boolean;
+}
+
+/** Response of POST /api/v1/rules/preview. */
+export interface RulePreview {
+  valid: boolean;
+  fired: boolean;
+  op?: string;
+  value: number | null;
+  threshold: number | null;
+  reason?: string;
+  window?: string;
+  evaluated_at: string;
+  points?: RulePreviewPoint[];
+  errors?: RuleDiagnostic[];
+}
+
+// ---- contract notes (#164) --------------------------------------------------
+
+/** One markdown note attached to a tracked contract. */
+export interface ContractNote {
+  id: string;
+  contract_id: string;
+  /** Identity that wrote the note; only they may change it. */
+  author: string;
+  /** Markdown source. Rendered client-side by lib/markdown.ts. */
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Response of GET /api/v1/contracts/{id}/notes. */
+export interface ContractNotesResponse {
+  contract_id: string;
+  notes: ContractNote[];
 }

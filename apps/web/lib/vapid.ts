@@ -36,7 +36,7 @@ export interface PushPayload {
 function getVapidDetails() {
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:admin@sorolens.dev";
+  const subject = process.env.VAPID_SUBJECT || "mailto:admin@sorolens.xyz";
 
   if (!publicKey || !privateKey) {
     throw new Error(
@@ -64,6 +64,7 @@ export async function sendPushNotification(
     subscription as Parameters<typeof webPush.sendNotification>[0],
     JSON.stringify(payload),
     {
+      timeout: 10_000,
       TTL: 86400, // 24 hours
       urgency: payload.severity === "Critical" ? "high" : "normal",
       topic: payload.tag,

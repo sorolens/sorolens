@@ -1,0 +1,1121 @@
+{
+  "_note": "Intentional per-SDK OpenAPI coverage exclusions. Each section documents why an SDK does not (yet) expose the listed operations. Remove an entry once the SDK implements it - the CI guard fails on stale entries. See scripts/check_sdk_coverage.py.",
+  "exclusions": {
+    "rust": [
+      {
+        "reason": "The versioned v2 surface is intentionally not mirrored by the hand-written SDKs; the v1 operations carry the same data.",
+        "operations": [
+          "v2AddToWatchlist",
+          "v2AdminCreateKey",
+          "v2AdminGetKey",
+          "v2AdminListKeys",
+          "v2AdminRevokeKey",
+          "v2AdminRotateKey",
+          "v2ContractEventSchemas",
+          "v2ContractForecast",
+          "v2ContractGraph",
+          "v2ContractSnapshot",
+          "v2ContractStats",
+          "v2CreateAPIKey",
+          "v2GetAPIKey",
+          "v2GetContract",
+          "v2GetContractHealthScore",
+          "v2GetMonitoredContract",
+          "v2GlobalStats",
+          "v2ListAPIKeys",
+          "v2ListContractAlerts",
+          "v2ListContractUpgrades",
+          "v2ListContracts",
+          "v2ListEvents",
+          "v2ListHealthChecks",
+          "v2ListInvocations",
+          "v2ListMonitoredContracts",
+          "v2ListStorageEntries",
+          "v2ListWatchdogAlerts",
+          "v2ListWatchlist",
+          "v2LiveActivity",
+          "v2RecentEvents",
+          "v2RegisterContract",
+          "v2DeleteContract",
+          "v2RemoveFromWatchlist",
+          "v2RevokeAPIKey",
+          "v2RotateAPIKey",
+          "v2StreamEvents",
+          "v2ValidateContract",
+          "v2WatchdogStats",
+          "v2WatchlistStatus"
+        ]
+      },
+      {
+        "reason": "Scoped/admin API-key management is a control-plane concern not yet exposed by this SDK.",
+        "operations": [
+          "createApiKeyAdmin",
+          "getApiKeyAdmin",
+          "listApiKeysAdmin",
+          "revokeApiKeyAdmin",
+          "rotateApiKeyAdmin"
+        ]
+      },
+      {
+        "reason": "Alert rules and alert subscriptions are surfaced through the webhooks/notifications product, not this SDK yet.",
+        "operations": [
+          "createAlertRule",
+          "createAlertSubscription",
+          "deleteAlertRule",
+          "deleteAlertSubscription",
+          "listAlertRules",
+          "listAlertSubscriptions",
+          "previewAlertRule",
+          "setAlertRuleEnabled",
+          "validateAlertRule"
+        ]
+      },
+      {
+        "reason": "SOL/SLA reports, uptime, summary, spec and contract-graph endpoints are report/analytics features not yet implemented in this SDK.",
+        "operations": [
+          "getContractEventSchemas",
+          "getContractGraph",
+          "getContractHealthScore",
+          "getContractSpec",
+          "getContractSummary",
+          "getContractUptime"
+        ]
+      },
+      {
+        "reason": "Contract groups / portfolio endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "addGroupContract",
+          "createGroup",
+          "deleteGroup",
+          "getGroup",
+          "getGroupStats",
+          "listGroups",
+          "removeGroupContract",
+          "removeGroupContractByPath",
+          "updateGroup"
+        ]
+      },
+      {
+        "reason": "Contract markdown notes are not part of this SDK's scope yet.",
+        "operations": [
+          "createContractNote",
+          "deleteContractNote",
+          "listContractNotes",
+          "updateContractNote"
+        ]
+      },
+      {
+        "reason": "Contract tag mutation is not part of this SDK's scope yet.",
+        "operations": [
+          "addContractTag",
+          "removeContractTag"
+        ]
+      },
+      {
+        "reason": "Watchlist / watched-account endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "addToWatchlist",
+          "addWatchedAccount",
+          "deleteWatchedAccount",
+          "getWatchlistStatus",
+          "listWatchedAccounts",
+          "listWatchlist",
+          "removeFromWatchlist"
+        ]
+      },
+      {
+        "reason": "Interactive auth/session endpoints are not relevant to server-to-server SDK usage.",
+        "operations": [
+          "createSession"
+        ]
+      },
+      {
+        "reason": "Integration endpoints (GraphQL, Slack, live activity, metrics, version, health probe alias, subscription signing secrets) are wired for the web app, not the SDK surface.",
+        "operations": [
+          "apiHealth",
+          "getMetrics",
+          "getSubscriptionSigningSecret",
+          "getVersion",
+          "graphql",
+          "listRuleMetrics",
+          "liveActivity",
+          "rotateSubscriptionSigningSecret",
+          "slackCommand"
+        ]
+      },
+      {
+        "reason": "Bulk export endpoints (CSV, snapshot export) are not part of this SDK's scope yet.",
+        "operations": [
+          "exportContractEventsCSV",
+          "exportContractSnapshot"
+        ]
+      },
+      {
+        "reason": "Extra event endpoints (all-events feed, recent events, DLQ/requeue, WS subscribe) are not part of this SDK's scope yet.",
+        "operations": [
+          "listAllEvents",
+          "listAuditEvents",
+          "listAuditEventsRoot",
+          "listFailedEvents",
+          "recentEvents",
+          "requeueFailedEvent",
+          "streamAllEvents",
+          "subscribeEventsWS"
+        ]
+      },
+      {
+        "reason": "Invocation details, aggregate statistics, listing and tracing are not part of this SDK's scope yet.",
+        "operations": [
+          "getContractInvocation",
+          "getContractInvocationStats",
+          "getInvocationTrace",
+          "listAllInvocations"
+        ]
+      },
+      {
+        "reason": "Source-verification / upgrade / validate / wasm endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "getContractVerification",
+          "getContractWasm",
+          "listContractUpgrades",
+          "validateContract",
+          "verifyContractSource"
+        ]
+      },
+      {
+        "reason": "Not part of this SDK's implemented surface yet.",
+        "operations": [
+          "batchContracts",
+          "deleteContract",
+          "compareContracts",
+          "listRuleLibrary"
+        ]
+      },
+      {
+        "reason": "Self-service API keys and the integrations catalog (issues #612, #613) are web-app surfaces and are not part of this SDK's implemented surface yet.",
+        "operations": [
+          "createMyApiKey",
+          "listIntegrations",
+          "listMyApiKeys",
+          "revokeMyApiKey",
+          "testIntegration",
+          "v2CreateMyApiKey",
+          "v2ListIntegrations",
+          "v2ListMyApiKeys",
+          "v2RevokeMyApiKey",
+          "v2TestIntegration"
+        ]
+      },
+      {
+        "reason": "Async export jobs (issue #785) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "createExportJob",
+          "createExportJobV2",
+          "deleteExportJob",
+          "deleteExportJobV2",
+          "downloadExport",
+          "downloadExportV2",
+          "getExportJob",
+          "getExportJobV2"
+        ]
+      },
+      {
+        "reason": "Alert lifecycle and maintenance window operations (issues #789, #790) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "acknowledgeAlert",
+          "createMaintenanceWindow",
+          "deleteMaintenanceWindow",
+          "getAlertCounts",
+          "getMaintenanceWindow",
+          "listMaintenanceWindows",
+          "resolveAlert",
+          "snoozeAlert",
+          "updateMaintenanceWindow"
+        ]
+      },
+      {
+        "reason": "API key usage and quota tracking (issue #792) is a control-plane feature not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getApiKeyUsage",
+          "v2GetApiKeyUsage"
+        ]
+      },
+      {
+        "reason": "Resource trend aggregation (issue #600) is currently exposed by the Go client and the web app; the hand-written Rust, Python, JVM and TypeScript SDK surfaces have not added it yet.",
+        "operations": [
+          "getContractResourceTrend",
+          "getContractResourceTrendV2"
+        ]
+      },
+      {
+        "reason": "The contract Wasm changelog (issue #767) is a JSON history, an Atom feed and an embeddable SVG badge served for browsers, feed readers and READMEs; it is not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getContractChangelog",
+          "getContractChangelogBadge",
+          "getContractChangelogFeed"
+        ]
+      },
+      {
+        "reason": "Web Push subscriptions (issue #592) are registered by the dashboard's service worker and read by the internal alert dispatcher with a shared secret; they are not part of the hand-written SDK surface.",
+        "operations": [
+          "createPushSubscription",
+          "deletePushSubscription",
+          "deletePushSubscriptionForDispatch",
+          "listPushSubscriptions",
+          "listPushSubscriptionsForDispatch",
+          "v2CreatePushSubscription",
+          "v2DeletePushSubscription",
+          "v2DeletePushSubscriptionForDispatch",
+          "v2ListPushSubscriptions",
+          "v2ListPushSubscriptionsForDispatch"
+        ]
+      },
+      {
+        "reason": "Escalation policies (issue #791) and TTL history (issue #804) are new operational surfaces not yet exposed by the hand-written Rust SDK surface.",
+        "operations": [
+          "createEscalationPolicy",
+          "deleteEscalationPolicy",
+          "getEscalationPolicy",
+          "listContractTTLHistory",
+          "listEscalationPolicies",
+          "updateEscalationPolicy"
+        ]
+      },
+      {
+        "reason": "SEP-41 token transfers and holders (issue #801) and the transaction and ledger aggregate endpoints (issue #786) are not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getLedger",
+          "getLedgerV2",
+          "getTransaction",
+          "getTransactionV2",
+          "listTokenHolders",
+          "listTokenHoldersV2",
+          "listTokenTransfers",
+          "listTokenTransfersV2"
+        ]
+      },
+      {
+        "reason": "Webhook delivery history and retry (issue #805) and event value search (issue #828) are control-plane/search operations not yet exposed by the SDK.",
+        "operations": [
+          "getWebhookDelivery",
+          "listWebhookDeliveries",
+          "retryWebhookDelivery",
+          "searchEventValues"
+        ]
+      }
+    ],
+    "python": [
+      {
+        "reason": "The versioned v2 surface is intentionally not mirrored by the hand-written SDKs; the v1 operations carry the same data.",
+        "operations": [
+          "v2AddToWatchlist",
+          "v2AdminCreateKey",
+          "v2AdminGetKey",
+          "v2AdminListKeys",
+          "v2AdminRevokeKey",
+          "v2AdminRotateKey",
+          "v2ContractEventSchemas",
+          "v2ContractForecast",
+          "v2ContractGraph",
+          "v2ContractSnapshot",
+          "v2ContractStats",
+          "v2CreateAPIKey",
+          "v2GetAPIKey",
+          "v2GetContract",
+          "v2GetContractHealthScore",
+          "v2GetMonitoredContract",
+          "v2GlobalStats",
+          "v2ListAPIKeys",
+          "v2ListContractAlerts",
+          "v2ListContractUpgrades",
+          "v2ListContracts",
+          "v2ListEvents",
+          "v2ListHealthChecks",
+          "v2ListInvocations",
+          "v2ListMonitoredContracts",
+          "v2ListStorageEntries",
+          "v2ListWatchdogAlerts",
+          "v2ListWatchlist",
+          "v2LiveActivity",
+          "v2RecentEvents",
+          "v2RegisterContract",
+          "v2DeleteContract",
+          "v2RemoveFromWatchlist",
+          "v2RevokeAPIKey",
+          "v2RotateAPIKey",
+          "v2StreamEvents",
+          "v2ValidateContract",
+          "v2WatchdogStats",
+          "v2WatchlistStatus"
+        ]
+      },
+      {
+        "reason": "Scoped/admin API-key management is a control-plane concern not yet exposed by this SDK.",
+        "operations": [
+          "getApiKey",
+          "getApiKeyAdmin",
+          "rotateApiKey",
+          "rotateApiKeyAdmin"
+        ]
+      },
+      {
+        "reason": "Alert rules and alert subscriptions are surfaced through the webhooks/notifications product, not this SDK yet.",
+        "operations": [
+          "createAlertRule",
+          "deleteAlertRule",
+          "listAlertRules",
+          "previewAlertRule",
+          "setAlertRuleEnabled",
+          "validateAlertRule"
+        ]
+      },
+      {
+        "reason": "Event schema, contract spec, and uptime endpoints are not yet exposed by this SDK.",
+        "operations": [
+          "getContractEventSchemas",
+          "getContractSpec",
+          "getContractUptime"
+        ]
+      },
+      {
+        "reason": "Contract groups / portfolio endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "addGroupContract",
+          "createGroup",
+          "deleteGroup",
+          "getGroup",
+          "getGroupStats",
+          "listGroups",
+          "removeGroupContract",
+          "removeGroupContractByPath",
+          "updateGroup"
+        ]
+      },
+      {
+        "reason": "Contract markdown notes are not part of this SDK's scope yet.",
+        "operations": [
+          "createContractNote",
+          "deleteContractNote",
+          "listContractNotes",
+          "updateContractNote"
+        ]
+      },
+      {
+        "reason": "Contract tag mutation is not part of this SDK's scope yet.",
+        "operations": [
+          "addContractTag",
+          "removeContractTag"
+        ]
+      },
+      {
+        "reason": "Watchlist / watched-account endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "addWatchedAccount",
+          "deleteWatchedAccount",
+          "listWatchedAccounts"
+        ]
+      },
+      {
+        "reason": "Interactive auth/session endpoints are not relevant to server-to-server SDK usage.",
+        "operations": [
+          "createSession"
+        ]
+      },
+      {
+        "reason": "Integration endpoints (GraphQL, Slack, live activity, metrics, version, health probe alias, subscription signing secrets) are wired for the web app, not the SDK surface.",
+        "operations": [
+          "apiHealth",
+          "getMetrics",
+          "getSubscriptionSigningSecret",
+          "getVersion",
+          "graphql",
+          "listRuleMetrics",
+          "liveActivity",
+          "rotateSubscriptionSigningSecret",
+          "slackCommand"
+        ]
+      },
+      {
+        "reason": "Bulk export endpoints (CSV, snapshot export) are not part of this SDK's scope yet.",
+        "operations": [
+          "exportContractEventsCSV",
+          "exportContractSnapshot"
+        ]
+      },
+      {
+        "reason": "Extra event endpoints (all-events feed, recent events, DLQ/requeue, WS subscribe) are not part of this SDK's scope yet.",
+        "operations": [
+          "listAllEvents",
+          "listAuditEvents",
+          "listAuditEventsRoot",
+          "recentEvents",
+          "streamAllEvents",
+          "subscribeEventsWS"
+        ]
+      },
+      {
+        "reason": "Invocation details, aggregate statistics, listing and tracing are not part of this SDK's scope yet.",
+        "operations": [
+          "getContractInvocation",
+          "getContractInvocationStats",
+          "getInvocationTrace",
+          "listAllInvocations"
+        ]
+      },
+      {
+        "reason": "Source-verification / upgrade / validate / wasm endpoints are not part of this SDK's scope yet.",
+        "operations": [
+          "getContractVerification",
+          "getContractWasm",
+          "validateContract",
+          "verifyContractSource"
+        ]
+      },
+      {
+        "reason": "Not part of this SDK's implemented surface yet.",
+        "operations": [
+          "batchContracts",
+          "deleteContract",
+          "listRuleLibrary"
+        ]
+      },
+      {
+        "reason": "Self-service API keys and the integrations catalog (issues #612, #613) are web-app surfaces and are not part of this SDK's implemented surface yet.",
+        "operations": [
+          "createMyApiKey",
+          "listIntegrations",
+          "listMyApiKeys",
+          "revokeMyApiKey",
+          "testIntegration",
+          "v2CreateMyApiKey",
+          "v2ListIntegrations",
+          "v2ListMyApiKeys",
+          "v2RevokeMyApiKey",
+          "v2TestIntegration"
+        ]
+      },
+      {
+        "reason": "Async export jobs (issue #785) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "createExportJob",
+          "createExportJobV2",
+          "deleteExportJob",
+          "deleteExportJobV2",
+          "downloadExport",
+          "downloadExportV2",
+          "getExportJob",
+          "getExportJobV2"
+        ]
+      },
+      {
+        "reason": "Alert lifecycle and maintenance window operations (issues #789, #790) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "acknowledgeAlert",
+          "createMaintenanceWindow",
+          "deleteMaintenanceWindow",
+          "getAlertCounts",
+          "getMaintenanceWindow",
+          "listMaintenanceWindows",
+          "resolveAlert",
+          "snoozeAlert",
+          "updateMaintenanceWindow"
+        ]
+      },
+      {
+        "reason": "API key usage and quota tracking (issue #792) is a control-plane feature not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getApiKeyUsage",
+          "v2GetApiKeyUsage"
+        ]
+      },
+      {
+        "reason": "Resource trend aggregation (issue #600) is currently exposed by the Go client and the web app; the hand-written Rust, Python, JVM and TypeScript SDK surfaces have not added it yet.",
+        "operations": [
+          "getContractResourceTrend",
+          "getContractResourceTrendV2"
+        ]
+      },
+      {
+        "reason": "The contract Wasm changelog (issue #767) is a JSON history, an Atom feed and an embeddable SVG badge served for browsers, feed readers and READMEs; it is not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getContractChangelog",
+          "getContractChangelogBadge",
+          "getContractChangelogFeed"
+        ]
+      },
+      {
+        "reason": "Web Push subscriptions (issue #592) are registered by the dashboard's service worker and read by the internal alert dispatcher with a shared secret; they are not part of the hand-written SDK surface.",
+        "operations": [
+          "createPushSubscription",
+          "deletePushSubscription",
+          "deletePushSubscriptionForDispatch",
+          "listPushSubscriptions",
+          "listPushSubscriptionsForDispatch",
+          "v2CreatePushSubscription",
+          "v2DeletePushSubscription",
+          "v2DeletePushSubscriptionForDispatch",
+          "v2ListPushSubscriptions",
+          "v2ListPushSubscriptionsForDispatch"
+        ]
+      },
+      {
+        "reason": "Escalation policies (issue #791) and TTL history (issue #804) are new operational surfaces not yet exposed by the hand-written Python SDK surface.",
+        "operations": [
+          "createEscalationPolicy",
+          "deleteEscalationPolicy",
+          "getEscalationPolicy",
+          "listContractTTLHistory",
+          "listEscalationPolicies",
+          "updateEscalationPolicy"
+        ]
+      },
+      {
+        "reason": "SEP-41 token transfers and holders (issue #801) and the transaction and ledger aggregate endpoints (issue #786) are not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getLedger",
+          "getLedgerV2",
+          "getTransaction",
+          "getTransactionV2",
+          "listTokenHolders",
+          "listTokenHoldersV2",
+          "listTokenTransfers",
+          "listTokenTransfersV2"
+        ]
+      },
+      {
+        "reason": "Webhook delivery history and retry (issue #805) and event value search (issue #828) are control-plane/search operations not yet exposed by the SDK.",
+        "operations": [
+          "getWebhookDelivery",
+          "listWebhookDeliveries",
+          "retryWebhookDelivery",
+          "searchEventValues"
+        ]
+      }
+    ],
+    "go": [
+      {
+        "reason": "Integration endpoints (GraphQL, Slack, live activity, metrics, version, health probe alias, subscription signing secrets) are wired for the web app, not the SDK surface.",
+        "operations": [
+          "slackCommand"
+        ]
+      }
+    ],
+    "jvm": [
+      {
+        "reason": "The JVM and TypeScript clients ship the core read surface (contracts, events, invocations, global and per-contract stats) first. Remaining operations are tracked as follow-up SDK work.",
+        "operations": [
+          "getInvocationTrace",
+          "getSubscriptionSigningSecret",
+          "rotateSubscriptionSigningSecret",
+          "health",
+          "readyz",
+          "graphql",
+          "listWatchedAccounts",
+          "addWatchedAccount",
+          "deleteWatchedAccount",
+          "listAuditEvents",
+          "listAuditEventsRoot",
+          "registerContract",
+          "batchContracts",
+          "deleteContract",
+          "addContractTag",
+          "removeContractTag",
+          "listContractNotes",
+          "createContractNote",
+          "updateContractNote",
+          "deleteContractNote",
+          "exportContractEventsCSV",
+          "getContractInvocationStats",
+          "getContractInvocation",
+          "getContractForecast",
+          "getContractSnapshot",
+          "verifyContractSource",
+          "getContractVerification",
+          "streamContractEvents",
+          "listApiKeys",
+          "createApiKey",
+          "getApiKey",
+          "revokeApiKey",
+          "rotateApiKey",
+          "listApiKeysAdmin",
+          "createApiKeyAdmin",
+          "getApiKeyAdmin",
+          "revokeApiKeyAdmin",
+          "rotateApiKeyAdmin",
+          "listWatchlist",
+          "addToWatchlist",
+          "removeFromWatchlist",
+          "getWatchlistStatus",
+          "listGroups",
+          "createGroup",
+          "getGroup",
+          "updateGroup",
+          "deleteGroup",
+          "addGroupContract",
+          "removeGroupContract",
+          "removeGroupContractByPath",
+          "getGroupStats",
+          "getWatchdogStats",
+          "listWatchdogAlerts",
+          "listMonitoredContracts",
+          "getMonitoredContract",
+          "listContractHealthChecks",
+          "listContractAlerts",
+          "recentEvents",
+          "liveActivity",
+          "validateContract",
+          "v2GlobalStats",
+          "v2LiveActivity",
+          "v2RecentEvents",
+          "v2ListContracts",
+          "v2RegisterContract",
+          "v2DeleteContract",
+          "v2ValidateContract",
+          "v2GetContract",
+          "v2ListEvents",
+          "v2ListInvocations",
+          "v2ListStorageEntries",
+          "v2ContractStats",
+          "v2ListContractUpgrades",
+          "v2GetContractHealthScore",
+          "v2ContractForecast",
+          "v2ContractSnapshot",
+          "v2StreamEvents",
+          "v2ContractGraph",
+          "v2ListWatchlist",
+          "v2AddToWatchlist",
+          "v2RemoveFromWatchlist",
+          "v2WatchlistStatus",
+          "v2WatchdogStats",
+          "v2ListWatchdogAlerts",
+          "v2ListMonitoredContracts",
+          "v2GetMonitoredContract",
+          "v2ListHealthChecks",
+          "v2ListContractAlerts",
+          "v2ListAPIKeys",
+          "v2CreateAPIKey",
+          "v2GetAPIKey",
+          "v2RevokeAPIKey",
+          "v2RotateAPIKey",
+          "v2AdminListKeys",
+          "v2AdminCreateKey",
+          "v2AdminGetKey",
+          "v2AdminRevokeKey",
+          "v2AdminRotateKey",
+          "listFailedEvents",
+          "requeueFailedEvent",
+          "apiHealth",
+          "createSession",
+          "getVersion",
+          "getMetrics",
+          "slackCommand",
+          "listAllEvents",
+          "listAllInvocations",
+          "compareContracts",
+          "exportContractSnapshot",
+          "listContractUpgrades",
+          "getContractHealthScore",
+          "getContractSummary",
+          "getContractGraph",
+          "getContractSpec",
+          "getContractWasm",
+          "streamAllEvents",
+          "subscribeEventsWS",
+          "getContractUptime",
+          "listAlertSubscriptions",
+          "createAlertSubscription",
+          "deleteAlertSubscription",
+          "listAlerts",
+          "createReportSubscription",
+          "listReportSubscriptions",
+          "deleteReportSubscription",
+          "unsubscribeReport",
+          "getContractReport",
+          "getContractReportHistory",
+          "getContractSLABadge",
+          "listAlertRules",
+          "createAlertRule",
+          "validateAlertRule",
+          "previewAlertRule",
+          "listRuleMetrics",
+          "listRuleLibrary",
+          "setAlertRuleEnabled",
+          "deleteAlertRule",
+          "getContractEventSchemas",
+          "v2ContractEventSchemas"
+        ]
+      },
+      {
+        "reason": "Self-service API keys and the integrations catalog (issues #612, #613) are not part of this SDK's implemented surface yet.",
+        "operations": [
+          "createMyApiKey",
+          "listIntegrations",
+          "listMyApiKeys",
+          "revokeMyApiKey",
+          "testIntegration",
+          "v2CreateMyApiKey",
+          "v2ListIntegrations",
+          "v2ListMyApiKeys",
+          "v2RevokeMyApiKey",
+          "v2TestIntegration"
+        ]
+      },
+      {
+        "reason": "Async export jobs (issue #785) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "createExportJob",
+          "createExportJobV2",
+          "deleteExportJob",
+          "deleteExportJobV2",
+          "downloadExport",
+          "downloadExportV2",
+          "getExportJob",
+          "getExportJobV2"
+        ]
+      },
+      {
+        "reason": "Alert lifecycle and maintenance window operations (issues #789, #790) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "acknowledgeAlert",
+          "createMaintenanceWindow",
+          "deleteMaintenanceWindow",
+          "getAlertCounts",
+          "getMaintenanceWindow",
+          "listMaintenanceWindows",
+          "resolveAlert",
+          "snoozeAlert",
+          "updateMaintenanceWindow"
+        ]
+      },
+      {
+        "reason": "API key usage and quota tracking (issue #792) is a control-plane feature not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getApiKeyUsage",
+          "v2GetApiKeyUsage"
+        ]
+      },
+      {
+        "reason": "Resource trend aggregation (issue #600) is currently exposed by the Go client and the web app; the hand-written Rust, Python, JVM and TypeScript SDK surfaces have not added it yet.",
+        "operations": [
+          "getContractResourceTrend",
+          "getContractResourceTrendV2"
+        ]
+      },
+      {
+        "reason": "The contract Wasm changelog (issue #767) is a JSON history, an Atom feed and an embeddable SVG badge served for browsers, feed readers and READMEs; it is not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getContractChangelog",
+          "getContractChangelogBadge",
+          "getContractChangelogFeed"
+        ]
+      },
+      {
+        "reason": "Web Push subscriptions (issue #592) are registered by the dashboard's service worker and read by the internal alert dispatcher with a shared secret; they are not part of the hand-written SDK surface.",
+        "operations": [
+          "createPushSubscription",
+          "deletePushSubscription",
+          "deletePushSubscriptionForDispatch",
+          "listPushSubscriptions",
+          "listPushSubscriptionsForDispatch",
+          "v2CreatePushSubscription",
+          "v2DeletePushSubscription",
+          "v2DeletePushSubscriptionForDispatch",
+          "v2ListPushSubscriptions",
+          "v2ListPushSubscriptionsForDispatch"
+        ]
+      },
+      {
+        "reason": "Escalation policies (issue #791) and TTL history (issue #804) are new operational surfaces not yet exposed by the hand-written JVM SDK surface.",
+        "operations": [
+          "createEscalationPolicy",
+          "deleteEscalationPolicy",
+          "getEscalationPolicy",
+          "listContractTTLHistory",
+          "listEscalationPolicies",
+          "updateEscalationPolicy"
+        ]
+      },
+      {
+        "reason": "SEP-41 token transfers and holders (issue #801) and the transaction and ledger aggregate endpoints (issue #786) are not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getLedger",
+          "getLedgerV2",
+          "getTransaction",
+          "getTransactionV2",
+          "listTokenHolders",
+          "listTokenHoldersV2",
+          "listTokenTransfers",
+          "listTokenTransfersV2"
+        ]
+      },
+      {
+        "reason": "Webhook delivery history and retry (issue #805) and event value search (issue #828) are control-plane/search operations not yet exposed by the SDK.",
+        "operations": [
+          "getWebhookDelivery",
+          "listWebhookDeliveries",
+          "retryWebhookDelivery",
+          "searchEventValues"
+        ]
+      }
+    ],
+    "typescript": [
+      {
+        "reason": "The JVM and TypeScript clients ship the core read surface (contracts, events, invocations, global and per-contract stats) first. Remaining operations are tracked as follow-up SDK work.",
+        "operations": [
+          "getInvocationTrace",
+          "getSubscriptionSigningSecret",
+          "rotateSubscriptionSigningSecret",
+          "health",
+          "readyz",
+          "graphql",
+          "listWatchedAccounts",
+          "addWatchedAccount",
+          "deleteWatchedAccount",
+          "listAuditEvents",
+          "listAuditEventsRoot",
+          "registerContract",
+          "batchContracts",
+          "deleteContract",
+          "addContractTag",
+          "removeContractTag",
+          "listContractNotes",
+          "createContractNote",
+          "updateContractNote",
+          "deleteContractNote",
+          "exportContractEventsCSV",
+          "getContractInvocationStats",
+          "getContractInvocation",
+          "listContractStorage",
+          "getContractForecast",
+          "getContractSnapshot",
+          "verifyContractSource",
+          "getContractVerification",
+          "streamContractEvents",
+          "listApiKeys",
+          "createApiKey",
+          "getApiKey",
+          "revokeApiKey",
+          "rotateApiKey",
+          "listApiKeysAdmin",
+          "createApiKeyAdmin",
+          "getApiKeyAdmin",
+          "revokeApiKeyAdmin",
+          "rotateApiKeyAdmin",
+          "listWatchlist",
+          "addToWatchlist",
+          "removeFromWatchlist",
+          "getWatchlistStatus",
+          "listGroups",
+          "createGroup",
+          "getGroup",
+          "updateGroup",
+          "deleteGroup",
+          "addGroupContract",
+          "removeGroupContract",
+          "removeGroupContractByPath",
+          "getGroupStats",
+          "getWatchdogStats",
+          "listWatchdogAlerts",
+          "listMonitoredContracts",
+          "getMonitoredContract",
+          "listContractHealthChecks",
+          "listContractAlerts",
+          "recentEvents",
+          "liveActivity",
+          "validateContract",
+          "v2GlobalStats",
+          "v2LiveActivity",
+          "v2RecentEvents",
+          "v2ListContracts",
+          "v2RegisterContract",
+          "v2DeleteContract",
+          "v2ValidateContract",
+          "v2GetContract",
+          "v2ListEvents",
+          "v2ListInvocations",
+          "v2ListStorageEntries",
+          "v2ContractStats",
+          "v2ListContractUpgrades",
+          "v2GetContractHealthScore",
+          "v2ContractForecast",
+          "v2ContractSnapshot",
+          "v2StreamEvents",
+          "v2ContractGraph",
+          "v2ListWatchlist",
+          "v2AddToWatchlist",
+          "v2RemoveFromWatchlist",
+          "v2WatchlistStatus",
+          "v2WatchdogStats",
+          "v2ListWatchdogAlerts",
+          "v2ListMonitoredContracts",
+          "v2GetMonitoredContract",
+          "v2ListHealthChecks",
+          "v2ListContractAlerts",
+          "v2ListAPIKeys",
+          "v2CreateAPIKey",
+          "v2GetAPIKey",
+          "v2RevokeAPIKey",
+          "v2RotateAPIKey",
+          "v2AdminListKeys",
+          "v2AdminCreateKey",
+          "v2AdminGetKey",
+          "v2AdminRevokeKey",
+          "v2AdminRotateKey",
+          "listFailedEvents",
+          "requeueFailedEvent",
+          "apiHealth",
+          "createSession",
+          "getVersion",
+          "getMetrics",
+          "slackCommand",
+          "listAllEvents",
+          "listAllInvocations",
+          "compareContracts",
+          "exportContractSnapshot",
+          "listContractUpgrades",
+          "getContractHealthScore",
+          "getContractSummary",
+          "getContractGraph",
+          "getContractSpec",
+          "getContractWasm",
+          "streamAllEvents",
+          "subscribeEventsWS",
+          "getContractUptime",
+          "listAlertSubscriptions",
+          "createAlertSubscription",
+          "deleteAlertSubscription",
+          "listAlerts",
+          "createReportSubscription",
+          "listReportSubscriptions",
+          "deleteReportSubscription",
+          "unsubscribeReport",
+          "getContractReport",
+          "getContractReportHistory",
+          "getContractSLABadge",
+          "listAlertRules",
+          "createAlertRule",
+          "validateAlertRule",
+          "previewAlertRule",
+          "listRuleMetrics",
+          "listRuleLibrary",
+          "setAlertRuleEnabled",
+          "deleteAlertRule",
+          "getContractEventSchemas",
+          "v2ContractEventSchemas"
+        ]
+      },
+      {
+        "reason": "Self-service API keys and the integrations catalog (issues #612, #613) are not part of this SDK's implemented surface yet.",
+        "operations": [
+          "createMyApiKey",
+          "listIntegrations",
+          "listMyApiKeys",
+          "revokeMyApiKey",
+          "testIntegration",
+          "v2CreateMyApiKey",
+          "v2ListIntegrations",
+          "v2ListMyApiKeys",
+          "v2RevokeMyApiKey",
+          "v2TestIntegration"
+        ]
+      },
+      {
+        "reason": "Async export jobs (issue #785) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "createExportJob",
+          "createExportJobV2",
+          "deleteExportJob",
+          "deleteExportJobV2",
+          "downloadExport",
+          "downloadExportV2",
+          "getExportJob",
+          "getExportJobV2"
+        ]
+      },
+      {
+        "reason": "Alert lifecycle and maintenance window operations (issues #789, #790) are control-plane operations not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "acknowledgeAlert",
+          "createMaintenanceWindow",
+          "deleteMaintenanceWindow",
+          "getAlertCounts",
+          "getMaintenanceWindow",
+          "listMaintenanceWindows",
+          "resolveAlert",
+          "snoozeAlert",
+          "updateMaintenanceWindow"
+        ]
+      },
+      {
+        "reason": "API key usage and quota tracking (issue #792) is a control-plane feature not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getApiKeyUsage",
+          "v2GetApiKeyUsage"
+        ]
+      },
+      {
+        "reason": "Resource trend aggregation (issue #600) is currently exposed by the Go client and the web app; the hand-written Rust, Python, JVM and TypeScript SDK surfaces have not added it yet.",
+        "operations": [
+          "getContractResourceTrend",
+          "getContractResourceTrendV2"
+        ]
+      },
+      {
+        "reason": "The contract Wasm changelog (issue #767) is a JSON history, an Atom feed and an embeddable SVG badge served for browsers, feed readers and READMEs; it is not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getContractChangelog",
+          "getContractChangelogBadge",
+          "getContractChangelogFeed"
+        ]
+      },
+      {
+        "reason": "Web Push subscriptions (issue #592) are registered by the dashboard's service worker and read by the internal alert dispatcher with a shared secret; they are not part of the hand-written SDK surface.",
+        "operations": [
+          "createPushSubscription",
+          "deletePushSubscription",
+          "deletePushSubscriptionForDispatch",
+          "listPushSubscriptions",
+          "listPushSubscriptionsForDispatch",
+          "v2CreatePushSubscription",
+          "v2DeletePushSubscription",
+          "v2DeletePushSubscriptionForDispatch",
+          "v2ListPushSubscriptions",
+          "v2ListPushSubscriptionsForDispatch"
+        ]
+      },
+      {
+        "reason": "Escalation policies (issue #791) and TTL history (issue #804) are new operational surfaces not yet exposed by the hand-written JVM and TypeScript SDK surfaces.",
+        "operations": [
+          "createEscalationPolicy",
+          "deleteEscalationPolicy",
+          "getEscalationPolicy",
+          "listContractTTLHistory",
+          "listEscalationPolicies",
+          "updateEscalationPolicy"
+        ]
+      },
+      {
+        "reason": "SEP-41 token transfers and holders (issue #801) and the transaction and ledger aggregate endpoints (issue #786) are not yet exposed by the hand-written SDK surface.",
+        "operations": [
+          "getLedger",
+          "getLedgerV2",
+          "getTransaction",
+          "getTransactionV2",
+          "listTokenHolders",
+          "listTokenHoldersV2",
+          "listTokenTransfers",
+          "listTokenTransfersV2"
+        ]
+      },
+      {
+        "reason": "Webhook delivery history and retry (issue #805) and event value search (issue #828) are control-plane/search operations not yet exposed by the SDK.",
+        "operations": [
+          "getWebhookDelivery",
+          "listWebhookDeliveries",
+          "retryWebhookDelivery",
+          "searchEventValues"
+        ]
+      }
+    ]
+  }
+}

@@ -17,8 +17,25 @@ import {
   saveSettings,
   writeStatusCache,
 } from "../shared/storage.js";
-import { BADGE, CONTENT, DEFAULT_NETWORK, PRODUCT_NAME } from "../shared/constants.js";
+import {
+  ALERTS,
+  BADGE,
+  CONTENT,
+  DEFAULT_NETWORK,
+  DEFAULT_WEB_URL,
+  PRODUCT_NAME,
+} from "../shared/constants.js";
 import { normalizeContractId } from "../shared/contract-id.js";
+import {
+  ALERT_POLL_ALARM,
+  alertKey,
+  nextBackoffMinutes,
+  notificationId,
+  notificationTarget,
+  pollOnce,
+  readAlertState,
+  writeAlertState,
+} from "./alerts.js";
 
 /**
  * Latest contract IDs reported by the content script, per tab. In-memory is
@@ -44,10 +61,20 @@ async function createClient() {
   };
 }
 
+function settingsScope(settings) {
+  const network = (settings && settings.network) || DEFAULT_NETWORK;
+  const apiBaseUrl = (settings && settings.apiBaseUrl) || "";
+  return `${network}|${apiBaseUrl}`;
+}
+
+function statusCacheKey(contractId, settings) {
+  return `${settingsScope(settings)}|${contractId}`;
+}
+
 /** @param {import("../shared/api.js").TrackingStatus} status */
-function toCached(status) {
+function toCached(status, settings) {
   return {
-    contractId: status.contractId,
+    contractId: statusCacheKey(status.contractId, settings),
     tracked: status.tracked,
     inWatchlist: status.inWatchlist,
     checkedAt: Date.now(),
@@ -65,12 +92,15 @@ function toCached(status) {
  */
 async function resolveStatuses(contractIds, { force = false } = {}) {
   const { client, settings } = await createClient();
+  const scope = settingsScope(settings);
   const cache = await readStatusCache();
   const results = [];
   const missing = [];
 
   for (const contractId of contractIds) {
-    const cached = force ? null : readFreshEntry(cache, contractId);
+    const cached = force
+      ? null
+      : readFreshEntry(cache, statusCacheKey(contractId, settings));
     if (cached) {
       results.push({
         contractId,
@@ -87,13 +117,18 @@ async function resolveStatuses(contractIds, { force = false } = {}) {
   for (let i = 0; i < missing.length; i += CONCURRENCY) {
     const slice = missing.slice(i, i + CONCURRENCY);
     const settled = await Promise.all(
-      slice.map((contractId) => client.getTrackingStatus(contractId)),
+      slice.map((contractId) => client.getTrackingStatus(contractId))
     );
     results.push(...settled);
   }
 
-  if (results.length > 0) {
-    await writeStatusCache(cache, results.map(toCached));
+  const latestSettings = await getSettings();
+  if (results.length > 0 && settingsScope(latestSettings) === scope) {
+    const latestCache = await readStatusCache();
+    await writeStatusCache(
+      latestCache,
+      results.map((status) => toCached(status, settings))
+    );
   }
 
   // Preserve the caller's ordering.
@@ -120,10 +155,117 @@ async function refreshBadge(tabId, count) {
   }
 }
 
+/** Shows the unread alert count on the toolbar badge (no tab, all windows). */
+async function setUnreadBadge(unread) {
+  try {
+    const api = getBrowserApi();
+    await api.action.setBadgeText({ text: unread > 0 ? String(unread) : "" });
+    if (unread > 0) {
+      await api.action.setBadgeBackgroundColor({ color: BADGE.color });
+    }
+  } catch {
+    // Badge updates are best-effort.
+  }
+}
+
+/** Raises one browser notification; the click handler opens the contract. */
+async function notifyAlert(alert) {
+  try {
+    const api = getBrowserApi();
+    if (!api.notifications) return;
+    await api.notifications.create(notificationId(alertKey(alert)), {
+      type: "basic",
+      title: `${alert.severity || "Alert"}: ${shortId(alert.contract_id)}`,
+      message: alert.message || "New Sorolens alert",
+      contextMessage: PRODUCT_NAME,
+      iconUrl: api.runtime.getURL("src/icons/icon-128.png"),
+      priority: alert.severity === "Critical" ? 2 : 1,
+    });
+  } catch {
+    // A denied notification must not stop the poll or the other alerts.
+  }
+}
+
+function shortId(id) {
+  if (!id || id.length <= 12) return id || "contract";
+  return `${id.slice(0, 6)}…${id.slice(-4)}`;
+}
+
+/**
+ * Schedules the next poll: a one-shot alarm after a backoff delay, or the
+ * regular periodic alarm when everything is healthy.
+ */
+async function scheduleAlertPoll(delayMinutes = 0) {
+  try {
+    const api = getBrowserApi();
+    if (!api.alarms) return;
+    await api.alarms.clear(ALERT_POLL_ALARM);
+    api.alarms.create(
+      ALERT_POLL_ALARM,
+      delayMinutes > 0
+        ? { delayInMinutes: delayMinutes }
+        : { periodInMinutes: ALERTS.pollMinutes }
+    );
+  } catch {
+    // Without alarms the extension still works on demand from the popup.
+  }
+}
+
+/** Starts, stops or resumes polling after install or a settings change. */
+async function ensureAlertPolling() {
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled) {
+    try {
+      const api = getBrowserApi();
+      if (api.alarms) await api.alarms.clear(ALERT_POLL_ALARM);
+    } catch {
+      // Ignore: nothing is scheduled.
+    }
+    await setUnreadBadge(0);
+    return;
+  }
+  const state = await readAlertState();
+  await setUnreadBadge(state.unread);
+  await scheduleAlertPoll(0);
+}
+
+/** One alarm tick: poll, notify, then reset or back off. */
+async function onAlertAlarm() {
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled) {
+    await setUnreadBadge(0);
+    return;
+  }
+
+  try {
+    const { client } = await createClient();
+    const state = await readAlertState();
+    await pollOnce({
+      client,
+      settings,
+      state,
+      notify: notifyAlert,
+      setUnread: setUnreadBadge,
+    });
+    await scheduleAlertPoll(0);
+  } catch (error) {
+    // Back off exponentially and honour Retry-After when the API sent one.
+    const state = await readAlertState();
+    const failures = state.failures + 1;
+    const backoffMinutes = nextBackoffMinutes(
+      failures,
+      (error && error.retryAfter) || 0
+    );
+    await writeAlertState({ ...state, failures, backoffMinutes });
+    await scheduleAlertPoll(backoffMinutes);
+  }
+}
+
 /** Seeds defaults, the context-menu entry and a stable identity on install. */
 async function onInstalled(details) {
   await ensureUserId();
   const api = getBrowserApi();
+  void ensureAlertPolling();
   if (api.contextMenus && details && details.reason === "install") {
     api.contextMenus.removeAll(() => {
       void api.runtime.lastError;
@@ -147,8 +289,10 @@ async function onContextMenuClick(info, tab) {
       watchlist: settings.trackWatchlist,
     });
     const status = await client.getTrackingStatus(contractId);
-    const cache = await readStatusCache();
-    await writeStatusCache(cache, [toCached(status)]);
+    if (settingsScope(await getSettings()) === settingsScope(settings)) {
+      const cache = await readStatusCache();
+      await writeStatusCache(cache, [toCached(status, settings)]);
+    }
     if (tab && typeof tab.id === "number") {
       await refreshBadge(tab.id, outcome.inWatchlist ? 1 : 0);
     }
@@ -169,8 +313,18 @@ async function handleMessage(message, sender) {
     case MESSAGE.getSettings:
       return { ok: true, settings: await getSettings() };
 
-    case MESSAGE.saveSettings:
-      return { ok: true, settings: await saveSettings(message.patch || {}) };
+    case MESSAGE.saveSettings: {
+      const settings = await saveSettings(message.patch || {});
+      void ensureAlertPolling();
+      return { ok: true, settings };
+    }
+
+    case MESSAGE.markAlertsRead: {
+      const state = await readAlertState();
+      await writeAlertState({ ...state, unread: 0 });
+      await setUnreadBadge(0);
+      return { ok: true };
+    }
 
     case MESSAGE.testConnection: {
       const { client, settings } = await createClient();
@@ -227,8 +381,10 @@ async function handleMessage(message, sender) {
           watchlist: settings.trackWatchlist,
         });
         const status = await client.getTrackingStatus(contractId);
-        const cache = await readStatusCache();
-        await writeStatusCache(cache, [toCached(status)]);
+        if (settingsScope(await getSettings()) === settingsScope(settings)) {
+          const cache = await readStatusCache();
+          await writeStatusCache(cache, [toCached(status, settings)]);
+        }
         return { ok: true, outcome, status };
       } catch (error) {
         return { ok: false, error: describeError(error) };
@@ -238,12 +394,14 @@ async function handleMessage(message, sender) {
     case MESSAGE.untrack: {
       const contractId = normalizeContractId(message.contractId || "");
       if (!contractId) return { ok: false, error: "Invalid contract ID" };
-      const { client } = await createClient();
+      const { client, settings } = await createClient();
       try {
         await client.untrack(contractId);
         const status = await client.getTrackingStatus(contractId);
-        const cache = await readStatusCache();
-        await writeStatusCache(cache, [toCached(status)]);
+        if (settingsScope(await getSettings()) === settingsScope(settings)) {
+          const cache = await readStatusCache();
+          await writeStatusCache(cache, [toCached(status, settings)]);
+        }
         return { ok: true, status };
       } catch (error) {
         return { ok: false, error: describeError(error) };
@@ -298,11 +456,43 @@ export function bootstrap() {
     void onInstalled(details);
   });
 
+  if (api.runtime.onStartup) {
+    api.runtime.onStartup.addListener(() => {
+      void ensureAlertPolling();
+    });
+  }
+
+  if (api.alarms) {
+    api.alarms.onAlarm.addListener((alarm) => {
+      if (alarm && alarm.name === ALERT_POLL_ALARM) {
+        void onAlertAlarm();
+      }
+    });
+  }
+
+  if (api.notifications) {
+    api.notifications.onClicked.addListener((id) => {
+      const contractId = notificationTarget(id);
+      if (contractId && api.tabs) {
+        void api.tabs.create({
+          url: `${DEFAULT_WEB_URL}/contracts/${contractId}`,
+        });
+      }
+      try {
+        void api.notifications.clear(id);
+      } catch {
+        // Ignore a notification that already disappeared.
+      }
+    });
+  }
+
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!isSorolensMessage(message)) return undefined;
     handleMessage(message, sender || {})
       .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: describeError(error) }));
+      .catch((error) =>
+        sendResponse({ ok: false, error: describeError(error) })
+      );
     // Keep the channel open for the async response (Chrome + Firefox).
     return true;
   });
@@ -329,7 +519,10 @@ export function bootstrap() {
 
 // A browser context always exposes `chrome` (Chrome) or `browser` (Firefox).
 // Node, which only imports this module for tests, exposes neither.
-if (typeof globalThis.browser !== "undefined" || typeof globalThis.chrome !== "undefined") {
+if (
+  typeof globalThis.browser !== "undefined" ||
+  typeof globalThis.chrome !== "undefined"
+) {
   bootstrap();
 }
 
@@ -342,4 +535,7 @@ export const __test__ = {
   refreshBadge,
   tabScans,
   CONTEXT_MENU_ID,
+  onAlertAlarm,
+  ensureAlertPolling,
+  setUnreadBadge,
 };

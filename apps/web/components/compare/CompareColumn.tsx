@@ -1,10 +1,12 @@
 "use client";
-
+import { HEALTH_COMPONENTS } from "@/lib/healthScore";
 import type { CompareContractEntry } from "@/lib/types";
 import {
   COMPARE_METRICS,
   bestFor,
   deltaTone,
+  differenceFromBaseline,
+  formatSignedDifference,
   metricValue,
   worsePercent,
 } from "@/lib/compare";
@@ -32,10 +34,10 @@ export function NetworkBadge({ network }: { network: string }) {
 function StatusBadge({ status }: { status: string }) {
   const tone =
     status === "active"
-      ? "bg-green-900/40 text-green-400"
+      ? "bg-[var(--color-safe-bg)] text-[var(--color-safe-text)]"
       : status === "error"
-        ? "bg-red-900/40 text-red-400"
-        : "bg-yellow-900/40 text-yellow-400";
+        ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]"
+        : "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]";
   return (
     <span
       className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${tone}`}
@@ -49,6 +51,10 @@ interface CompareColumnProps {
   entry: CompareContractEntry;
   /** All compared entries, used to derive the best value per metric. */
   entries: CompareContractEntry[];
+  /** Chosen baseline contract, when the comparison has one. */
+  baseline?: CompareContractEntry | null;
+  /** True when this column is the chosen baseline. */
+  isBaseline?: boolean;
 }
 
 /**
@@ -56,7 +62,12 @@ interface CompareColumnProps {
  * status badges, an event-volume sparkline, and the metric rows with
  * amber/red highlighting when a metric is >20% / >50% worse than the best.
  */
-export function CompareColumn({ entry, entries }: CompareColumnProps) {
+export function CompareColumn({
+  entry,
+  entries,
+  baseline = null,
+  isBaseline = false,
+}: CompareColumnProps) {
   const label = entry.label || entry.id;
 
   return (
@@ -73,7 +84,17 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
             {entry.id}
           </p>
         </div>
-        <StatusBadge status={entry.status} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <StatusBadge status={entry.status} />
+          {isBaseline && (
+            <span
+              data-testid="compare-baseline-badge"
+              className="rounded-full border border-[var(--color-accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-accent)]"
+            >
+              Baseline
+            </span>
+          )}
+        </div>
       </div>
 
       <NetworkBadge network={entry.network} />
@@ -96,6 +117,9 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
           const best = bestFor(spec, entries);
           const tone = deltaTone(value, best, spec.higherIsBetter);
           const pct = worsePercent(value, best, spec.higherIsBetter);
+          const baselineValue =
+            baseline && !isBaseline ? metricValue(baseline, spec) : null;
+          const difference = differenceFromBaseline(value, baselineValue);
           const toneClass =
             tone === "danger"
               ? "text-[var(--color-danger)]"
@@ -104,9 +128,9 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
                 : "text-[var(--color-text-primary)]";
           const badgeClass =
             tone === "danger"
-              ? "bg-red-900/30"
+              ? "bg-[var(--color-danger-bg)]"
               : tone === "warning"
-                ? "bg-yellow-900/30"
+                ? "bg-[var(--color-warning-bg)]"
                 : "";
           return (
             <div
@@ -128,11 +152,44 @@ export function CompareColumn({ entry, entries }: CompareColumnProps) {
                     {Math.round(pct * 100)}% worse
                   </span>
                 )}
+                {difference !== null && (
+                  <span
+                    className="block text-[10px] tabular-nums text-[var(--color-text-secondary)]"
+                    data-testid={`difference-${spec.key}`}
+                  >
+                    {formatSignedDifference(difference, spec)} vs baseline
+                  </span>
+                )}
               </dd>
             </div>
           );
         })}
       </dl>
+      <section className="border-t border-[var(--color-border)] pt-3">
+        <h4 className="text-sm font-medium">Health score components</h4>
+        {entry.health_components ? (
+          <dl className="mt-2 space-y-1 text-xs">
+            {HEALTH_COMPONENTS.map(({ key, label, weight }) => {
+              const value = entry.health_components?.[key];
+
+              return (
+                <div key={key} className="flex justify-between gap-2">
+                  <dt>{label}</dt>
+                  <dd>
+                    {typeof value === "number" && Number.isFinite(value)
+                      ? `${Number(((value * weight) / 100).toFixed(2))} of ${weight} points`
+                      : "Unavailable"}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        ) : (
+          <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
+            Health score components unavailable.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import datetime
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
@@ -8,18 +9,33 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error import Error
 from ...models.health_score import HealthScore
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
+    *,
+    history_limit: int | Unset = UNSET,
+    history_since: datetime.datetime | Unset = UNSET,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    params["history_limit"] = history_limit
+
+    json_history_since: str | Unset = UNSET
+    if not isinstance(history_since, Unset):
+        json_history_since = history_since.isoformat()
+    params["history_since"] = json_history_since
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/api/v1/contracts/{id}/health-score".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -37,6 +53,11 @@ def _parse_response(
         response_404 = Error.from_dict(response.json())
 
         return response_404
+
+    if response.status_code == 422:
+        response_422 = Error.from_dict(response.json())
+
+        return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
@@ -64,11 +85,15 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    history_limit: int | Unset = UNSET,
+    history_since: datetime.datetime | Unset = UNSET,
 ) -> Response[Error | HealthScore]:
     """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
+        history_limit (int | Unset):
+        history_since (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -80,6 +105,8 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        history_limit=history_limit,
+        history_since=history_since,
     )
 
     response = client.get_httpx_client().request(
@@ -93,11 +120,15 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    history_limit: int | Unset = UNSET,
+    history_since: datetime.datetime | Unset = UNSET,
 ) -> Error | HealthScore | None:
     """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
+        history_limit (int | Unset):
+        history_since (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -110,6 +141,8 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        history_limit=history_limit,
+        history_since=history_since,
     ).parsed
 
 
@@ -117,11 +150,15 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    history_limit: int | Unset = UNSET,
+    history_since: datetime.datetime | Unset = UNSET,
 ) -> Response[Error | HealthScore]:
     """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
+        history_limit (int | Unset):
+        history_since (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -133,6 +170,8 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        history_limit=history_limit,
+        history_since=history_since,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -144,11 +183,15 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    history_limit: int | Unset = UNSET,
+    history_since: datetime.datetime | Unset = UNSET,
 ) -> Error | HealthScore | None:
     """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
+        history_limit (int | Unset):
+        history_since (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -162,5 +205,7 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            history_limit=history_limit,
+            history_since=history_since,
         )
     ).parsed

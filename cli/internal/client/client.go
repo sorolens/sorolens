@@ -54,17 +54,19 @@ type ListEventsOpts struct {
 
 // ListContractsOpts holds optional filters for listing contracts.
 type ListContractsOpts struct {
-	Status string
-	Limit  int
-	Cursor string
+	Network string
+	Status  string
+	Limit   int
+	Cursor  string
 }
 
 // ListInvocationsOpts holds optional filters for listing invocations.
 type ListInvocationsOpts struct {
-	Status string
-	Fn     string
-	Limit  int
-	Cursor string
+	Status          string
+	Fn              string
+	FailureCategory string
+	Limit           int
+	Cursor          string
 }
 
 // ListAlertsOpts holds optional filters for listing watchdog alerts.
@@ -165,17 +167,38 @@ func (c *Client) ListEvents(ctx context.Context, contractID string, opts ListEve
 	return out, err
 }
 
-// GetStorage fetches all storage entries for a contract (first page, limit 200).
+// GetStorage fetches all storage entries for a contract, following next_cursor
+// until the last page. It returns no entries if any page fails or the API
+// repeats a cursor, so a partial list is never mistaken for a complete one.
 func (c *Client) GetStorage(ctx context.Context, contractID string) ([]StorageEntry, error) {
-	path := "/api/v1/contracts/" + contractID + "/storage?limit=200"
-	var out StorageResponse
-	err := c.do(ctx, http.MethodGet, path, nil, &out)
-	return out.Storage, err
+	q := url.Values{}
+	q.Set("limit", "200")
+	seen := map[string]bool{}
+	var entries []StorageEntry
+	for page := 1; ; page++ {
+		var out StorageResponse
+		path := "/api/v1/contracts/" + contractID + "/storage?" + q.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+			return nil, fmt.Errorf("storage page %d: %w", page, err)
+		}
+		entries = append(entries, out.Storage...)
+		if out.NextCursor == "" {
+			return entries, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("storage page %d: API repeated cursor %q, stopping to avoid a loop", page, out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		q.Set("cursor", out.NextCursor)
+	}
 }
 
 // ListContracts fetches a paginated list of tracked contracts.
 func (c *Client) ListContracts(ctx context.Context, opts ListContractsOpts) (ContractsResponse, error) {
 	q := url.Values{}
+	if opts.Network != "" {
+		q.Set("network", opts.Network)
+	}
 	if opts.Status != "" {
 		q.Set("status", opts.Status)
 	}
@@ -201,7 +224,12 @@ func (c *Client) ListInvocations(ctx context.Context, contractID string, opts Li
 		q.Set("status", opts.Status)
 	}
 	if opts.Fn != "" {
-		q.Set("fn", opts.Fn)
+		// The per-contract endpoint filters on function_name (docs/openapi.yaml);
+		// only the global /api/v1/invocations list uses the short "fn".
+		q.Set("function_name", opts.Fn)
+	}
+	if opts.FailureCategory != "" {
+		q.Set("failure_category", opts.FailureCategory)
 	}
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))
@@ -215,6 +243,21 @@ func (c *Client) ListInvocations(ctx context.Context, contractID string, opts Li
 	}
 	var out InvocationsResponse
 	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+// GetInvocation fetches one invocation and its events by transaction hash.
+func (c *Client) GetInvocation(ctx context.Context, contractID, txHash string) (InvocationDetail, error) {
+	var out InvocationDetail
+	err := c.do(ctx, http.MethodGet, "/api/v1/contracts/"+url.PathEscape(contractID)+"/invocations/"+url.PathEscape(txHash), nil, &out)
+	return out, err
+}
+
+// GetInvocationTrace fetches the call-graph trace of a transaction. It is the
+// only endpoint that resolves a transaction hash without a contract ID.
+func (c *Client) GetInvocationTrace(ctx context.Context, txHash string) (InvocationTrace, error) {
+	var out InvocationTrace
+	err := c.do(ctx, http.MethodGet, "/api/v1/invocations/"+url.PathEscape(txHash)+"/trace", nil, &out)
 	return out, err
 }
 
@@ -237,11 +280,15 @@ func (c *Client) ListAlerts(ctx context.Context, opts ListAlertsOpts) (AlertsRes
 }
 
 // TrackContract registers a contract for tracking.
-func (c *Client) TrackContract(ctx context.Context, contractID, alias, network string) (Contract, error) {
+// When preset is non-empty it must be a known preset type (e.g. "dex",
+// "lending", "stablecoin"). The API validates the preset against its built-in
+// registry and stores it on the contract row.
+func (c *Client) TrackContract(ctx context.Context, contractID, alias, network, preset string) (Contract, error) {
 	body := map[string]string{
 		"id":      contractID,
 		"network": network,
 		"label":   alias,
+		"preset":  preset,
 	}
 	var out Contract
 	err := c.do(ctx, http.MethodPost, "/api/v1/contracts", body, &out)
@@ -266,6 +313,28 @@ func (c *Client) GetGlobalStats(ctx context.Context) (GlobalStats, error) {
 func (c *Client) GetMonitoredContract(ctx context.Context, contractID string) (MonitoredContract, error) {
 	var out MonitoredContract
 	err := c.do(ctx, http.MethodGet, "/api/v1/watchdog/contracts/"+contractID, nil, &out)
+	return out, err
+}
+
+// CompareContracts fetches side-by-side metrics for 1 to 4 contracts over
+// window ("24h", "7d", "30d"). The response preserves the requested order.
+func (c *Client) CompareContracts(ctx context.Context, contractIDs []string, window string) (CompareResponse, error) {
+	if window == "" {
+		window = "24h"
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(contractIDs, ","))
+	q.Set("window", window)
+	var out CompareResponse
+	err := c.do(ctx, http.MethodGet, "/api/v1/compare?"+q.Encode(), nil, &out)
+	return out, err
+}
+
+// GetContractInvocationStats fetches the fixed-window invocation aggregates
+// (counts, failure rate, fee and CPU percentiles) for a contract.
+func (c *Client) GetContractInvocationStats(ctx context.Context, contractID string) (ContractInvocationStats, error) {
+	var out ContractInvocationStats
+	err := c.do(ctx, http.MethodGet, "/api/v1/contracts/"+contractID+"/invocations/stats", nil, &out)
 	return out, err
 }
 
@@ -364,4 +433,33 @@ func (c *Client) StreamEvents(ctx context.Context, contractID string, onMessage 
 		return fmt.Errorf("read stream: %w", err)
 	}
 	return nil
+}
+
+// GetContractReport fetches a contract's monthly SLA report.
+func (c *Client) GetContractReport(ctx context.Context, contractID, month string) (ContractReport, error) {
+	q := url.Values{}
+	if month != "" {
+		q.Set("month", month)
+	}
+	q.Set("format", "json")
+	path := "/api/v1/reports/" + contractID + "?" + q.Encode()
+	var out ContractReport
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+// GetContractSnapshot fetches the storage snapshot at a historical ledger.
+func (c *Client) GetContractSnapshot(ctx context.Context, contractID string, ledger uint32) (ContractSnapshot, error) {
+	path := fmt.Sprintf("/api/v1/contracts/%s/snapshot?ledger=%d", contractID, ledger)
+	var out ContractSnapshot
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+// GetContractSnapshotExport fetches the portable current-state snapshot export.
+func (c *Client) GetContractSnapshotExport(ctx context.Context, contractID string) (ContractSnapshotExport, error) {
+	path := fmt.Sprintf("/api/v1/contracts/%s/snapshot.json", contractID)
+	var out ContractSnapshotExport
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
 }

@@ -74,7 +74,11 @@ export function ContractChangelog({
       <header className="changelog-header">
         <h2 className="changelog-title">Wasm hash changelog</h2>
         <div className="changelog-meta">
-          <a href={feedHref} className="changelog-feed-link" aria-label="Atom feed">
+          <a
+            href={feedHref}
+            className="changelog-feed-link"
+            aria-label="Atom feed"
+          >
             ⚛ Atom feed
           </a>
           <span className="changelog-badge-hint" title={badgeMd}>
@@ -133,6 +137,13 @@ export function ContractChangelog({
                   <>
                     <dt>Verified source</dt>
                     <dd>
+                      <span
+                        role="status"
+                        aria-label="Source verified"
+                        className="mr-2 inline-flex rounded-sm bg-green-900/40 px-1.5 py-0.5 text-xs font-medium text-green-400"
+                      >
+                        Verified
+                      </span>
                       <a
                         href={entry.verified_source_ref}
                         target="_blank"

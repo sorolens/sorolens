@@ -257,27 +257,38 @@ func TestV2CoversEveryV1Route(t *testing.T) {
 	// envelope. Keeping the list explicit means a *new* v1 route without a v2
 	// twin still fails this test.
 	v2NotPorted := map[string]bool{
-		"GET /api/v1/health":                          true,
-		"GET /api/v1/events":                          true,
-		"GET /api/v1/invocations":                     true,
-		"GET /api/v1/search":                          true,
-		"GET /api/v1/compare":                         true,
-		"GET /api/v1/labels":                          true,
-		"POST /api/v1/labels":                         true,
-		"GET /api/v1/resolve":                         true,
-		"GET /api/v1/alerts":                          true,
-		"GET /api/v1/dlq":                             true,
-		"POST /api/v1/dlq/{id}/requeue":               true,
-		"GET /api/v1/contracts/{id}/summary":          true,
-		"GET /api/v1/contracts/{id}/snapshot.json":    true,
-		"GET /api/v1/stream/events":                   true,
-		"GET /api/v1/watchdog/subscriptions":          true,
-		"POST /api/v1/watchdog/subscriptions":         true,
-		"DELETE /api/v1/watchdog/subscriptions/{id}":  true,
-		"GET /api/v1/watchdog/contracts/{id}/uptime":  true,
-		"GET /api/v1/reports/{contract_id}":           true,
-		"GET /api/v1/reports/{contract_id}/history":   true,
-		"GET /api/v1/reports/{contract_id}/badge.svg": true,
+		"GET /api/v1/health":                               true,
+		"GET /api/v1/events":                               true,
+		"GET /api/v1/invocations":                          true,
+		"GET /api/v1/contracts/{id}/invocations/{tx_hash}": true,
+		"GET /api/v1/search":                               true,
+		"GET /api/v1/compare":                              true,
+		"GET /api/v1/labels":                               true,
+		"POST /api/v1/labels":                              true,
+		"GET /api/v1/resolve":                              true,
+		"GET /api/v1/alerts":                               true,
+		"GET /api/v1/dlq":                                  true,
+		"POST /api/v1/dlq/{id}/requeue":                    true,
+		"GET /api/v1/contracts/{id}/summary":               true,
+		// Invocation resource aggregates (#531) are a v1 endpoint; latency
+		// percentiles are tracked separately and are not part of this route.
+		"GET /api/v1/contracts/{id}/invocations/stats": true,
+		"GET /api/v1/contracts/{id}/snapshot.json":     true,
+		"GET /api/v1/stream/events":                    true,
+		// WebSocket stream (issue #126): no v2 twin yet.
+		"GET /api/v1/subscribe":              true,
+		"GET /api/v1/watchdog/subscriptions": true,
+		// Cross-contract call graph (our addition): no v2 twin yet.
+		"GET /api/v1/invocations/{tx_hash}/trace": true,
+		// Signing-secret reveal/rotate (our addition): no v2 twin yet.
+		"GET /api/v1/watchdog/subscriptions/{id}/signing-secret": true,
+		"POST /api/v1/watchdog/subscriptions/{id}/rotate":        true,
+		"POST /api/v1/watchdog/subscriptions":                    true,
+		"DELETE /api/v1/watchdog/subscriptions/{id}":             true,
+		"GET /api/v1/watchdog/contracts/{id}/uptime":             true,
+		"GET /api/v1/reports/{contract_id}":                      true,
+		"GET /api/v1/reports/{contract_id}/history":              true,
+		"GET /api/v1/reports/{contract_id}/badge.svg":            true,
 		// CSV export (#160): a bulk download over the same data as the v1
 		// event listing. v2 exposes the JSON listing; the flat file follows
 		// when the export is ported.
@@ -288,6 +299,14 @@ func TestV2CoversEveryV1Route(t *testing.T) {
 		// Contract tags (issue #459): contributor-scoped writes with no v2 twin.
 		"POST /api/v1/contracts/{id}/tags":         true,
 		"DELETE /api/v1/contracts/{id}/tags/{tag}": true,
+		// Contract notes (issue #164): the same contributor-scoped write surface
+		// as tags above, plus the reads that go with it, and no v2 twin for the
+		// same reason — the note document has no v2 envelope defined. Declared
+		// here alongside tags so the two stay in step.
+		"GET /api/v1/contracts/{id}/notes":             true,
+		"POST /api/v1/contracts/{id}/notes":            true,
+		"PATCH /api/v1/contracts/{id}/notes/{noteID}":  true,
+		"DELETE /api/v1/contracts/{id}/notes/{noteID}": true,
 		// Wasm binary download (#162): raw application/wasm bytes, not a JSON
 		// document, so it has no meaning under the v2 envelope. The v2
 		// contract surface keeps its JSON twins only.
@@ -300,6 +319,78 @@ func TestV2CoversEveryV1Route(t *testing.T) {
 		// envelope.
 		"POST /api/v1/contracts/{id}/verify":      true,
 		"GET /api/v1/contracts/{id}/verification": true,
+		// User-defined alert rules: the rule language surface (authoring,
+		// validation, preview, catalog). It stays v1-only until the v2
+		// envelope is defined for rule documents.
+		"GET /api/v1/rules":           true,
+		"GET /api/v1/rules/metrics":   true,
+		"GET /api/v1/rules/library":   true,
+		"POST /api/v1/rules":          true,
+		"POST /api/v1/rules/validate": true,
+		"POST /api/v1/rules/preview":  true,
+		"PATCH /api/v1/rules/{id}":    true,
+		"DELETE /api/v1/rules/{id}":   true,
+		// Contract groups (#405): a per-user portfolio surface that has not
+		// been given the v2 envelope yet.
+		"GET /api/v1/groups":                                true,
+		"POST /api/v1/groups":                               true,
+		"GET /api/v1/groups/{id}":                           true,
+		"PATCH /api/v1/groups/{id}":                         true,
+		"DELETE /api/v1/groups/{id}":                        true,
+		"GET /api/v1/groups/{id}/stats":                     true,
+		"POST /api/v1/groups/{id}/contracts":                true,
+		"DELETE /api/v1/groups/{id}/contracts":              true,
+		"DELETE /api/v1/groups/{id}/contracts/{contractId}": true,
+		// Workspace sessions (issue #518): the session mint endpoint has no v2
+		// envelope; v2 clients use the same bearer token returned by v1.
+		"POST /api/v1/auth/session": true,
+		// Watched accounts (issue #123): contract-discovery administration
+		// with no v2 envelope yet.
+		"POST /api/v1/watched-accounts":        true,
+		"GET /api/v1/watched-accounts":         true,
+		"DELETE /api/v1/watched-accounts/{id}": true,
+		// Audit trail (issue #122): admin-only introspection of request logs,
+		// not part of the public v2 data surface.
+		"GET /api/v1/admin/audit": true,
+		// Email digest subscriptions (issue #330): a self-service email surface
+		// with no v2 envelope yet.
+		"POST /api/v1/reports/subscriptions":        true,
+		"GET /api/v1/reports/subscriptions":         true,
+		"DELETE /api/v1/reports/subscriptions/{id}": true,
+		"GET /api/v1/reports/unsubscribe":           true,
+		// Alert lifecycle and maintenance windows (issues #789, #790):
+		// v1-only operational surfaces until v2 envelope is specified.
+		"DELETE /api/v1/maintenance-windows/{id}": true,
+		"GET /api/v1/alerts/counts":               true,
+		"GET /api/v1/maintenance-windows":         true,
+		"GET /api/v1/maintenance-windows/{id}":    true,
+		"POST /api/v1/alerts/{id}/ack":            true,
+		"POST /api/v1/alerts/{id}/resolve":        true,
+		"POST /api/v1/alerts/{id}/snooze":         true,
+		"POST /api/v1/maintenance-windows":        true,
+		"PUT /api/v1/maintenance-windows/{id}":    true,
+		// Wasm hash changelog (issues #276, #767): the feed and badge are Atom
+		// XML and SVG for feed readers and READMEs, not JSON documents, and the
+		// JSON history has no v2 envelope defined yet.
+		"GET /api/v1/contracts/{id}/changelog":       true,
+		"GET /api/v1/contracts/{id}/changelog/feed":  true,
+		"GET /api/v1/contracts/{id}/changelog/badge": true,
+		// Escalation policies (issue #791): v1-only operational surface until
+		// the v2 envelope is specified.
+		"GET /api/v1/escalation-policies":         true,
+		"GET /api/v1/escalation-policies/{id}":    true,
+		"POST /api/v1/escalation-policies":        true,
+		"PUT /api/v1/escalation-policies/{id}":    true,
+		"DELETE /api/v1/escalation-policies/{id}": true,
+		// TTL history (issue #804): v1-only operational surface until the v2
+		// envelope is specified.
+		"GET /api/v1/contracts/{id}/ttl-history": true,
+		// Event value search (issue #798) and webhook delivery log (issue
+		// #828): v1-only until a v2 envelope is specified.
+		"GET /api/v1/events/search":                                              true,
+		"GET /api/v1/watchdog/subscriptions/{id}/deliveries":                     true,
+		"GET /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}":        true,
+		"POST /api/v1/watchdog/subscriptions/{id}/deliveries/{deliveryID}/retry": true,
 	}
 
 	var missing []string

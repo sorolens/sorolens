@@ -126,6 +126,9 @@ func csvText(s string) string {
 // the in-memory counterpart of the StreamEventsCSV SQL predicate and must stay
 // in step with it.
 func matchesEventFilters(e Event, f EventFilters) bool {
+	if f.InSuccessfulCall != nil && e.InSuccessfulCall != *f.InSuccessfulCall {
+		return false
+	}
 	if f.Network != "" && e.Network != f.Network {
 		return false
 	}
