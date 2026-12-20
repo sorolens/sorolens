@@ -189,7 +189,9 @@ describe("StoragePanel age column", () => {
   ])(
     "shows $expected for ledger $modified at sync ledger $currentLedger",
     ({ currentLedger, modified, expected }) => {
-      renderPanel([entry({ last_modified_ledger: modified })], { currentLedger });
+      renderPanel([entry({ last_modified_ledger: modified })], {
+        currentLedger,
+      });
 
       const row = screen.getAllByRole("row")[1];
       const cells = within(row).getAllByRole("cell");
