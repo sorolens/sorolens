@@ -11,7 +11,7 @@ export interface ResponseState {
 export function escapeHtml(value: string): string {
   return value.replace(
     /[&<>]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string
   );
 }
 
@@ -26,16 +26,16 @@ export function highlightJson(text: string): string {
       if (str !== undefined) {
         return colon !== undefined
           ? `<span class="text-[var(--color-accent)]">${str}</span>${colon}`
-          : `<span class="text-emerald-400">${str}</span>`;
+          : `<span class="text-[var(--color-syntax-string)]">${str}</span>`;
       }
       if (num !== undefined) {
-        return `<span class="text-amber-400">${num}</span>`;
+        return `<span class="text-[var(--color-syntax-number)]">${num}</span>`;
       }
       if (bool !== undefined) {
-        return `<span class="text-fuchsia-400">${bool}</span>`;
+        return `<span class="text-[var(--color-syntax-boolean)]">${bool}</span>`;
       }
       return match;
-    },
+    }
   );
 }
 
@@ -45,7 +45,7 @@ export function buildUrl(
   path: string,
   pathParams: Record<string, string>,
   queryParams: Record<string, string>,
-  parameters: OpenAPIParameter[],
+  parameters: OpenAPIParameter[]
 ): string {
   let resolved = path;
   for (const p of parameters) {
@@ -68,7 +68,7 @@ export function buildCurl(
   method: HttpMethod,
   url: string,
   apiKey: string,
-  body: string,
+  body: string
 ): string {
   const parts = [
     `curl -X ${method} '${url}'`,

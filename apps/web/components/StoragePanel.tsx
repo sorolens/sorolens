@@ -1,7 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import { truncateMiddle } from "@/lib/format";
 import type { StorageEntry } from "@/lib/types";
+
+export function normalizeStorageEntries(
+  entries: StorageEntry[],
+  lastSyncedLedger: number | null | undefined
+): StorageEntry[] {
+  return entries.map((entry) => {
+    if (entry.ledgers_until_expiry != null) {
+      return entry;
+    }
+    if (
+      entry.live_until_ledger != null &&
+      lastSyncedLedger != null &&
+      lastSyncedLedger > 0
+    ) {
+      return {
+        ...entry,
+        ledgers_until_expiry: entry.live_until_ledger - lastSyncedLedger,
+      };
+    }
+    return entry;
+  });
+}
 
 interface StoragePanelProps {
   entries: StorageEntry[];
@@ -12,18 +35,18 @@ interface StoragePanelProps {
 }
 
 function getUrgency(ledgersUntilExpiry: number | null): {
-  severity: "safe" | "warning" | "danger";
+  severity: "safe" | "warning" | "danger" | "unknown";
   pct: number;
 } {
   if (ledgersUntilExpiry == null) {
-    return { severity: "safe", pct: 0 };
+    return { severity: "unknown", pct: 0 };
   }
 
   const MAX_THRESHOLD = 120960; // ~7 days at 5s/ledger
   const warningThreshold = 34560; // ~2 days
   const pct = Math.min(
     100,
-    Math.max(0, ((MAX_THRESHOLD - ledgersUntilExpiry) / MAX_THRESHOLD) * 100),
+    Math.max(0, ((MAX_THRESHOLD - ledgersUntilExpiry) / MAX_THRESHOLD) * 100)
   );
 
   if (ledgersUntilExpiry <= warningThreshold) {
@@ -35,7 +58,7 @@ function getUrgency(ledgersUntilExpiry: number | null): {
   return { severity: "safe", pct };
 }
 
-const severityOrder = { danger: 0, warning: 1, safe: 2 };
+const severityOrder = { danger: 0, warning: 1, safe: 2, unknown: 3 };
 
 function StorageRow({
   entry,
@@ -50,21 +73,23 @@ function StorageRow({
       ? "bg-[var(--color-danger)]"
       : urgency.severity === "warning"
         ? "bg-[var(--color-warning)]"
-        : "bg-[var(--color-safe)]";
+        : urgency.severity === "unknown"
+          ? "bg-[var(--color-border)]"
+          : "bg-[var(--color-safe)]";
 
   return (
     <tr className="border-b border-[var(--color-border)] transition-colors hover:bg-white/5">
       <td className="max-w-[180px] truncate px-4 py-3 font-mono text-xs">
-        {entry.key_decoded || entry.key_xdr.slice(0, 24) + "..."}
+        {entry.key_decoded || truncateMiddle(entry.key_xdr, 24, 8)}
       </td>
       <td className="px-4 py-3 text-sm capitalize">
         <span
           className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
             entry.durability === "persistent"
-              ? "bg-blue-900/40 text-blue-400"
+              ? "bg-[var(--color-info-bg)] text-[var(--color-info-text)]"
               : entry.durability === "temporary"
-                ? "bg-purple-900/40 text-purple-400"
-                : "bg-yellow-900/40 text-yellow-400"
+                ? "bg-[var(--color-accent-bg)] text-[var(--color-accent-text)]"
+                : "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]"
           }`}
         >
           {entry.durability}
@@ -72,7 +97,7 @@ function StorageRow({
       </td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-2">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-bg-hover)]">
             <div
               className={`h-full rounded-full transition-all ${barColor}`}
               style={{ width: `${Math.min(100, urgency.pct)}%` }}
@@ -113,8 +138,7 @@ export function StoragePanel({
 
   const sorted = [...entries]
     .filter(
-      (e) =>
-        durabilityFilter === "all" || e.durability === durabilityFilter,
+      (e) => durabilityFilter === "all" || e.durability === durabilityFilter
     )
     .sort((a, b) => {
       const aOrder = severityOrder[getUrgency(a.ledgers_until_expiry).severity];
@@ -182,7 +206,8 @@ export function StoragePanel({
             type="button"
             onClick={onLoadMore}
             disabled={loading}
-            className="rounded-md bg-white/10 px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-white/20 disabled:opacity-50"
+            aria-busy={loading}
+            className="rounded-md bg-[var(--color-bg-hover)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-hover)] disabled:opacity-50"
           >
             {loading ? "Loading..." : "Load More"}
           </button>

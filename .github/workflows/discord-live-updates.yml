@@ -8,6 +8,13 @@ on:
   pull_request:
     types: [closed]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: discord-live-updates-${{ github.head_ref }}
+  cancel-in-progress: true
+
 jobs:
   announce:
     if: github.event.pull_request.merged == true
@@ -59,12 +66,12 @@ jobs:
         if: steps.closed.outputs.has_closed == 'true'
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_LIVE_UPDATES_WEBHOOK }}
-          PR_URL:      ${{ github.event.pull_request.html_url }}
-          PR_TITLE:    ${{ github.event.pull_request.title }}
-          PR_NUMBER:   ${{ github.event.pull_request.number }}
-          PR_AUTHOR:   ${{ github.event.pull_request.user.login }}
-          PR_AVATAR:   ${{ github.event.pull_request.user.avatar_url }}
-          ITEMS_JSON:  ${{ steps.enrich.outputs.items_json }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AVATAR: ${{ github.event.pull_request.user.avatar_url }}
+          ITEMS_JSON: ${{ steps.enrich.outputs.items_json }}
         run: |
           set -euo pipefail
           if [ -z "${WEBHOOK_URL:-}" ]; then
@@ -74,7 +81,7 @@ jobs:
           python - <<'PY'
           import json, os, urllib.request
 
-          items  = json.loads(os.environ["ITEMS_JSON"])
+          items  = json.loads(os.environ[["ITEMS_JSON"]])
           author = os.environ["PR_AUTHOR"]
           pr_url = os.environ["PR_URL"]
           pr_no  = os.environ["PR_NUMBER"]
@@ -89,7 +96,7 @@ jobs:
               title = it["title"]
               tier  = it["tier"]
               pts   = it.get("points")
-              pts_suffix = " - {}pts".format(pts) if pts else ""
+              pts_suffix = "- {}pts".format(pts) if pts else ""
               return "• [#{}]({}) - {} ({}{})".format(n, url, title, tier, pts_suffix)
 
           issue_lines = [format_item(it) for it in items]
@@ -119,8 +126,7 @@ jobs:
                   "Content-Type": "application/json",
                   # Discord's Cloudflare filter 403s the default Python-urllib UA.
                   "User-Agent": "sorolens-live-updates-bot (github.com/sorolens/sorolens, 1.0)",
-              },
-          )
+              })
           try:
               with urllib.request.urlopen(req) as r:
                   print("discord:", r.status)

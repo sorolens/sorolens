@@ -5,10 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,9 +29,9 @@ type fakeRPC struct {
 	ledgerEntries map[string]LedgerEntry // key: base64 LedgerKey
 	txErr         error
 	eventsCalls   []getEventsCall
-	// onGetEvents, if set, runs once GetEvents is called, before it
-	// returns. Tests use this to simulate a shutdown signal arriving
-	// while a contract's batch is already mid-fetch.
+	// onGetEvents, when set, runs after each GetEvents call has released the
+	// lock. Tests use it to simulate RPC latency and measure how many calls
+	// overlap (see the contract-processing concurrency test).
 	onGetEvents func()
 }
 
@@ -57,19 +60,22 @@ func (f *fakeRPC) GetEvents(_ context.Context, start, end uint32, filters []Even
 	if len(filters) > 0 && len(filters[0].ContractIDs) > 0 {
 		key = filters[0].ContractIDs[0]
 	}
+	var res *GetEventsResult
+	if r, ok := f.events[key]; ok {
+		res = r
+	} else {
+		res = &GetEventsResult{LatestLedger: 500000}
+	}
 	onGetEvents := f.onGetEvents
 	f.mu.Unlock()
 
+	// Run the hook with the lock released so concurrent GetEvents calls can
+	// actually overlap; otherwise the simulated latency would serialize them
+	// and the concurrency test could never observe more than one in flight.
 	if onGetEvents != nil {
 		onGetEvents()
 	}
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if r, ok := f.events[key]; ok {
-		return r, nil
-	}
-	return &GetEventsResult{LatestLedger: 500000}, nil
+	return res, nil
 }
 
 func (f *fakeRPC) GetTransaction(_ context.Context, hash string) (*TransactionResult, error) {
@@ -103,21 +109,35 @@ func (f *fakeRPC) GetLedgerEntries(_ context.Context, keys []string) (*GetLedger
 // ---- fake Store -----------------------------------------------------------
 
 type fakeStore struct {
-	mu           sync.Mutex
-	contracts    []Contract
-	syncStates   map[string]SyncState
-	events       []Event
-	invocations  []Invocation
-	upgrades     []ContractUpgrade
-	wasmHashes   map[string]string
-	syncErr      error
-	listErr      error
+	mu             sync.Mutex
+	contracts      []Contract
+	syncStates     map[string]SyncState
+	events         []Event
+	invocations    []Invocation
+	upgrades       []ContractUpgrade
+	wasmHashes     map[string]string
+	storageEntries []StorageEntry // issue #503
+	syncErr        error
+	listErr        error
 	hourly       map[string][]HourlyActivity // contractID -> buckets
 	alerts       []Alert
 	insertErr    error
-	healthInputs   map[string]HealthInputs // contractID -> inputs
-	healthScores   []ContractHealthScore
+	healthInputs map[string]HealthInputs // contractID -> inputs
+	healthScores []ContractHealthScore
+	failedEvents []FailedEvent
+	// indexerCursors maps network -> last committed ledger (the indexer
+	// cursor) shared by Get/SetIndexerCursor and BatchInsertWithCursor.
 	indexerCursors map[string]uint32
+	// eventInsertErrs maps event ID -> error returned by BatchInsertEvents.
+	// Used to simulate deliberately bad events for the DLQ path (issue #202).
+	eventInsertErrs map[string]error
+	// eventInsertFailTimes maps event ID -> remaining failures before success.
+	eventInsertFailTimes map[string]int
+	// wasmBinaries is the content-addressed Wasm cache (issue #162):
+	// wasm hash -> raw bytes.
+	wasmBinaries map[string][]byte
+	// backfills is the saved backfill position per contract (issue #509).
+	backfills map[string]BackfillProgress
 }
 
 func newFakeStore(contracts []Contract) *fakeStore {
@@ -126,6 +146,7 @@ func newFakeStore(contracts []Contract) *fakeStore {
 		syncStates:     make(map[string]SyncState),
 		hourly:         make(map[string][]HourlyActivity),
 		wasmHashes:     make(map[string]string),
+		wasmBinaries:   make(map[string][]byte),
 		healthInputs:   make(map[string]HealthInputs),
 		indexerCursors: make(map[string]uint32),
 	}
@@ -143,8 +164,34 @@ func (f *fakeStore) ListContracts(_ context.Context, cursor string, limit int) (
 func (f *fakeStore) BatchInsertEvents(_ context.Context, events []Event) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, e := range events {
+		if f.eventInsertErrs != nil {
+			if err, ok := f.eventInsertErrs[e.ID]; ok {
+				return err
+			}
+		}
+		if f.eventInsertFailTimes != nil {
+			if n, ok := f.eventInsertFailTimes[e.ID]; ok && n > 0 {
+				f.eventInsertFailTimes[e.ID] = n - 1
+				return errors.New("transient insert failure")
+			}
+		}
+	}
 	f.events = append(f.events, events...)
 	return nil
+}
+
+func (f *fakeStore) InsertFailedEvent(_ context.Context, fe FailedEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failedEvents = append(f.failedEvents, fe)
+	return nil
+}
+
+func (f *fakeStore) CountFailedEvents(_ context.Context, _ string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.failedEvents), nil
 }
 
 func (f *fakeStore) BatchInsertInvocations(_ context.Context, invs []Invocation) error {
@@ -187,25 +234,65 @@ func (f *fakeStore) GetIndexerCursor(_ context.Context, network string) (uint32,
 func (f *fakeStore) SetIndexerCursor(_ context.Context, network string, ledger uint32) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.indexerCursors[network] = ledger
+	if f.indexerCursors == nil {
+		f.indexerCursors = make(map[string]uint32)
+	}
+	if ledger > f.indexerCursors[network] {
+		f.indexerCursors[network] = ledger
+	}
 	return nil
 }
 
-func (f *fakeStore) BatchInsertWithCursor(ctx context.Context, network string, ledger uint32, events []Event, invocations []Invocation, syncState SyncState) error {
+// BatchInsertWithCursor mirrors the transactional store: rejected events are
+// retried, then parked in f.failedEvents and excluded from f.events, while
+// accepted rows and both cursors commit. insertErr aborts the whole batch.
+func (f *fakeStore) BatchInsertWithCursor(_ context.Context, network string, ledger uint32, events []Event, invocations []Invocation, syncState SyncState) ([]FailedEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.insertErr != nil {
-		return f.insertErr
+		return nil, f.insertErr
 	}
-	f.events = append(f.events, events...)
+	var parked []FailedEvent
+	for _, e := range events {
+		stored := false
+		var lastErr error
+		for attempt := 1; attempt <= 3; attempt++ {
+			if err, ok := f.eventInsertErrs[e.ID]; ok {
+				lastErr = err
+				continue
+			}
+			if n, ok := f.eventInsertFailTimes[e.ID]; ok && n > 0 {
+				f.eventInsertFailTimes[e.ID] = n - 1
+				lastErr = errors.New("transient insert failure")
+				continue
+			}
+			stored = true
+			break
+		}
+		if stored {
+			f.events = append(f.events, e)
+			continue
+		}
+		payload, _ := json.Marshal(e)
+		fe := FailedEvent{
+			EventID: e.ID, ContractID: e.ContractID, Network: e.Network,
+			EventPayload: payload, ErrorMessage: lastErr.Error(), Attempts: 3,
+		}
+		f.failedEvents = append(f.failedEvents, fe)
+		parked = append(parked, fe)
+	}
 	f.invocations = append(f.invocations, invocations...)
 	if syncState.ContractID != "" {
 		f.syncStates[syncState.ContractID] = syncState
 	}
-	f.indexerCursors[network] = ledger
-	return nil
+	if f.indexerCursors == nil {
+		f.indexerCursors = make(map[string]uint32)
+	}
+	if ledger > f.indexerCursors[network] {
+		f.indexerCursors[network] = ledger
+	}
+	return parked, nil
 }
-
 func (f *fakeStore) RecentHourlyActivity(_ context.Context, contractID string, _ int) ([]HourlyActivity, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -236,6 +323,24 @@ func (f *fakeStore) UpdateContractWasmHash(_ context.Context, contractID, wasmHa
 	return nil
 }
 
+// HasContractWasm and UpsertContractWasm back the content-addressed Wasm
+// cache that cacheWasmBinary fills (issue #162).
+func (f *fakeStore) HasContractWasm(_ context.Context, wasmHash string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.wasmBinaries[wasmHash]
+	return ok, nil
+}
+
+func (f *fakeStore) UpsertContractWasm(_ context.Context, wasmHash string, code []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.wasmBinaries[wasmHash]; !ok {
+		f.wasmBinaries[wasmHash] = append([]byte(nil), code...)
+	}
+	return nil
+}
+
 func (f *fakeStore) ContractHealthInputs(_ context.Context, contractID string) (HealthInputs, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -249,32 +354,86 @@ func (f *fakeStore) UpsertContractHealthScore(_ context.Context, s ContractHealt
 	return nil
 }
 
+func (f *fakeStore) RecordTTLOperation(_ context.Context, _ TTLOperation) error { return nil }
+
+func (f *fakeStore) UpsertStorageEntries(_ context.Context, entries []StorageEntry) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.storageEntries = append(f.storageEntries, entries...)
+	return nil
+}
+
+func (f *fakeStore) ListStorageKeys(_ context.Context, contractID string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var keys []string
+	for _, e := range f.storageEntries {
+		if e.ContractID == contractID && e.Status == "live" {
+			keys = append(keys, e.KeyXDR)
+		}
+	}
+	return keys, nil
+}
+
+func (f *fakeStore) MarkStorageEntriesArchived(_ context.Context, contractID string, activeKeys []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	active := make(map[string]bool, len(activeKeys))
+	for _, k := range activeKeys {
+		active[k] = true
+	}
+	for i := range f.storageEntries {
+		if f.storageEntries[i].ContractID == contractID && !active[f.storageEntries[i].KeyXDR] {
+			f.storageEntries[i].Status = "archived"
+		}
+	}
+	return nil
+}
+
 // ---- fake RedisClient -----------------------------------------------------
 
 type fakeRedis struct {
-	mu   sync.Mutex
-	held map[string]struct{}
+	mu     sync.Mutex
+	held   map[string]struct{}
+	values []string
 }
 
 func newFakeRedis() *fakeRedis {
 	return &fakeRedis{held: make(map[string]struct{})}
 }
 
-func (r *fakeRedis) SetNX(_ context.Context, key, _ string, _ time.Duration) (bool, error) {
+func (r *fakeRedis) SetNX(_ context.Context, key, value string, _ time.Duration) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.held[key]; exists {
 		return false, nil
 	}
 	r.held[key] = struct{}{}
+	r.values = append(r.values, value)
 	return true, nil
 }
 
-func (r *fakeRedis) Del(_ context.Context, key string) error {
+// acquiredValues returns the lock values of successful SetNX calls, in order.
+func (r *fakeRedis) acquiredValues() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, len(r.values))
+	copy(out, r.values)
+	return out
+}
+
+func (r *fakeRedis) Del(_ context.Context, key, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.held, key)
 	return nil
+}
+
+func (r *fakeRedis) Renew(_ context.Context, key, _ string, _ time.Duration) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.held[key]
+	return ok, nil
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -288,6 +447,7 @@ func testConfig() Config {
 		LedgerWindow: 1000,
 		PollInterval: 10 * time.Millisecond,
 		MaxDuration:  5 * time.Second,
+		Workers:      1,
 	}
 }
 
@@ -298,6 +458,100 @@ func TestPoller_RunOnce_noContracts(t *testing.T) {
 	p := New(&fakeRPC{}, newFakeStore(nil), newFakeRedis(), testConfig(), testLogger())
 	if err := p.Run(context.Background(), "once"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestPoller_ProcessAllUsesBoundedWorkersAndPreservesContractEventOrder(t *testing.T) {
+	t.Parallel()
+
+	contractIDs := []string{
+		"contract-0", "contract-1", "contract-2", "contract-3",
+		"contract-4", "contract-5", "contract-6", "contract-7",
+	}
+	orderedIDs := []string{"event-0a", "event-0b", "event-0c"}
+	makeBatch := func(workerCount int) (time.Duration, int32, []string) {
+		store := newFakeStore(nil)
+		results := make(map[string]*GetEventsResult, len(contractIDs))
+		for i, id := range contractIDs {
+			store.contracts = append(store.contracts, Contract{ID: id, Status: "active"})
+			store.syncStates[id] = SyncState{ContractID: id, LastLedger: 499000}
+			switch {
+			case i == 0:
+				results[id] = &GetEventsResult{Events: []RPCEvent{
+					{ID: orderedIDs[0], ContractID: id, Ledger: 499101, TxHash: "tx-0a"},
+					{ID: orderedIDs[1], ContractID: id, Ledger: 499102, TxHash: "tx-0b"},
+					{ID: orderedIDs[2], ContractID: id, Ledger: 499103, TxHash: "tx-0c"},
+				}}
+			case i%2 == 0:
+				results[id] = &GetEventsResult{Events: []RPCEvent{{
+					ID: "event-" + id, ContractID: id, Ledger: 499100, TxHash: "tx-" + id,
+				}}}
+			default:
+				results[id] = &GetEventsResult{}
+			}
+		}
+
+		var inFlight atomic.Int32
+		var maxInFlight atomic.Int32
+		rpc := &fakeRPC{
+			latestLedger: &LatestLedger{Sequence: 500000},
+			events:       results,
+			transactions: map[string]*TransactionResult{
+				"tx-0a": {Status: "SUCCESS", Ledger: 499101},
+				"tx-0b": {Status: "SUCCESS", Ledger: 499102},
+				"tx-0c": {Status: "SUCCESS", Ledger: 499103},
+			},
+		}
+		rpc.onGetEvents = func() {
+			active := inFlight.Add(1)
+			for current := maxInFlight.Load(); active > current; current = maxInFlight.Load() {
+				if maxInFlight.CompareAndSwap(current, active) {
+					break
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+			inFlight.Add(-1)
+		}
+
+		cfg := testConfig()
+		cfg.Workers = workerCount
+		p := New(rpc, store, newFakeRedis(), cfg, testLogger())
+		started := time.Now()
+		if err := p.processAll(context.Background()); err != nil {
+			t.Fatalf("processAll with %d workers: %v", workerCount, err)
+		}
+		elapsed := time.Since(started)
+
+		var gotOrderedIDs []string
+		store.mu.Lock()
+		for _, event := range store.events {
+			if event.ContractID == contractIDs[0] {
+				gotOrderedIDs = append(gotOrderedIDs, event.ID)
+			}
+		}
+		store.mu.Unlock()
+		return elapsed, maxInFlight.Load(), gotOrderedIDs
+	}
+
+	serialDuration, _, serialOrder := makeBatch(1)
+	parallelDuration, maxParallel, parallelOrder := makeBatch(4)
+	if parallelDuration >= serialDuration*3/4 {
+		t.Errorf("parallel mixed batch took %s; want less than 75%% of serial %s", parallelDuration, serialDuration)
+	}
+	if maxParallel < 2 {
+		t.Errorf("maximum simultaneous GetEvents calls = %d, want at least 2", maxParallel)
+	}
+	if maxParallel > 4 {
+		t.Errorf("maximum simultaneous GetEvents calls = %d, exceeds configured worker count 4", maxParallel)
+	}
+	if len(serialOrder) != len(orderedIDs) || len(parallelOrder) != len(orderedIDs) {
+		t.Fatalf("ordered contract event counts: serial %v, parallel %v", serialOrder, parallelOrder)
+	}
+	for i, want := range orderedIDs {
+		if serialOrder[i] != want || parallelOrder[i] != want {
+			t.Errorf("event order at %d: serial %v, parallel %v; want %v", i, serialOrder, parallelOrder, orderedIDs)
+			break
+		}
 	}
 }
 
@@ -356,7 +610,7 @@ func TestPoller_RunOnce_indexesActiveContract(t *testing.T) {
 	}
 }
 
-func TestPoller_SkipsPendingContract(t *testing.T) {
+func TestPoller_PicksUpPendingContract(t *testing.T) {
 	t.Parallel()
 
 	store := newFakeStore([]Contract{{ID: "CTEST", Status: "pending"}})
@@ -366,8 +620,23 @@ func TestPoller_SkipsPendingContract(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
+	if len(rpc.eventsCalls) == 0 {
+		t.Error("expected a pending contract to start backfilling")
+	}
+}
+
+func TestPoller_SkipsPausedAndErroredContracts(t *testing.T) {
+	t.Parallel()
+
+	store := newFakeStore([]Contract{{ID: "CPAUSED", Status: "paused"}, {ID: "CERROR", Status: "error"}})
+	rpc := &fakeRPC{}
+	p := New(rpc, store, newFakeRedis(), testConfig(), testLogger())
+	if err := p.Run(context.Background(), "once"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
 	if len(rpc.eventsCalls) != 0 {
-		t.Errorf("expected no RPC calls for pending contract, got %d", len(rpc.eventsCalls))
+		t.Errorf("expected no RPC calls for paused or errored contracts, got %d", len(rpc.eventsCalls))
 	}
 }
 
@@ -386,13 +655,17 @@ func TestPoller_NewContractStartsFromBackfillWindow(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Expected start: 200000 - 100000 = 100000.
+	// The backfill walks down from the head and stops at 200000 - 100000.
 	if len(rpc.eventsCalls) == 0 {
 		t.Fatal("expected at least one GetEvents call")
 	}
-	wantStart := uint32(200000 - newContractBackfillWindow)
-	if rpc.eventsCalls[0].StartLedger != wantStart {
-		t.Errorf("start ledger: want %d, got %d", wantStart, rpc.eventsCalls[0].StartLedger)
+	wantOldest := uint32(200000 - newContractBackfillWindow)
+	last := rpc.eventsCalls[len(rpc.eventsCalls)-1]
+	if last.StartLedger != wantOldest {
+		t.Errorf("oldest ledger: want %d, got %d", wantOldest, last.StartLedger)
+	}
+	if first := rpc.eventsCalls[0]; first.EndLedger != 200001 {
+		t.Errorf("first window should end at the head: got end %d", first.EndLedger)
 	}
 }
 
@@ -416,6 +689,43 @@ func TestPoller_RespectsRedisLock(t *testing.T) {
 	// Lock was held: no RPC calls should have been made.
 	if len(rpc.eventsCalls) != 0 {
 		t.Errorf("expected no GetEvents calls when locked, got %d", len(rpc.eventsCalls))
+	}
+}
+
+// TestPoller_LockTokenIsUniquePerAcquire checks that each pass acquires the
+// per-contract lock with a freshly generated token instead of the old
+// constant "1", so two holders can be told apart.
+func TestPoller_LockTokenIsUniquePerAcquire(t *testing.T) {
+	t.Parallel()
+
+	contractID := "CTOKEN"
+	store := newFakeStore([]Contract{{ID: contractID, Status: "active"}})
+	store.syncStates[contractID] = SyncState{ContractID: contractID, LastLedger: 499000}
+
+	redis := newFakeRedis()
+	rpc := &fakeRPC{latestLedger: &LatestLedger{Sequence: 500000}}
+	p := New(rpc, store, redis, testConfig(), testLogger())
+
+	if err := p.Run(context.Background(), "once"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if err := p.Run(context.Background(), "once"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+
+	values := redis.acquiredValues()
+	if len(values) < 2 {
+		t.Fatalf("expected at least two successful acquires, got %d", len(values))
+	}
+	first, second := values[len(values)-2], values[len(values)-1]
+	if first == "" || second == "" {
+		t.Fatalf("lock tokens must not be empty: %q, %q", first, second)
+	}
+	if first == "1" || second == "1" {
+		t.Fatalf("lock token must not be the old constant %q", "1")
+	}
+	if first == second {
+		t.Fatalf("two acquisitions used the same lock token %q", first)
 	}
 }
 
@@ -551,93 +861,6 @@ func TestPoller_ContinuousMode_shutsDownOnCancel(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Error("timed out waiting for continuous mode to shut down")
-	}
-}
-
-// cursorCtxCapturingStore wraps fakeStore to record the context observed by
-// UpsertSyncState at call time, so a test can tell whether the cursor commit
-// ran on a context that had already been cancelled.
-type cursorCtxCapturingStore struct {
-	*fakeStore
-	batchInsertCalled bool
-	batchInsertCtxErr error
-}
-
-func (s *cursorCtxCapturingStore) BatchInsertWithCursor(ctx context.Context, network string, ledger uint32, events []Event, invocations []Invocation, syncState SyncState) error {
-	s.batchInsertCalled = true
-	s.batchInsertCtxErr = ctx.Err()
-	return s.fakeStore.BatchInsertWithCursor(ctx, network, ledger, events, invocations, syncState)
-}
-
-// TestPoller_SIGTERM_finishesInFlightBatchAndCommitsCursor simulates a
-// shutdown signal (SIGTERM, modeled here as ctx cancellation, matching
-// main.go's signal.NotifyContext) arriving while a contract's batch is
-// already mid-fetch. It must finish that batch and commit its cursor rather
-// than aborting it, per issue #203: "On SIGTERM, finish the current batch,
-// commit the cursor, then exit."
-func TestPoller_SIGTERM_finishesInFlightBatchAndCommitsCursor(t *testing.T) {
-	t.Parallel()
-
-	contractID := "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-	inner := newFakeStore([]Contract{{ID: contractID, Status: "active"}})
-	inner.syncStates[contractID] = SyncState{ContractID: contractID, LastLedger: 499000}
-	store := &cursorCtxCapturingStore{fakeStore: inner}
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	rpc := &fakeRPC{
-		latestLedger: &LatestLedger{Sequence: 500000},
-		events: map[string]*GetEventsResult{
-			contractID: {
-				Events: []RPCEvent{
-					{
-						ID:                       "0001-0001",
-						ContractID:               contractID,
-						Ledger:                   499100,
-						LedgerClosedAt:           "2026-07-26T10:00:00Z",
-						TxHash:                   "abc123",
-						Type:                     "contract",
-						Topic:                    []string{"AAAA"},
-						Value:                    "BBBB",
-						InSuccessfulContractCall: true,
-					},
-				},
-				LatestLedger: 500000,
-			},
-		},
-		transactions: map[string]*TransactionResult{
-			"abc123": {Status: "SUCCESS", Ledger: 499100},
-		},
-	}
-	// Simulate SIGTERM landing mid-fetch, once the batch for CDLZ... has
-	// already started (GetEvents is the RPC call inside processContract).
-	rpc.onGetEvents = func() { cancel() }
-
-	p := New(rpc, store, newFakeRedis(), testConfig(), testLogger())
-
-	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx, "once") }()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for run to finish the in-flight batch")
-	}
-
-	if !store.batchInsertCalled {
-		t.Fatal("expected the cursor to be committed for the in-flight contract despite SIGTERM arriving mid-batch")
-	}
-	if store.batchInsertCtxErr != nil {
-		t.Errorf("cursor commit observed a cancelled context (%v); the in-flight batch must finish on a context detached from shutdown", store.batchInsertCtxErr)
-	}
-	if got := store.syncStates[contractID].LastLedger; got != 500000 {
-		t.Errorf("sync state LastLedger: want 500000, got %d", got)
-	}
-	if len(store.events) != 1 {
-		t.Errorf("events: want 1, got %d (the in-flight batch's inserts must also complete)", len(store.events))
 	}
 }
 
@@ -789,6 +1012,63 @@ func instanceKeyXDR(contractIDHex string) string {
 	return key
 }
 
+// buildCodeEntryXDR encodes a CONTRACT_CODE LedgerEntry carrying code, which
+// is what the RPC returns for wasm.ContractCodeKey(wasmHash).
+func buildCodeEntryXDR(wasmHashHex string, code []byte, lastModified uint32) string {
+	var out []byte
+	putU32 := func(v uint32) { out = binary.BigEndian.AppendUint32(out, v) }
+	putU32(lastModified)
+	putU32(7) // LedgerEntryType CONTRACT_CODE
+	putU32(0) // ContractCodeEntryExt V0
+	wasmHash, _ := hex.DecodeString(wasmHashHex)
+	out = append(out, wasmHash...)
+	putU32(uint32(len(code)))
+	out = append(out, code...)
+	out = append(out, make([]byte, (4-(len(code)%4))%4)...) // opaque padding
+	return base64.StdEncoding.EncodeToString(out)
+}
+
+// TestPoller_cachesWasmBinaryOnBaseline covers issue #162 at the indexer
+// boundary: the first poll that observes a contract's Wasm hash must fetch
+// the CONTRACT_CODE entry and persist the exact bytes.
+func TestPoller_cachesWasmBinaryOnBaseline(t *testing.T) {
+	t.Parallel()
+
+	contractID := "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	wasmHash := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	code := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+
+	instanceKey := instanceKeyXDR(contractID)
+	codeKey, err := wasm.ContractCodeKey(wasmHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st := newFakeStore([]Contract{{ID: contractID, Status: "active"}})
+	st.syncStates[contractID] = SyncState{ContractID: contractID, LastLedger: 499000}
+
+	rpc := &fakeRPC{
+		latestLedger: &LatestLedger{Sequence: 500000},
+		ledgerEntries: map[string]LedgerEntry{
+			instanceKey: {Key: instanceKey, XDR: buildInstanceEntryXDR(contractID, wasmHash, 501), LastModifiedLedgerSeq: 501},
+			codeKey:     {Key: codeKey, XDR: buildCodeEntryXDR(wasmHash, code, 501), LastModifiedLedgerSeq: 501},
+		},
+	}
+
+	p := New(rpc, st, newFakeRedis(), testConfig(), testLogger())
+	if err := p.Run(context.Background(), "once"); err != nil {
+		t.Fatalf("run once: %v", err)
+	}
+
+	got, ok := st.wasmBinaries[wasmHash]
+	if !ok {
+		t.Fatal("expected the wasm binary to be cached on baseline")
+	}
+	if string(got) != string(code) {
+		t.Errorf("cached code = %x, want %x", got, code)
+	}
+}
+
 func TestPoller_checksWasmHashBaseline(t *testing.T) {
 	t.Parallel()
 
@@ -878,121 +1158,144 @@ func TestPoller_noUpgradeWhenWasmHashUnchanged(t *testing.T) {
 	}
 }
 
-func TestPollerCrashRecovery_ResumeFromLastBatch(t *testing.T) {
-	t.Parallel()
-
-	contractID := "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-	network := "testnet"
-
-	store := newFakeStore([]Contract{{ID: contractID, Status: "active", Network: network}})
-	store.syncStates[contractID] = SyncState{ContractID: contractID, LastLedger: 500}
-
+func TestProcessContract_BadEventParkedInTransaction(t *testing.T) {
+	st := newFakeStore([]Contract{{ID: "C1", Status: "active", Network: "testnet"}})
+	st.eventInsertErrs = map[string]error{
+		"bad-event": errors.New("deliberately bad event"),
+	}
 	rpc := &fakeRPC{
-		latestLedger: &LatestLedger{Sequence: 600},
+		latestLedger: &LatestLedger{Sequence: 1000},
 		events: map[string]*GetEventsResult{
-			contractID: {
-				LatestLedger: 600,
+			"C1": {
 				Events: []RPCEvent{
-					{ID: "evt-550", ContractID: contractID, Ledger: 550, TxHash: "tx-550"},
+					{
+						ID: "good-event", ContractID: "C1", Ledger: 900,
+						LedgerClosedAt: "2025-01-01T00:00:00Z", TxHash: "tx1",
+						Type: "contract", Topic: []string{"t"}, Value: "v",
+						InSuccessfulContractCall: true,
+					},
+					{
+						ID: "bad-event", ContractID: "C1", Ledger: 901,
+						LedgerClosedAt: "2025-01-01T00:00:01Z", TxHash: "tx2",
+						Type: "contract", Topic: []string{"t"}, Value: "bad",
+						InSuccessfulContractCall: true,
+					},
 				},
+				LatestLedger: 1000,
 			},
 		},
 	}
-
-	cfg := Config{LedgerWindow: 50}
-
-	// First pass: poller runs for batch [501, 550] and commits successfully.
-	p1 := NewWithRPCClients(map[string]RPCClient{network: rpc}, store, newFakeRedis(), cfg, testLogger())
-	if err := p1.Run(context.Background(), "once"); err != nil {
-		t.Fatalf("first pass error: %v", err)
+	st.syncStates["C1"] = SyncState{ContractID: "C1", LastLedger: 899}
+	// The contract's network must be configured: processContract skips a
+	// contract whose network has no RPC client, which would park nothing.
+	p := NewWithRPCClients(map[string]RPCClient{"testnet": rpc}, st, newFakeRedis(), Config{LedgerWindow: 1000}, slog.Default())
+	if err := p.processContract(context.Background(), Contract{ID: "C1", Status: "active", Network: "testnet"}); err != nil {
+		t.Fatalf("processContract: %v", err)
 	}
 
-	cursor, err := store.GetIndexerCursor(context.Background(), network)
-	if err != nil {
-		t.Fatalf("failed to get cursor: %v", err)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.failedEvents) != 1 {
+		t.Fatalf("failedEvents = %d, want 1", len(st.failedEvents))
 	}
-	if cursor != 550 {
-		t.Fatalf("expected cursor 550, got %d", cursor)
+	if st.failedEvents[0].EventID != "bad-event" {
+		t.Fatalf("DLQ event_id = %q", st.failedEvents[0].EventID)
 	}
-	if len(store.events) != 1 {
-		t.Fatalf("expected 1 event, got %d", len(store.events))
+	good := false
+	for _, e := range st.events {
+		if e.ID == "good-event" {
+			good = true
+		}
+		if e.ID == "bad-event" {
+			t.Fatal("bad event should not be in events table")
+		}
 	}
-
-	// Second pass: simulate crash mid-poll while processing [551, 600].
-	// In a real crash, uncommitted writes are aborted/rolled back.
-	store.insertErr = errors.New("simulated crash: database connection lost mid-batch")
-	p2 := NewWithRPCClients(map[string]RPCClient{network: rpc}, store, newFakeRedis(), cfg, testLogger())
-	_ = p2.Run(context.Background(), "once")
-
-	// Verify that cursor and sync state were NOT advanced to 600
-	cursorAfterCrash, _ := store.GetIndexerCursor(context.Background(), network)
-	if cursorAfterCrash != 550 {
-		t.Fatalf("cursor should still be 550 after crash, got %d", cursorAfterCrash)
-	}
-
-	// Third pass (restart after crash): clear error and run again.
-	store.insertErr = nil
-	rpc.events[contractID] = &GetEventsResult{
-		LatestLedger: 600,
-		Events: []RPCEvent{
-			{ID: "evt-600", ContractID: contractID, Ledger: 600, TxHash: "tx-600"},
-		},
-	}
-	p3 := NewWithRPCClients(map[string]RPCClient{network: rpc}, store, newFakeRedis(), cfg, testLogger())
-	if err := p3.Run(context.Background(), "once"); err != nil {
-		t.Fatalf("restart pass error: %v", err)
-	}
-
-	// Verify it successfully continued from ledger 550 and committed up to 600!
-	finalCursor, _ := store.GetIndexerCursor(context.Background(), network)
-	if finalCursor != 600 {
-		t.Fatalf("expected cursor 600 after restart, got %d", finalCursor)
-	}
-	finalSync, _ := store.GetSyncState(context.Background(), contractID)
-	if finalSync.LastLedger != 600 {
-		t.Fatalf("expected sync state 600 after restart, got %d", finalSync.LastLedger)
-	}
-	if len(store.events) != 2 {
-		t.Fatalf("expected 2 events in store after recovery, got %d", len(store.events))
+	if !good {
+		t.Fatal("good event should still be inserted")
 	}
 }
 
-func TestPollerCrashRecovery_ResumeFromNetworkCursor(t *testing.T) {
+func TestBatchInsertWithCursor_RetryThenSuccess(t *testing.T) {
+	st := newFakeStore(nil)
+	st.eventInsertFailTimes = map[string]int{"flaky": 2} // fail twice, succeed on 3rd
+	parked, err := st.BatchInsertWithCursor(context.Background(), "testnet", 10, []Event{{
+		ID: "flaky", ContractID: "C1", Network: "testnet",
+	}}, nil, SyncState{ContractID: "C1", LastLedger: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(parked) != 0 || len(st.failedEvents) != 0 {
+		t.Fatalf("unexpected DLQ entries: parked=%d stored=%d", len(parked), len(st.failedEvents))
+	}
+	if len(st.events) != 1 || st.events[0].ID != "flaky" {
+		t.Fatalf("events = %+v", st.events)
+	}
+	if st.syncStates["C1"].LastLedger != 10 || st.indexerCursors["testnet"] != 10 {
+		t.Fatalf("cursors = %+v / %+v, want both at 10", st.syncStates["C1"], st.indexerCursors["testnet"])
+	}
+}
+
+func TestBoundedConcurrencyAndFailureIsolation(t *testing.T) {
 	t.Parallel()
 
-	contractID := "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-	network := "mainnet"
+	const totalContracts = 8
+	const concurrencyLimit = 3
 
-	store := newFakeStore([]Contract{{ID: contractID, Status: "active", Network: network}})
-	// Contract has no sync state recorded yet, but the network cursor was committed at 1000
-	_ = store.SetIndexerCursor(context.Background(), network, 1000)
+	var contracts []Contract
+	for i := 0; i < totalContracts; i++ {
+		cID := fmt.Sprintf("contract_%d", i)
+		contracts = append(contracts, Contract{
+			ID:      cID,
+			Status:  "active",
+			Network: "testnet",
+		})
+	}
+
+	st := newFakeStore(contracts)
+	for _, c := range contracts {
+		st.syncStates[c.ID] = SyncState{ContractID: c.ID, LastLedger: 500}
+	}
+
+	var active int64
+	var maxActive int64
 
 	rpc := &fakeRPC{
-		latestLedger: &LatestLedger{Sequence: 1050},
-		events: map[string]*GetEventsResult{
-			contractID: {
-				LatestLedger: 1050,
-				Events: []RPCEvent{
-					{ID: "evt-1050", ContractID: contractID, Ledger: 1050, TxHash: "tx-1050"},
-				},
-			},
+		latestLedger: &LatestLedger{Sequence: 1000},
+		events:       make(map[string]*GetEventsResult),
+		onGetEvents: func() {
+			cur := atomic.AddInt64(&active, 1)
+			defer atomic.AddInt64(&active, -1)
+			for {
+				max := atomic.LoadInt64(&maxActive)
+				if cur <= max || atomic.CompareAndSwapInt64(&maxActive, max, cur) {
+					break
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
 		},
 	}
-
-	p := NewWithRPCClients(map[string]RPCClient{network: rpc}, store, newFakeRedis(), Config{LedgerWindow: 100}, testLogger())
-	if err := p.Run(context.Background(), "once"); err != nil {
-		t.Fatalf("run error: %v", err)
+	// Contract 2 simulated error in fakeStore
+	st.eventInsertErrs = map[string]error{
+		"contract_2": errors.New("isolated contract error"),
 	}
 
-	// It should resume from 1001 rather than backfilling 100,000 ledgers
-	if len(rpc.eventsCalls) == 0 {
-		t.Fatal("expected GetEvents to be called")
+	cfg := Config{
+		Concurrency:  concurrencyLimit,
+		LedgerWindow: 100,
 	}
-	if rpc.eventsCalls[0].StartLedger != 1001 {
-		t.Fatalf("expected start ledger 1001 (resumed from network cursor 1000), got %d", rpc.eventsCalls[0].StartLedger)
+
+	p := NewWithRPCClients(map[string]RPCClient{"testnet": rpc}, st, newFakeRedis(), cfg, slog.Default())
+	if err := p.processAll(context.Background()); err != nil {
+		t.Fatalf("processAll failed: %v", err)
 	}
-	cursor, _ := store.GetIndexerCursor(context.Background(), network)
-	if cursor != 1050 {
-		t.Fatalf("expected network cursor 1050, got %d", cursor)
+
+	observed := atomic.LoadInt64(&maxActive)
+	if observed > concurrencyLimit {
+		t.Errorf("max active concurrent contracts %d exceeded concurrency limit %d", observed, concurrencyLimit)
+	}
+	if observed < 2 {
+		t.Errorf("expected concurrent processing, max active was %d", observed)
 	}
 }

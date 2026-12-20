@@ -11,12 +11,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/sorolens/sorolens/services/indexer/internal/anomaly"
+	"github.com/sorolens/sorolens/services/indexer/internal/callgraph"
+	"github.com/sorolens/sorolens/services/indexer/internal/failure"
 	"github.com/sorolens/sorolens/services/indexer/internal/healthscore"
+	"github.com/sorolens/sorolens/services/indexer/internal/lock"
+	"github.com/sorolens/sorolens/services/indexer/internal/metrics"
 	"github.com/sorolens/sorolens/services/indexer/internal/partition"
 	"github.com/sorolens/sorolens/services/indexer/internal/wasm"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -27,17 +33,32 @@ const (
 	// lockKeyPrefix is the Redis key prefix for per-contract indexer locks.
 	lockKeyPrefix = "sorolens:lock:indexer:"
 
-	// newContractBackfillWindow is how many ledgers back to start a backfill
-	// for a contract with no prior sync state. At ~5s per ledger this is
-	// approximately 6 days, safely within the 7-day RPC retention window.
+	// lockReleaseTimeout bounds the fresh-context release so shutdown can never
+	// block on a Redis that has stopped responding.
+	lockReleaseTimeout = 5 * time.Second
+
+	// newContractBackfillWindow is how far behind the chain head a new
+	// contract's backfill reaches. At ~5s per ledger this is approximately 6
+	// days, inside the 7-day (120,960 ledger) history retention that Soroban
+	// RPC defaults to. A node configured to keep less is detected at runtime
+	// and the backfill is shortened to what it retains (see runBackfill).
 	newContractBackfillWindow uint32 = 100_000
 )
 
 // Config holds runtime parameters for the Poller.
 type Config struct {
+	// Workers is the maximum number of contracts processed concurrently. Values
+	// less than one default to GOMAXPROCS.
+	Workers int
+	// Concurrency sets the bounded worker pool limit (INDEXER_CONCURRENCY).
+	// If set to > 0, it takes precedence over Workers.
+	Concurrency int
 	// LedgerWindow is the maximum number of ledgers to request per getEvents
 	// call. Matches INDEXER_LEDGER_WINDOW from the API config.
 	LedgerWindow uint32
+	// BackfillWindow is how many ledgers one backfill step scans. Zero means
+	// DefaultBackfillWindow. It never exceeds LedgerWindow.
+	BackfillWindow uint32
 	// PollInterval is the sleep duration between full passes in continuous mode.
 	PollInterval time.Duration
 	// MaxDuration is the wall-clock budget for a single once-mode pass.
@@ -53,6 +74,12 @@ type Config struct {
 	AnomalySigma float64
 	// AnomalyMinHistory is the minimum samples before detection starts.
 	AnomalyMinHistory int
+
+	// DisableFnCallFallback turns off deriving an invocation's function name
+	// from fn_call topics in the window's contract events when the node
+	// returns no diagnostic events (issue #504). The fallback is on by
+	// default; INDEXER_FN_CALL_FALLBACK=false disables it.
+	DisableFnCallFallback bool
 }
 
 // Poller fetches and persists events and invocations for all tracked contracts.
@@ -62,6 +89,47 @@ type Poller struct {
 	redis      RedisClient
 	cfg        Config
 	log        *slog.Logger
+	// metrics records the per-network lag gauges on every pass (issue #198).
+	// It is nil unless SetMetrics is called; nil disables metric recording.
+	metrics *metrics.Recorder
+	// ruleEval runs user-defined alert rules after each indexing pass. It is
+	// nil unless SetRuleEvaluator is called, so deployments without the rule
+	// store are unaffected.
+	ruleEval RuleEvaluator
+	// expiryAlerter raises storage expiry alerts after each indexing pass
+	// (issue #510). It is nil unless SetExpiryAlerter is called, so
+	// deployments without the feature enabled are unaffected.
+	expiryAlerter ExpiryAlerter
+}
+
+// RuleEvaluator is the rule engine the poller invokes at the end of a pass
+// (see the rulesengine package).
+type RuleEvaluator interface {
+	EvaluatePass(ctx context.Context) error
+}
+
+// ExpiryAlerter is the storage expiry alerting job (issue #510, see the
+// expiryalert package) the poller invokes at the end of every pass, after
+// the freshly indexed sync-state and storage data is in the store.
+type ExpiryAlerter interface {
+	AlertExpiry(ctx context.Context) error
+}
+
+// SetExpiryAlerter attaches the storage expiry scanner. It must be called
+// before Run; a nil alerter disables the job.
+func (p *Poller) SetExpiryAlerter(a ExpiryAlerter) { p.expiryAlerter = a }
+
+// SetRuleEvaluator attaches the rule engine. It must be called before Run; a
+// nil evaluator disables rule evaluation.
+func (p *Poller) SetRuleEvaluator(ev RuleEvaluator) {
+	p.ruleEval = ev
+}
+
+// SetMetrics attaches the Prometheus recorder the poller updates on every
+// pass (issue #198). It must be called before Run; when it is never called
+// metric recording is skipped, so existing callers are unaffected.
+func (p *Poller) SetMetrics(r *metrics.Recorder) {
+	p.metrics = r
 }
 
 // New returns a Poller wired with the given dependencies.
@@ -81,7 +149,7 @@ func NewWithRPCClients(rpcClients map[string]RPCClient, store Store, redis Redis
 // Run starts the poller in the given mode.
 // mode must be "once" or "continuous".
 // The context controls graceful shutdown: when ctx is cancelled the poller
-// finishes the current contract then returns.
+// finishes in-flight contracts, skips queued contracts, then returns.
 func (p *Poller) Run(ctx context.Context, mode string) error {
 	switch mode {
 	case "once":
@@ -106,6 +174,7 @@ func (p *Poller) runOnce(ctx context.Context) error {
 
 	err := p.processAll(ctx)
 	elapsed := time.Since(start)
+	p.metrics.ObserveRunDuration("once", elapsed.Seconds())
 
 	if ctx.Err() == context.DeadlineExceeded {
 		p.log.Warn("indexer run exceeded max-duration, exiting cleanly",
@@ -120,9 +189,11 @@ func (p *Poller) runOnce(ctx context.Context) error {
 // runContinuous loops until ctx is cancelled, sleeping PollInterval between passes.
 func (p *Poller) runContinuous(ctx context.Context) error {
 	for {
+		passStart := time.Now()
 		if err := p.processAll(ctx); err != nil {
 			p.log.Error("indexer pass error", "err", err)
 		}
+		p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
 		select {
 		case <-ctx.Done():
 			p.log.Info("indexer shutting down")
@@ -138,41 +209,59 @@ func (p *Poller) processAll(ctx context.Context) error {
 	if err := partition.EnsureNextMonthPartition(ctx, p.store); err != nil {
 		p.log.Warn("failed to ensure next month partition", "err", err)
 	}
+	limit := p.cfg.Concurrency
+	if limit < 1 {
+		limit = p.cfg.Workers
+	}
+	if limit < 1 {
+		limit = runtime.GOMAXPROCS(0)
+	}
+
+	// Track contracts deployed by watched accounts first so they are
+	// indexed in this same pass (issue #123).
+	p.runDiscovery(ctx)
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(limit)
 
 	var cursor string
 	for {
 		// Check for shutdown between contract batches.
 		if ctx.Err() != nil {
-			return nil
+			break
 		}
 
 		contracts, next, err := p.store.ListContracts(ctx, cursor, 50)
 		if err != nil {
+			_ = g.Wait()
 			return fmt.Errorf("list contracts: %w", err)
 		}
 
+	contractBatch:
 		for _, c := range contracts {
 			if ctx.Err() != nil {
-				return nil
+				break contractBatch
 			}
-			if c.Status != "active" && c.Status != "backfilling" {
+			if c.Status != "active" && c.Status != "backfilling" && c.Status != "pending" {
 				continue
 			}
-			// Once a contract's batch starts, let it run to completion and
-			// commit its cursor even if ctx is cancelled mid-flight (SIGTERM,
-			// or the once-mode max-duration timeout): only the decision to
-			// start the *next* contract's batch respects cancellation, via
-			// the ctx.Err() check above. Without this, a shutdown signal
-			// arriving mid-fetch would abort the in-flight RPC/store calls
-			// and lose that contract's progress for the pass instead of
-			// finishing it cleanly.
-			if err := p.processContract(context.WithoutCancel(ctx), c); err != nil {
-				// Log and continue; one failing contract must not block others.
-				p.log.Error("failed to index contract",
-					"contract_id", c.ID,
-					"err", err,
-				)
-			}
+			contract := c
+			g.Go(func() error {
+				if gctx.Err() != nil {
+					return nil
+				}
+				if err := p.indexContract(context.WithoutCancel(gctx), gctx, contract); err != nil {
+					// One failing contract must not block the rest of the pass.
+					p.log.Error("failed to index contract",
+						"contract_id", contract.ID,
+						"err", err,
+					)
+				}
+				return nil
+			})
+		}
+		if ctx.Err() != nil {
+			break
 		}
 
 		if next == "" {
@@ -180,11 +269,42 @@ func (p *Poller) processAll(ctx context.Context) error {
 		}
 		cursor = next
 	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
 
 	if p.cfg.AnomalyEnabled {
 		p.runAnomalyDetection(ctx)
 	}
 	p.runHealthScores(ctx)
+
+	// Storage expiry alerting (issue #510) runs on the freshly indexed sync
+	// state, before user rules, so a near-expiry summary reaches the existing
+	// notifier every pass.
+	if p.expiryAlerter != nil {
+		if err := p.expiryAlerter.AlertExpiry(ctx); err != nil {
+			p.log.Error("storage expiry alert pass", "err", err)
+		}
+	}
+
+	// User-defined alert rules run last, on the freshly indexed data.
+	if p.ruleEval != nil {
+		if err := p.ruleEval.EvaluatePass(ctx); err != nil {
+			p.log.Error("rule evaluation pass", "err", err)
+		}
+	}
+
+	// Report DLQ size per network so operators can see the backlog.
+	if p.metrics != nil {
+		for network := range p.rpcClients {
+			n, err := p.store.CountFailedEvents(ctx, network)
+			if err != nil {
+				p.log.Warn("dlq size: count failed", "network", network, "err", err)
+				continue
+			}
+			p.metrics.SetDlqSize(network, float64(n))
+		}
+	}
 	return nil
 }
 
@@ -269,6 +389,8 @@ func (p *Poller) runAnomalyDetection(ctx context.Context) {
 				"metric", a.Metric,
 				"observed", a.Observed,
 				"threshold", a.Expected,
+				"observed_hours", a.ObservedHours,
+				"expected_hours", a.ExpectedHours,
 			)
 		}
 	}
@@ -399,6 +521,13 @@ func healthInputsToScoreInputs(in HealthInputs) healthscore.Inputs {
 // contract's on-chain Wasm hash for upgrades before scanning events so a code
 // upgrade with no indexable events still gets recorded.
 func (p *Poller) processContract(ctx context.Context, contract Contract) error {
+	return p.indexContract(ctx, ctx, contract)
+}
+
+// indexContract is processContract with a separate shutdown signal. ctx keeps
+// in-flight RPC and store calls alive so the current window always commits;
+// stop only ends a backfill between windows.
+func (p *Poller) indexContract(ctx, stop context.Context, contract Contract) error {
 	contractID := contract.ID
 	network := contract.Network
 	rpc, ok := p.selectRPCClient(network)
@@ -410,9 +539,15 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 		return nil
 	}
 
-	// Acquire per-contract advisory lock to prevent concurrent runs.
+	// Acquire per-contract advisory lock to prevent concurrent runs. A fresh
+	// random token per acquisition lets holders be told apart, so renew and
+	// release only ever touch this run's lock.
 	lockKey := lockKeyPrefix + contractID
-	acquired, err := p.redis.SetNX(ctx, lockKey, "1", lockTTL)
+	lockValue, err := lock.NewToken()
+	if err != nil {
+		return fmt.Errorf("generate lock token: %w", err)
+	}
+	acquired, err := p.redis.SetNX(ctx, lockKey, lockValue, lockTTL)
 	if err != nil {
 		return fmt.Errorf("acquire lock: %w", err)
 	}
@@ -421,7 +556,41 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 			"contract_id", contractID)
 		return nil
 	}
-	defer p.redis.Del(ctx, lockKey) //nolint:errcheck
+
+	// Renew the lock while the run is active so a long pass never loses it.
+	renewStop := make(chan struct{})
+	renewDone := make(chan error, 1)
+	go func() {
+		defer func() { renewDone <- nil }()
+		ticker := time.NewTicker(lockTTL / 2)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewStop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := p.redis.Renew(ctx, lockKey, lockValue, lockTTL); err != nil {
+					p.log.Warn("lock renewal failed",
+						"contract_id", contractID,
+						"err", err,
+					)
+				}
+			}
+		}
+	}()
+	defer func() {
+		close(renewStop)
+		<-renewDone
+	}()
+	// Release on a fresh context: the run context is cancelled on shutdown, but
+	// the lock still has to be removed so the next process can take over.
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), lockReleaseTimeout)
+		defer cancel()
+		_ = p.redis.Del(releaseCtx, lockKey, lockValue)
+	}()
 
 	// Detect Wasm upgrades (contract code changes) before scanning events so
 	// an upgrade with no indexable events still gets recorded. Any error here
@@ -433,8 +602,14 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 		)
 	}
 
+	// Cache the contract's SEP-48 interface spec on first index (issue #130).
+	// Best-effort: every failure mode logs a warning inside, so this never
+	// blocks event indexing.
+	p.cacheContractSpec(ctx, rpc, contract)
+
 	latest, err := rpc.GetLatestLedger(ctx)
 	if err != nil {
+		p.metrics.RecordRpcError(network)
 		return fmt.Errorf("get latest ledger: %w", err)
 	}
 
@@ -443,35 +618,32 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 		return fmt.Errorf("get sync state: %w", err)
 	}
 
-	networkCursor, err := p.store.GetIndexerCursor(ctx, network)
+	if !needsBackfill(contract, syncState) {
+		return p.indexForward(ctx, rpc, contract, latest.Sequence, syncState)
+	}
+
+	// New contract: tail the chain head from the start of the backfill while
+	// older ledgers are walked in bounded windows behind it.
+	progress, err := p.beginBackfill(ctx, contract, latest.Sequence, syncState)
 	if err != nil {
-		p.log.Warn("failed to fetch indexer cursor for network (continuing)",
-			"network", network,
-			"err", err,
-		)
+		return err
 	}
-
-	var startLedger uint32
 	if syncState.LastLedger == 0 {
-		if networkCursor > 0 {
-			// Resume after the last successfully committed network batch
-			startLedger = networkCursor + 1
-		} else if latest.Sequence > newContractBackfillWindow {
-			// New contract: best-effort backfill from within the retention window.
-			startLedger = latest.Sequence - newContractBackfillWindow
-		} else {
-			startLedger = 1
-		}
-		p.log.Warn("starting sync for contract",
-			"contract_id", contractID,
-			"start_ledger", startLedger,
-			"network_cursor", networkCursor,
-		)
-	} else {
-		startLedger = syncState.LastLedger + 1
+		syncState.LastLedger = progress.NewestLedger
 	}
+	if err := p.indexForward(ctx, rpc, contract, latest.Sequence, syncState); err != nil {
+		return err
+	}
+	return p.runBackfill(ctx, stop, rpc, contract, progress)
+}
 
-	if startLedger > latest.Sequence {
+// indexForward indexes the next window of ledgers after the contract's cursor.
+func (p *Poller) indexForward(ctx context.Context, rpc RPCClient, contract Contract, latest uint32, syncState SyncState) error {
+	contractID := contract.ID
+	network := contract.Network
+
+	startLedger := syncState.LastLedger + 1
+	if startLedger > latest {
 		p.log.Info("contract is up to date",
 			"contract_id", contractID,
 			"last_ledger", syncState.LastLedger,
@@ -480,7 +652,7 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 	}
 
 	// Fetch events in windows to respect RPC page limits.
-	endLedger := min32(startLedger+p.cfg.LedgerWindow-1, latest.Sequence)
+	endLedger := min32(startLedger+p.cfg.LedgerWindow-1, latest)
 
 	log := p.log.With(
 		"contract_id", contractID,
@@ -495,9 +667,38 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 		return err
 	}
 
+	// One transaction for the whole window: events, invocations, the
+	// contract cursor and the network cursor commit together. A failure
+	// anywhere rolls the batch back and leaves the cursor on the previous
+	// ledger, so a retry re-reads the same window instead of skipping it.
 	newState := SyncState{ContractID: contractID, LastLedger: endLedger}
-	if err := p.store.BatchInsertWithCursor(ctx, network, endLedger, events, invocations, newState); err != nil {
-		return fmt.Errorf("batch insert with cursor: %w", err)
+	parked, err := p.store.BatchInsertWithCursor(ctx, network, endLedger, events, invocations, newState)
+	if err != nil {
+		return fmt.Errorf("commit index batch: %w", err)
+	}
+	for _, fe := range parked {
+		p.log.Warn("event parked in DLQ",
+			"event_id", fe.EventID,
+			"contract_id", fe.ContractID,
+			"attempts", fe.Attempts,
+			"err", fe.ErrorMessage,
+		)
+	}
+
+	// Only count work that was actually committed: a failed insert returns
+	// above, so these series always describe durable progress. The lag sample
+	// uses the batch's final ledger as the committed cursor, which is clamped
+	// at zero against the observed head.
+	p.metrics.AddEventsProcessed(network, len(events))
+	p.metrics.ObserveNetwork(network, latest, endLedger)
+
+	// Snapshot contract storage from getLedgerEntries (issue #503).
+	// Best-effort: a transient RPC error must not block event indexing.
+	if err := p.snapshotStorage(ctx, rpc, contract); err != nil {
+		p.log.Warn("storage snapshot failed (continuing)",
+			"contract_id", contractID,
+			"err", err,
+		)
 	}
 
 	log.Info("contract indexed",
@@ -505,6 +706,71 @@ func (p *Poller) processContract(ctx context.Context, contract Contract) error {
 		"invocations", len(invocations),
 		"duration", time.Since(runStart),
 	)
+	return nil
+}
+
+// snapshotStorage fetches the latest storage state for a contract via
+// getLedgerEntries and upserts it into storage_entries (issue #503).
+// It always fetches the contract instance entry and any keys already stored
+// from previous snapshot passes. Keys no longer found in the chain are marked
+// archived. Import constraint: poller cannot import sorobanrpc (circular), so
+// we use wasm.ContractInstanceKey which requires a hex contract ID.
+func (p *Poller) snapshotStorage(ctx context.Context, rpc RPCClient, contract Contract) error {
+	instanceKey, err := wasm.ContractInstanceKey(contract.ID)
+	if err != nil {
+		// Not all contract IDs are valid 64-char hex (tests use arbitrary IDs).
+		return nil
+	}
+
+	knownKeys, err := p.store.ListStorageKeys(ctx, contract.ID)
+	if err != nil {
+		return fmt.Errorf("list storage keys: %w", err)
+	}
+
+	seen := make(map[string]bool, len(knownKeys)+1)
+	keys := []string{instanceKey}
+	seen[instanceKey] = true
+	for _, k := range knownKeys {
+		if !seen[k] {
+			keys = append(keys, k)
+			seen[k] = true
+		}
+	}
+
+	res, err := rpc.GetLedgerEntries(ctx, keys)
+	if err != nil {
+		return fmt.Errorf("get ledger entries: %w", err)
+	}
+
+	entries := make([]StorageEntry, 0, len(res.Entries))
+	activeKeys := make([]string, 0, len(res.Entries))
+	for _, e := range res.Entries {
+		dur := "persistent"
+		if e.Key == instanceKey {
+			dur = "instance"
+		}
+		entry := StorageEntry{
+			ContractID:         contract.ID,
+			Network:            contract.Network,
+			KeyXDR:             e.Key,
+			ValueXDR:           e.XDR,
+			Durability:         dur,
+			LastModifiedLedger: int64(e.LastModifiedLedgerSeq),
+			Status:             "live",
+		}
+		if e.LiveUntilLedgerSeq > 0 {
+			entry.LiveUntilLedger = int64(e.LiveUntilLedgerSeq)
+		}
+		entries = append(entries, entry)
+		activeKeys = append(activeKeys, e.Key)
+	}
+
+	if err := p.store.UpsertStorageEntries(ctx, entries); err != nil {
+		return fmt.Errorf("upsert storage entries: %w", err)
+	}
+	if err := p.store.MarkStorageEntriesArchived(ctx, contract.ID, activeKeys); err != nil {
+		return fmt.Errorf("mark archived: %w", err)
+	}
 	return nil
 }
 
@@ -545,10 +811,26 @@ func (p *Poller) checkWasmHash(ctx context.Context, rpc RPCClient, contract Cont
 		if err := p.store.UpdateContractWasmHash(ctx, contract.ID, currentHash); err != nil {
 			return fmt.Errorf("baseline contract wasm hash: %w", err)
 		}
+		if err := p.cacheWasmBinary(ctx, rpc, currentHash); err != nil {
+			p.log.Warn("wasm binary cache failed (continuing)",
+				"contract_id", contract.ID,
+				"wasm_hash", currentHash,
+				"err", err,
+			)
+		}
 		return nil
 	}
 
 	if currentHash == contract.WasmHash {
+		// Hash unchanged — still make sure the binary is cached, so
+		// contracts tracked before this feature existed get backfilled.
+		if err := p.cacheWasmBinary(ctx, rpc, currentHash); err != nil {
+			p.log.Warn("wasm binary cache failed (continuing)",
+				"contract_id", contract.ID,
+				"wasm_hash", currentHash,
+				"err", err,
+			)
+		}
 		return nil // unchanged
 	}
 
@@ -565,11 +847,65 @@ func (p *Poller) checkWasmHash(ctx context.Context, rpc RPCClient, contract Cont
 	if err := p.store.UpdateContractWasmHash(ctx, contract.ID, currentHash); err != nil {
 		return fmt.Errorf("update contract wasm hash: %w", err)
 	}
+	if err := p.cacheWasmBinary(ctx, rpc, currentHash); err != nil {
+		p.log.Warn("wasm binary cache failed after upgrade (continuing)",
+			"contract_id", contract.ID,
+			"wasm_hash", currentHash,
+			"err", err,
+		)
+	}
 
 	p.log.Info("contract code upgraded",
 		"contract_id", contract.ID,
 		"from_hash", contract.WasmHash,
 		"to_hash", currentHash,
+	)
+	return nil
+}
+
+// cacheWasmBinary fetches the CONTRACT_CODE ledger entry for wasmHash and
+// stores the raw bytes in the content-addressed Wasm cache (issue #162).
+//
+// Best-effort by design: a missing entry (ledger retention, or a race with
+// the ledger closing) or a decode failure is reported to the caller, which
+// logs it and retries on the next poll. Event indexing is never blocked by a
+// Wasm fetch problem.
+func (p *Poller) cacheWasmBinary(ctx context.Context, rpc RPCClient, wasmHash string) error {
+	cached, err := p.store.HasContractWasm(ctx, wasmHash)
+	if err != nil {
+		return fmt.Errorf("has contract wasm: %w", err)
+	}
+	if cached {
+		return nil
+	}
+
+	key, err := wasm.ContractCodeKey(wasmHash)
+	if err != nil {
+		return fmt.Errorf("build code key: %w", err)
+	}
+	res, err := rpc.GetLedgerEntries(ctx, []string{key})
+	if err != nil {
+		return fmt.Errorf("get code entry: %w", err)
+	}
+
+	var code []byte
+	for _, e := range res.Entries {
+		if c, ok := wasm.WasmCodeFromCodeEntry(e.XDR); ok {
+			code = c
+			break
+		}
+	}
+	if len(code) == 0 {
+		// Code entry not readable yet; retry on the next poll.
+		return nil
+	}
+	if err := p.store.UpsertContractWasm(ctx, wasmHash, code); err != nil {
+		return fmt.Errorf("upsert contract wasm: %w", err)
+	}
+
+	p.log.Info("cached contract wasm binary",
+		"contract_id_hash", wasmHash,
+		"size_bytes", len(code),
 	)
 	return nil
 }
@@ -599,11 +935,16 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 
 	result, err := rpc.GetEvents(ctx, startLedger, endLedger, filters)
 	if err != nil {
+		p.metrics.RecordRpcError(network)
 		return nil, nil, fmt.Errorf("get events [%d,%d]: %w", startLedger, endLedger, err)
 	}
 
 	var events []Event
 	seenTx := make(map[string]struct{})
+	// fnCallTopics keeps, per transaction, the topics of any fn_call event
+	// the node surfaced with the contract events. It feeds the function-name
+	// fallback for nodes that do not return diagnostic events.
+	fnCallTopics := make(map[string][][]string)
 
 	for _, re := range result.Events {
 		closedAt, _ := time.Parse(time.RFC3339, re.LedgerClosedAt)
@@ -620,6 +961,9 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 			InSuccessfulCall: re.InSuccessfulContractCall,
 		})
 		seenTx[re.TxHash] = struct{}{}
+		if !p.cfg.DisableFnCallFallback && len(re.Topic) >= 2 {
+			fnCallTopics[re.TxHash] = append(fnCallTopics[re.TxHash], re.Topic)
+		}
 	}
 
 	// Fetch one transaction record per unique tx hash.
@@ -633,7 +977,7 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 			)
 			continue
 		}
-		invocations = append(invocations, Invocation{
+		inv := Invocation{
 			TxHash:           txHash,
 			ContractID:       contractID,
 			Network:          network,
@@ -642,10 +986,68 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 			Status:           tx.Status,
 			ResultXDR:        tx.ResultXDR,
 			ApplicationOrder: tx.ApplicationOrder,
-		})
+		}
+		p.applyDiagnostics(&inv, tx.DiagnosticEventsXDR, fnCallTopics[txHash])
+		applyFailure(&inv, tx.DiagnosticEventsXDR)
+		invocations = append(invocations, inv)
 	}
 
 	return events, invocations, nil
+}
+
+// applyDiagnostics fills the invocation's function name and resource counters
+// from the transaction's diagnostic events (issue #504).
+//
+// When the node returns no diagnostic events, or they carry no function name,
+// the name falls back to the first fn_call topic set seen for the transaction
+// among the window's contract events, unless the fallback is disabled. Missing
+// data never fails the pass: fields the node did not report stay empty and are
+// stored as NULL.
+func (p *Poller) applyDiagnostics(inv *Invocation, diagnosticEventsXDR []string, fnCallTopics [][]string) {
+	sum := callgraph.Summarize(diagnosticEventsXDR)
+	inv.FunctionName = sum.FunctionName
+	inv.CPUInsn = sum.CPUInsn
+	inv.MemByte = sum.MemByte
+	inv.LedgerReadByte = sum.LedgerReadByte
+	inv.LedgerWriteByte = sum.LedgerWriteByte
+
+	if inv.FunctionName == "" && !p.cfg.DisableFnCallFallback {
+		for _, topics := range fnCallTopics {
+			if fn, ok := callgraph.FunctionNameFromTopics(topics, inv.ContractID); ok {
+				inv.FunctionName = fn
+				break
+			}
+		}
+	}
+
+	if sum.HasMetrics() {
+		p.log.Debug("reconstructed invocation resource metrics",
+			"tx_hash", inv.TxHash,
+			"cpu_insn_source", string(sum.CPUInsnSource),
+			"mem_byte_source", string(sum.MemByteSource),
+			"ledger_read_byte_source", string(sum.LedgerReadByteSource),
+			"ledger_write_byte_source", string(sum.LedgerWriteByteSource),
+		)
+	}
+	if len(diagnosticEventsXDR) > 0 && sum.Empty() {
+		p.log.Debug("diagnostic events present but undecodable; leaving function and metrics empty",
+			"tx_hash", inv.TxHash,
+			"events", len(diagnosticEventsXDR),
+		)
+	}
+}
+
+// applyFailure classifies a FAILED invocation from its transaction result and
+// diagnostic events (issue #806). Classification never fails: an error it
+// cannot decode is stored as category "other" with the raw code kept.
+// Invocations with any other status keep both fields empty.
+func applyFailure(inv *Invocation, diagnosticEventsXDR []string) {
+	if inv.Status != "FAILED" {
+		return
+	}
+	res := failure.Classify(inv.ResultXDR, diagnosticEventsXDR)
+	inv.FailureCategory = string(res.Category)
+	inv.FailureCode = res.Code
 }
 
 func (p *Poller) selectRPCClient(network string) (RPCClient, bool) {

@@ -2,38 +2,36 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  listWatchlist,
-  addToWatchlist,
-  removeFromWatchlist,
-} from "@/lib/api";
+import { listWatchlist, addToWatchlist, removeFromWatchlist } from "@/lib/api";
 import type { WatchlistItem } from "@/lib/types";
 import { StarButton } from "@/components/StarButton";
-
-const STORAGE_KEY = "sorolens_user_id";
-
-function getUserId(): string {
-  if (typeof window === "undefined") return "";
-  let id = localStorage.getItem(STORAGE_KEY);
-  if (!id) {
-    id = `user_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(STORAGE_KEY, id);
-  }
-  return id;
-}
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { errorMessage } from "@/components/ErrorState";
+import { EmptyState } from "@/components/EmptyState";
+import { useSessionUserId } from "@/lib/useSession";
+import { useLocale } from "@/lib/i18n";
 
 export default function WatchlistPage() {
-  const [userId] = useState<string>(getUserId);
+  const userId = useSessionUserId();
+  const { t } = useLocale();
   const [items, setItems] = useState<WatchlistItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setError(null);
     try {
       const data = await listWatchlist(userId);
       setItems(data.items ?? []);
-    } catch {
+    } catch (err) {
       setItems([]);
+      setError(errorMessage(err, "The watchlist request failed."));
     } finally {
       setLoading(false);
     }
@@ -64,22 +62,39 @@ export default function WatchlistPage() {
         </h1>
       </div>
 
-      {loading && <div className="space-y-4">{Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="h-16 rounded-lg bg-[var(--color-bg-card)] animate-pulse" />
-      ))}</div>}
-
-      {!loading && items.length === 0 && (
-        <div className="rounded-lg bg-[var(--color-bg-card)] px-8 py-16 text-center border border-[var(--color-border)]">
-          <p className="text-lg font-medium text-[var(--color-text-primary)]">
-            No bookmarks yet
-          </p>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Star a contract on the Contracts page to add it to your watchlist.
-          </p>
+      {loading && (
+        <div role="status" aria-busy="true" aria-label="Loading watchlist">
+          <span className="sr-only">Loading watchlist</span>
+          <div aria-hidden="true" className="space-y-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-16 rounded-lg bg-[var(--color-bg-card)] animate-pulse"
+              />
+            ))}
+          </div>
         </div>
       )}
 
-      {!loading && items.length > 0 && (
+      {!loading && error && (
+        <EmptyState
+          variant="error"
+          title={t("watchlist.error.title")}
+          message={error}
+          onRetry={load}
+        />
+      )}
+
+      {!loading && !error && items.length === 0 && (
+        <EmptyState
+          variant="first-run"
+          title={t("watchlist.empty.title")}
+          description={t("watchlist.empty.body")}
+          action={{ label: t("empty.browseContracts"), href: "/contracts" }}
+        />
+      )}
+
+      {!loading && !error && items.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-[var(--color-bg-card)] text-[var(--color-text-secondary)]">
@@ -106,12 +121,19 @@ export default function WatchlistPage() {
                   <td className="px-4 py-3 tabular-nums text-[var(--color-text-secondary)]">
                     {new Date(item.added_at).toLocaleDateString()}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 flex items-center gap-2">
                     <StarButton
                       contractId={item.contract_id}
                       userId={userId}
                       initialInWatchlist
                     />
+                    <button
+                      type="button"
+                      onClick={() => setPendingRemoveId(item.contract_id)}
+                      className="text-xs text-[var(--color-danger-text)] hover:underline"
+                    >
+                      Remove
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -119,6 +141,21 @@ export default function WatchlistPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={pendingRemoveId !== null}
+        title="Remove from watchlist"
+        description="Are you sure you want to remove this contract from your watchlist?"
+        confirmText="Remove"
+        isDestructive={true}
+        onConfirm={async () => {
+          if (pendingRemoveId) {
+            await handleToggle(pendingRemoveId, true);
+            setPendingRemoveId(null);
+          }
+        }}
+        onClose={() => setPendingRemoveId(null)}
+      />
     </div>
   );
 }

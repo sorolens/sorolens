@@ -1,0 +1,23 @@
+{
+  "id": "18_pagination_empty_middle_page_2",
+  "description": "Three-page pagination sequence (page 2 of 3): empty middle page with valid continuation cursor",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/contracts/CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4/events?cursor=cursor_empty_mid_2&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "events": [],
+      "next_cursor": "cursor_empty_mid_3"
+    }
+  },
+  "expected": {
+    "status": 200,
+    "count": 0,
+    "next_cursor": "cursor_empty_mid_3"
+  }
+}

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sorolens settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <img src="../icons/icon-48.png" alt="" width="32" height="32" />
+        <div>
+          <h1>Sorolens</h1>
+          <p class="subtitle">
+            One-click tracking for Soroban contract IDs found on Stellar Expert,
+            Stellar Lab and stellar.org.
+          </p>
+        </div>
+      </header>
+
+      <form id="settings-form">
+        <fieldset>
+          <legend>API key</legend>
+          <label class="field">
+            <span class="label">Sorolens API key</span>
+            <input
+              id="api-key"
+              class="input"
+              type="password"
+              placeholder="sl_live_…"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <p class="hint">
+            Create one in the dashboard under <strong>Settings → Browser
+            extension</strong> (or Settings → API keys). A key with
+            <code>write:contracts</code> lets the extension register contracts
+            that are not indexed yet; read-only keys still work for status and
+            watchlists. Stored on this device only (<code>storage.local</code>),
+            never synced.
+          </p>
+          <label class="checkbox">
+            <input id="reveal-key" type="checkbox" />
+            <span>Show key</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Identity</legend>
+          <label class="field">
+            <span class="label">User ID (sent as <code>X-User-ID</code>)</span>
+            <input
+              id="user-id"
+              class="input"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <p class="hint">
+            Leave this empty unless an operator told you to set it. Since issue
+            #518 the API ignores a bare <code>X-User-ID</code> header, so copying
+            an ID out of the dashboard no longer shares a watchlist. The key
+            above is the credential: a key bound to a user acts as that user, and
+            an empty field here simply gets a generated ID that is sent along and
+            ignored.
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Connection</legend>
+          <label class="field">
+            <span class="label">API base URL</span>
+            <input
+              id="api-base-url"
+              class="input"
+              type="url"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <label class="field">
+            <span class="label">Default network</span>
+            <select id="network" class="input"></select>
+          </label>
+          <label class="checkbox">
+            <input id="track-watchlist" type="checkbox" />
+            <span>Also add tracked contracts to my watchlist</span>
+          </label>
+          <label class="checkbox">
+            <input id="show-inline-buttons" type="checkbox" />
+            <span>Show inline buttons on explorer pages</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Notifications</legend>
+          <label class="checkbox">
+            <input id="notifications-enabled" type="checkbox" />
+            <span>Show browser notifications for new alerts</span>
+          </label>
+          <p class="hint">
+            While this is on, the extension checks your watchlist every five
+            minutes in the background, updates the toolbar badge and raises one
+            notification per new alert. Polling backs off automatically when the
+            API is unavailable or rate-limits the extension.
+          </p>
+          <div class="severity-options">
+            <label class="checkbox">
+              <input id="notify-critical" type="checkbox" />
+              <span>Critical</span>
+            </label>
+            <label class="checkbox">
+              <input id="notify-warning" type="checkbox" />
+              <span>Warning</span>
+            </label>
+            <label class="checkbox">
+              <input id="notify-info" type="checkbox" />
+              <span>Info</span>
+            </label>
+          </div>
+          <div class="preview-box" id="notification-preview" aria-live="polite">
+            <div class="preview-header">
+              <span class="preview-title">Local sample preview</span>
+              <span
+                class="preview-summary"
+                id="notification-preview-summary"
+              ></span>
+            </div>
+            <ul class="preview-list" id="notification-preview-list"></ul>
+            <p class="preview-empty" id="notification-preview-empty" hidden></p>
+          </div>
+        </fieldset>
+
+        <div class="actions">
+          <button class="button primary" type="submit" id="save-button">
+            Save
+          </button>
+          <button class="button" type="button" id="cancel-button">
+            Cancel
+          </button>
+          <button class="button" type="button" id="test-button">
+            Test connection
+          </button>
+          <button class="button danger" type="button" id="clear-key-button">
+            Clear API key
+          </button>
+        </div>
+      </form>
+
+      <p class="notice" id="notice" hidden></p>
+    </main>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

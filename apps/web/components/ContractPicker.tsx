@@ -89,6 +89,7 @@ export function ContractPicker({
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Close dropdown on outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (
@@ -128,12 +129,14 @@ export function ContractPicker({
     [network]
   );
 
+  // Load contracts when first opened
   useEffect(() => {
     if (open && contracts.length === 0 && !loading && !error) {
       void fetchPage(cursors[cursorIndex]);
     }
   }, [open, contracts.length, loading, error, cursors, cursorIndex, fetchPage]);
 
+  // Focus search input when opening
   useEffect(() => {
     if (open && searchInputRef.current) {
       searchInputRef.current.focus();
@@ -187,6 +190,10 @@ export function ContractPicker({
 
   return (
     <div ref={containerRef} className="relative w-full">
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      {/* Trigger button / Input display */}
       <div className="flex items-center gap-2">
         <div
           role="combobox"
@@ -240,12 +247,14 @@ export function ContractPicker({
         </div>
       </div>
 
+      {/* Popover list */}
       {open && (
         <div
           role="listbox"
           data-testid="contract-picker-dropdown"
           className="absolute z-50 mt-1 max-h-96 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-xl"
         >
+          {/* Search Header */}
           <div className="border-b border-[var(--color-border)] p-2">
             <input
               ref={searchInputRef}
@@ -253,11 +262,19 @@ export function ContractPicker({
               data-testid="contract-picker-search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                // Also allow direct typing/pasting of contract ID into picker
+                if (e.target.value.trim().toUpperCase().startsWith("C")) {
+                  onChange(e.target.value.trim().toUpperCase());
+                }
+              }}
               placeholder="Search by contract ID or name…"
               className="w-full rounded bg-[var(--color-bg-page)] px-3 py-1.5 text-xs text-[var(--color-text-primary)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
             />
           </div>
 
+          {/* List options */}
           <div className="max-h-56 overflow-y-auto p-1 text-xs">
             {loading ? (
               <div
@@ -294,6 +311,16 @@ export function ContractPicker({
                         className="mt-2 text-xs text-[var(--color-accent)] underline hover:opacity-80"
                       >
                         Use &ldquo;{directId}&rdquo; directly
+                    {searchQuery.trim().length >= 4 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelect(searchQuery.trim().toUpperCase())
+                        }
+                        className="mt-2 text-xs text-[var(--color-accent)] underline hover:opacity-80"
+                      >
+                        Use &ldquo;{searchQuery.trim().toUpperCase()}&rdquo;
+                        directly
                       </button>
                     )}
                   </>
@@ -347,6 +374,7 @@ export function ContractPicker({
             )}
           </div>
 
+          {/* Pagination Footer */}
           <div className="flex items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-bg-page)]/50 px-3 py-2 text-xs">
             <span className="text-[var(--color-text-secondary)]">
               Page {cursorIndex + 1}
