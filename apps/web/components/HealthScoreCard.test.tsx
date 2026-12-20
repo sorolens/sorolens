@@ -235,9 +235,7 @@ it("renders missing, zero, and positive components with distinct accessible text
     "Unavailable"
   );
   expect(screen.getByLabelText("Error rate score 0")).toHaveTextContent("0");
-  expect(screen.getByLabelText("Performance score 88")).toHaveTextContent(
-    "88"
-  );
+  expect(screen.getByLabelText("Performance score 88")).toHaveTextContent("88");
 
   fireEvent.click(
     screen.getByRole("button", { name: /show component breakdown/i })
