@@ -127,7 +127,9 @@ pub fn verify(
 
     let expected = hmac_sha256(secret.as_bytes(), &signed_payload(timestamp, body));
     for signature in signatures {
-        let received = decode_hex(&signature).ok_or(WebhookError::SignatureMismatch)?;
+        let Some(received) = decode_hex(&signature) else {
+            continue;
+        };
         if constant_time_eq(&received, &expected) {
             return Ok(());
         }
@@ -292,7 +294,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
-    if hex.len() % 2 != 0 {
+    if hex.len() % 2 != 0 || !hex.is_ascii() {
         return None;
     }
     (0..hex.len())
