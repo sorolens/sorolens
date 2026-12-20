@@ -246,7 +246,9 @@ export class SorolensClient {
 
   /**
    * `GET /api/v1/alerts?flat=true` — the raw alert feed, newest first.
-   * Optionally scoped to one contract.
+   * Optionally scoped to one contract. The configured network is sent as
+   * `network` so the feed matches the selected network; an unset network is
+   * omitted and the API answers across networks.
    *
    * Exposes the response cursor so callers can read past the first page.
    *
@@ -260,6 +262,7 @@ export class SorolensClient {
         limit: String(limit),
         ...(cursor ? { cursor } : {}),
         ...(contractId ? { contract_id: contractId } : {}),
+        ...(this.network ? { network: this.network } : {}),
       },
     });
     const alerts = (payload && payload.alerts) || [];
