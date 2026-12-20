@@ -44,7 +44,7 @@ class RetryConfig:
     max_delay: float = 30.0
     backoff_factor: float = 2.0
     jitter: float = 0.25
-    retry_statuses: FrozenSet[int] = field(default=factory=lambda: DEFAULT_RETRY_STATUSES)
+    retry_statuses: FrozenSet[int] = field(default=DEFAULT_RETRY_STATUSES)
     respect_retry_after: bool = True
     retry_on_connection_errors: bool = True
 
