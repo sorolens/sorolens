@@ -14,12 +14,15 @@ const resourceTrendContractID = "C_RESOURCE_TREND"
 
 func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 	now := time.Now().UTC()
+	// Anchor seeded timestamps to midday UTC so they stay on the intended
+	// calendar day regardless of the time of day the test runs.
+	base := now.Truncate(24 * time.Hour).Add(12 * time.Hour)
 	ms := store.NewMockStore()
 	if err := ms.BatchInsertInvocations(nil, []store.Invocation{
 		{
 			TxHash:             "tx-trend-1",
 			ContractID:         resourceTrendContractID,
-			LedgerClosedAt:     now.Add(-2 * time.Hour),
+			LedgerClosedAt:     base.Add(-2 * time.Hour),
 			CPUInsn:            1000,
 			MemByte:            200,
 			ResourceFeeCharged: 100,
@@ -27,7 +30,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-trend-2",
 			ContractID:         resourceTrendContractID,
-			LedgerClosedAt:     now.Add(-1 * time.Hour),
+			LedgerClosedAt:     base.Add(-1 * time.Hour),
 			CPUInsn:            3000,
 			MemByte:            400,
 			ResourceFeeCharged: 300,
@@ -35,7 +38,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-trend-3",
 			ContractID:         resourceTrendContractID,
-			LedgerClosedAt:     now.AddDate(0, 0, -1),
+			LedgerClosedAt:     base.AddDate(0, 0, -1),
 			CPUInsn:            500,
 			MemByte:            100,
 			ResourceFeeCharged: 50,
@@ -43,7 +46,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-other-contract",
 			ContractID:         "C_OTHER",
-			LedgerClosedAt:     now.Add(-1 * time.Hour),
+			LedgerClosedAt:     base.Add(-1 * time.Hour),
 			CPUInsn:            9999,
 			MemByte:            9999,
 			ResourceFeeCharged: 9999,
