@@ -1546,6 +1546,50 @@ mod test {
     }
 
     #[test]
+    fn get_alerts_since_strict_boundary_with_simultaneous_alerts() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        let monitored = Address::generate(&env);
+        client.register_contract(&owner, &monitored, &symbol_short!("svc"), &60u64);
+
+        // Two peers share one ledger timestamp; a third alert lands later.
+        for (ts, msg) in [(200u64, "peer-a"), (200, "peer-b"), (300, "later")] {
+            set_timestamp(&env, ts);
+            client.report_alert(
+                &owner,
+                &monitored,
+                &AlertSeverity::Warning,
+                &SString::from_str(&env, msg),
+            );
+        }
+
+        // Immediately before the shared timestamp: both peers are included,
+        // in report order, followed by the later alert.
+        let before = client.get_alerts_since(&monitored, &199u64);
+        assert_eq!(before.len(), 3);
+        assert_eq!(before.get(0).unwrap().timestamp, 200);
+        assert_eq!(
+            before.get(0).unwrap().message,
+            SString::from_str(&env, "peer-a")
+        );
+        assert_eq!(before.get(1).unwrap().timestamp, 200);
+        assert_eq!(
+            before.get(1).unwrap().message,
+            SString::from_str(&env, "peer-b")
+        );
+        assert_eq!(before.get(2).unwrap().timestamp, 300);
+        assert_eq!(before, client.get_alerts(&monitored));
+
+        // At the shared timestamp: both peers are excluded (strictly greater
+        // than) and only the later alert is retained.
+        let at = client.get_alerts_since(&monitored, &200u64);
+        assert_eq!(at.len(), 1);
+        assert_eq!(at.get(0).unwrap().timestamp, 300);
+        assert_eq!(at.get(0).unwrap().message, SString::from_str(&env, "later"));
+    }
+
+    #[test]
     fn get_alerts_since_unknown_contract_returns_empty() {
         let env = Env::default();
         let (_admin, client) = setup(&env);
