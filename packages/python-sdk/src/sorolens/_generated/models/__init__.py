@@ -162,6 +162,7 @@ from .get_ledger_response_200_top_contracts_item import (
 from .get_ledger_v2_network import GetLedgerV2Network
 from .get_ledger_v2_response_200 import GetLedgerV2Response200
 from .get_transaction_response_200 import GetTransactionResponse200
+from .get_transaction_response_200_summary import GetTransactionResponse200Summary
 from .get_transaction_response_200_trace import GetTransactionResponse200Trace
 from .get_transaction_v2_response_200 import GetTransactionV2Response200
 from .get_watchdog_stats_network import GetWatchdogStatsNetwork
@@ -557,6 +558,7 @@ __all__ = (
     "GetLedgerV2Network",
     "GetLedgerV2Response200",
     "GetTransactionResponse200",
+    "GetTransactionResponse200Summary",
     "GetTransactionResponse200Trace",
     "GetTransactionV2Response200",
     "GetWatchdogStatsNetwork",

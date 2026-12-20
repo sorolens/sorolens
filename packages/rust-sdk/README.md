@@ -90,6 +90,10 @@ as an `Iterator`. Pages are fetched lazily, the walk stops on the last page, `li
 clamped to `MAX_PAGE_SIZE` (200), and a failed request is yielded as an `Err` after the
 items already received. A repeated cursor ends the walk with `Error::Pagination`.
 
+Storage entries are walked the same way with `Client::contract_storage_stream` and
+`BlockingClient::contract_storage_iter`. The `network`, `durability` and `status` filters in
+`ListContractStorageParams` apply to every page.
+
 ```rust
 use sorolens_sdk::{Client, Error, ListContractEventsParams};
 

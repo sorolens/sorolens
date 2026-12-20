@@ -2945,6 +2945,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "64-character lowercase hex transaction hash.",
             type: "string",
           },
+          {
+            name: "summary",
+            in: "query",
+            required: false,
+            description:
+              "Return activity counts instead of the invocation, events and trace.",
+            type: "string",
+            default: "false",
+          },
         ],
       },
     },
@@ -2959,6 +2968,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             in: "path",
             required: true,
             type: "string",
+          },
+          {
+            name: "summary",
+            in: "query",
+            required: false,
+            description:
+              "Return activity counts instead of the invocation, events and trace.",
+            type: "string",
+            default: "false",
           },
         ],
       },
