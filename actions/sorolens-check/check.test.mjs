@@ -133,57 +133,35 @@ describe('sorolens-check action', () => {
     );
   });
 
-  test('rejects a non-numeric min-ttl-ledgers before any request', async () => {
-    let requests = 0;
-    const fetchImpl = async () => {
-      requests += 1;
-      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
-    };
-    await assert.rejects(
-      () => runCheck({ contractId, minTtlLedgers: 'lots', fetchImpl }),
-      /min-ttl-ledgers must be a non-negative integer, got "lots"/
-    );
-    assert.equal(requests, 0);
-  });
+  for (const [option, value, message] of [
+    ['minTtlLedgers', 'lots', /min-ttl-ledgers must be a non-negative integer/],
+    ['minTtlLedgers', -1, /min-ttl-ledgers must be a non-negative integer/],
+    ['minTtlLedgers', '1e-999', /min-ttl-ledgers must be a non-negative integer/],
+    ['minTtlLedgers', '9007199254740993', /min-ttl-ledgers must be a non-negative integer/],
+    ['minHealthScore', '0x10', /min-health-score must be a non-negative integer/],
+    ['minHealthScore', 1.5, /min-health-score must be a non-negative integer/],
+    ['minHealthScore', 101, /min-health-score must be at most 100, got 101/],
+  ]) {
+    test('rejects ' + option + '=' + value + ' before any request', async () => {
+      const fetchImpl = () => assert.fail('unexpected network request');
+      await assert.rejects(runCheck({ contractId, [option]: value, fetchImpl }), message);
+    });
+  }
 
-  test('rejects a negative min-ttl-ledgers before any request', async () => {
-    let requests = 0;
-    const fetchImpl = async () => {
-      requests += 1;
-      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
-    };
-    await assert.rejects(
-      () => runCheck({ contractId, minTtlLedgers: -1, fetchImpl }),
-      /min-ttl-ledgers must be a non-negative integer, got "-1"/
-    );
-    assert.equal(requests, 0);
-  });
-
-  test('rejects a min-health-score above 100 before any request', async () => {
-    let requests = 0;
-    const fetchImpl = async () => {
-      requests += 1;
-      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
-    };
-    await assert.rejects(
-      () => runCheck({ contractId, minHealthScore: 101, fetchImpl }),
-      /min-health-score must be at most 100, got 101/
-    );
-    assert.equal(requests, 0);
-  });
-
-  test('keeps zero as the disabled threshold', async () => {
+  test('keeps zero and blank values as disabled thresholds', async () => {
     const fetchImpl = mockFetch({
       '/stats': { body: { last_synced_ledger: 1000 } },
       '/storage': { body: { storage: [] } },
       '/health-score': { body: { score: 50 } },
     });
-    const outputs = await runCheck({
-      contractId,
-      minTtlLedgers: 0,
-      minHealthScore: 0,
-      fetchImpl,
-    });
-    assert.equal(outputs.status, 'passed');
+    for (const value of [0, '0', '', '  ']) {
+      const outputs = await runCheck({
+        contractId,
+        minTtlLedgers: value,
+        minHealthScore: value,
+        fetchImpl,
+      });
+      assert.equal(outputs.status, 'passed');
+    }
   });
 });
