@@ -182,7 +182,7 @@ pub use search::{SearchContractsParams, SearchContractsResponse};
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use stats::{GetContractForecastParams, GetContractStatsParams};
 #[cfg(any(feature = "async", feature = "blocking"))]
-pub use storage::{GetContractSnapshotParams, ListContractStorageParams};
+pub use storage::{GetContractSnapshotParams, ListContractStorageParams, StorageLifetime};
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use watchdog::{
     GetWatchdogStatsParams, ListContractAlertsParams, ListContractHealthChecksParams,
