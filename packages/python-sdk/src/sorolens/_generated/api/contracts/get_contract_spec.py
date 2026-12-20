@@ -8,18 +8,27 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.contract_spec import ContractSpec
 from ...models.error import Error
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
+    *,
+    metadata: bool | Unset = False,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    params["metadata"] = metadata
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/api/v1/contracts/{id}/spec".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -64,15 +73,18 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    metadata: bool | Unset = False,
 ) -> Response[ContractSpec | Error]:
     """Get a contract's parsed SEP-48 interface spec
 
      The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every
     callable function with its argument and return type tree. Returns 404 both for an untracked contract
-    and for a tracked contract whose spec has not been parsed yet.
+    and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response
+    carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
 
     Args:
         id (str):
+        metadata (bool | Unset):  Default: False.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -84,6 +96,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        metadata=metadata,
     )
 
     response = client.get_httpx_client().request(
@@ -97,15 +110,18 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    metadata: bool | Unset = False,
 ) -> ContractSpec | Error | None:
     """Get a contract's parsed SEP-48 interface spec
 
      The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every
     callable function with its argument and return type tree. Returns 404 both for an untracked contract
-    and for a tracked contract whose spec has not been parsed yet.
+    and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response
+    carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
 
     Args:
         id (str):
+        metadata (bool | Unset):  Default: False.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -118,6 +134,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        metadata=metadata,
     ).parsed
 
 
@@ -125,15 +142,18 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    metadata: bool | Unset = False,
 ) -> Response[ContractSpec | Error]:
     """Get a contract's parsed SEP-48 interface spec
 
      The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every
     callable function with its argument and return type tree. Returns 404 both for an untracked contract
-    and for a tracked contract whose spec has not been parsed yet.
+    and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response
+    carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
 
     Args:
         id (str):
+        metadata (bool | Unset):  Default: False.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -145,6 +165,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        metadata=metadata,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -156,15 +177,18 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    metadata: bool | Unset = False,
 ) -> ContractSpec | Error | None:
     """Get a contract's parsed SEP-48 interface spec
 
      The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every
     callable function with its argument and return type tree. Returns 404 both for an untracked contract
-    and for a tracked contract whose spec has not been parsed yet.
+    and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response
+    carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
 
     Args:
         id (str):
+        metadata (bool | Unset):  Default: False.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -178,5 +202,6 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            metadata=metadata,
         )
     ).parsed

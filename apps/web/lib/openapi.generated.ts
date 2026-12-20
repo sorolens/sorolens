@@ -3379,6 +3379,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "metadata",
+            in: "query",
+            required: false,
+            description:
+              "Return only the contract ID, Wasm hash and parse time; omit the spec tree.",
+            type: "string",
+            default: "false",
+          },
         ],
       },
     },
