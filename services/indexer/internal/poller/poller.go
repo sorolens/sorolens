@@ -618,7 +618,9 @@ func (p *Poller) indexContract(ctx, stop context.Context, contract Contract) err
 
 	latest, err := rpc.GetLatestLedger(ctx)
 	if err != nil {
-		p.metrics.RecordRpcError(network)
+		if p.metrics != nil {
+			p.metrics.RecordRpcError(network)
+		}
 		return fmt.Errorf("get latest ledger: %w", err)
 	}
 
@@ -698,8 +700,10 @@ func (p *Poller) indexForward(ctx context.Context, rpc RPCClient, contract Contr
 	// above, so these series always describe durable progress. The lag sample
 	// uses the batch's final ledger as the committed cursor, which is clamped
 	// at zero against the observed head.
-	p.metrics.AddEventsProcessed(network, len(events))
-	p.metrics.ObserveNetwork(network, latest, endLedger)
+	if p.metrics != nil {
+		p.metrics.AddEventsProcessed(network, len(events))
+		p.metrics.ObserveNetwork(network, latest, endLedger)
+	}
 
 	// Snapshot contract storage from getLedgerEntries (issue #503).
 	// Best-effort: a transient RPC error must not block event indexing.
@@ -944,7 +948,9 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 
 	result, err := rpc.GetEvents(ctx, startLedger, endLedger, filters)
 	if err != nil {
-		p.metrics.RecordRpcError(network)
+		if p.metrics != nil {
+			p.metrics.RecordRpcError(network)
+		}
 		return nil, nil, fmt.Errorf("get events [%d,%d]: %w", startLedger, endLedger, err)
 	}
 

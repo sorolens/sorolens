@@ -40,16 +40,16 @@ type Recorder struct {
 	// gauge recording when the indexer last completed a pass successfully.
 	// It carries no labels (in particular no contract ID) so the series stays
 	// bounded regardless of how many contracts are tracked.
-	lastSuccessfulPassTimestamp         *prometheus.Gauge
-	lastSuccessfulPass                 *prometheus.Gauge
-	lastSuccessTimestamp               *prometheus.Gauge
-	lastSuccess                        *prometheus.Gauge
-	lastSuccessfulPassTimestampSeconds *prometheus.Gauge
-	lastSuccessfulPassTime             *prometheus.Gauge
-	lastPassTimestamp                  *prometheus.Gauge
-	lastPassTime                       *prometheus.Gauge
-	lastSuccessfulPassUnix             *prometheus.Gauge
-	lastSuccessfulPassUnixTimestamp    *prometheus.Gauge
+	lastSuccessfulPassTimestamp         prometheus.Gauge
+	lastSuccessfulPass                 prometheus.Gauge
+	lastSuccessTimestamp               prometheus.Gauge
+	lastSuccess                        prometheus.Gauge
+	lastSuccessfulPassTimestampSeconds prometheus.Gauge
+	lastSuccessfulPassTime             prometheus.Gauge
+	lastPassTimestamp                  prometheus.Gauge
+	lastPassTime                       prometheus.Gauge
+	lastSuccessfulPassUnix             prometheus.Gauge
+	lastSuccessfulPassUnixTimestamp    prometheus.Gauge
 }
 
 // New returns a Recorder with all indexer collectors registered on a new
