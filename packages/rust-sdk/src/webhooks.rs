@@ -422,6 +422,33 @@ mod tests {
     }
 
     #[test]
+    fn verify_skips_malformed_v1_signatures_in_any_order() {
+        let timestamp = TIMESTAMP.to_string();
+        for malformed in ["abc", "zz", "aéa"] {
+            for signatures in [
+                format!("t={TIMESTAMP},v1={malformed},v1={SIGNATURE}"),
+                format!("t={TIMESTAMP},v1={SIGNATURE},v1={malformed}"),
+            ] {
+                assert_eq!(
+                    verify(SECRET, &signatures, &timestamp, BODY, TIMESTAMP, 0),
+                    Ok(())
+                );
+            }
+            assert_eq!(
+                verify(
+                    SECRET,
+                    &signature_header(TIMESTAMP, malformed),
+                    &timestamp,
+                    BODY,
+                    TIMESTAMP,
+                    0
+                ),
+                Err(WebhookError::SignatureMismatch)
+            );
+        }
+    }
+
+    #[test]
     fn verify_rejects_malformed_headers() {
         let valid = sign(SECRET, TIMESTAMP, BODY);
         let cases = [
