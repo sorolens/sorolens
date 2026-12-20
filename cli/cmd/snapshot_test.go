@@ -176,3 +176,109 @@ func TestSnapshotHelp(t *testing.T) {
 		t.Errorf("output missing --ledger flag description: %s", out)
 	}
 }
+
+const snapshotSummaryContractID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+// newSnapshotSummaryServer serves a fixed current snapshot export whose rows
+// are easy to spot if they leak into summary output.
+func newSnapshotSummaryServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/contracts/"+snapshotSummaryContractID+"/snapshot.json" {
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"schema_version": 1,
+			"contract_id": "` + snapshotSummaryContractID + `",
+			"network": "testnet",
+			"ledger": 54321,
+			"storage": [
+				{"key_xdr": "KEYXDR1=", "durability": "persistent", "live_until_ledger": 30000},
+				{"key_xdr": "KEYXDR2=", "durability": "persistent", "live_until_ledger": 30001}
+			],
+			"events": [{"id": "evt-9", "ledger": 54000}],
+			"summary": {
+				"storage_count": 2,
+				"event_count": 1,
+				"first_tracked_ledger": 1000,
+				"last_event_id": "evt-9",
+				"last_event_ledger": 54000,
+				"storage_truncated": true
+			}
+		}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func runSnapshotArgs(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	rootCmd.SetArgs(append([]string{"snapshot", snapshotSummaryContractID, "--no-color"}, args...))
+	return captureOutput(t, rootCmd.Execute)
+}
+
+func TestSnapshotSummaryShowsCountsWithoutRows(t *testing.T) {
+	srv := newSnapshotSummaryServer(t)
+	out, err := runSnapshotArgs(t, "--summary", "--api-url", srv.URL)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	// Collapse column padding so the assertions pin label and value together.
+	got := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{"54321", "Storage Entries 2 (truncated)", "Recent Events 1", "evt-9 (ledger 54000)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary missing %q, got:\n%s", want, out)
+		}
+	}
+	for _, row := range []string{"KEYXDR", "Key Hash", "persistent"} {
+		if strings.Contains(out, row) {
+			t.Errorf("summary leaked row data %q, got:\n%s", row, out)
+		}
+	}
+}
+
+func TestSnapshotSummaryJSONOmitsRows(t *testing.T) {
+	srv := newSnapshotSummaryServer(t)
+	out, err := runSnapshotArgs(t, "--summary", "--json", "--api-url", srv.URL)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("invalid json output: %v\nOutput: %s", err, out)
+	}
+	summary, ok := doc["summary"].(map[string]any)
+	if !ok || summary["storage_count"] != float64(2) || summary["event_count"] != float64(1) {
+		t.Errorf("unexpected summary: %v", doc["summary"])
+	}
+	for _, key := range []string{"storage", "events"} {
+		if _, ok := doc[key]; ok {
+			t.Errorf("summary JSON must not contain %q", key)
+		}
+	}
+}
+
+func TestSnapshotSummaryRejectsLedger(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL)
+	}))
+	defer srv.Close()
+	_, err := runSnapshotArgs(t, "--summary", "--ledger", "123", "--api-url", srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "summary") || !strings.Contains(err.Error(), "ledger") {
+		t.Fatalf("expected a --summary/--ledger conflict error, got %v", err)
+	}
+}
+
+func TestSnapshotWithoutSummaryStillPrintsRows(t *testing.T) {
+	srv := newSnapshotSummaryServer(t)
+	out, err := runSnapshotArgs(t, "--api-url", srv.URL)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if !strings.Contains(out, "Key Hash") || strings.Count(out, "persistent") != 2 {
+		t.Errorf("full snapshot output lost its storage rows, got:\n%s", out)
+	}
+}
