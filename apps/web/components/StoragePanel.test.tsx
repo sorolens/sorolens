@@ -179,41 +179,21 @@ describe("StoragePanel", () => {
   });
 });
 
-/** Last column (age) of the first body row. */
-function renderedAge(): string {
-  const row = screen.getAllByRole("row")[1];
-  const cells = row.querySelectorAll("td");
-  return cells[cells.length - 1]?.textContent ?? "";
-}
-
 describe("StoragePanel age column", () => {
-  it("shows a dash when no sync ledger is available", () => {
-    renderPanel([entry({ last_modified_ledger: 900 })], { currentLedger: 0 });
+  it.each([
+    { currentLedger: 0, modified: 900, expected: "-" },
+    { currentLedger: 1000, modified: null, expected: "-" },
+    { currentLedger: 1000, modified: 1200, expected: "-" },
+    { currentLedger: 1000, modified: 1000, expected: "0" },
+    { currentLedger: 2500, modified: 900, expected: (1600).toLocaleString() },
+  ])(
+    "shows $expected for ledger $modified at sync ledger $currentLedger",
+    ({ currentLedger, modified, expected }) => {
+      renderPanel([entry({ last_modified_ledger: modified })], { currentLedger });
 
-    expect(renderedAge()).toBe("-");
-  });
-
-  it("shows a dash when the entry is newer than the sync ledger", () => {
-    renderPanel([entry({ last_modified_ledger: 1200 })], {
-      currentLedger: 1000,
-    });
-
-    expect(renderedAge()).toBe("-");
-  });
-
-  it("shows zero when the entry was modified at the sync ledger", () => {
-    renderPanel([entry({ last_modified_ledger: 1000 })], {
-      currentLedger: 1000,
-    });
-
-    expect(renderedAge()).toBe("0");
-  });
-
-  it("shows the positive age when the sync ledger is ahead", () => {
-    renderPanel([entry({ last_modified_ledger: 900 })], {
-      currentLedger: 1000,
-    });
-
-    expect(renderedAge()).toBe((100).toLocaleString());
-  });
+      const row = screen.getAllByRole("row")[1];
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[cells.length - 1].textContent).toBe(expected);
+    }
+  );
 });

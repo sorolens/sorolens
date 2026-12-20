@@ -38,10 +38,6 @@ function getUrgency(ledgersUntilExpiry: number | null): {
 
 const severityOrder = { danger: 0, warning: 1, safe: 2 };
 
-/**
- * Age of an entry in ledgers, or "-" when the reference ledger is missing or
- * inconsistent (no sync yet, or the entry was modified after the last sync).
- */
 function formatAge(
   currentLedger: number,
   lastModifiedLedger: number | null
