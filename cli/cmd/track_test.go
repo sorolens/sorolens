@@ -80,7 +80,18 @@ func TestTrackCommandErrorNon2xx(t *testing.T) {
 	_, err := captureOutput(t, func() error {
 		return rootCmd.Execute()
 	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "NOT_FOUND")
+	assert.Contains(t, err.Error(), "contract not found")
+}
+
+func TestTrackCommandPresetErrorIncludesHint(t *testing.T) {
+	oldPreset := trackPreset
+	trackPreset = "bogus"
+	t.Cleanup(func() { trackPreset = oldPreset })
+
+	err := runTrack(trackCmd, []string{"CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown preset type "bogus"`)
+	assert.Contains(t, err.Error(), "track --help for available presets")
 }
