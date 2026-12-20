@@ -97,9 +97,7 @@ describe("CopySnippet clipboard fallback", () => {
 
     fireEvent.click(copyButton());
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(
-      screen.getByLabelText(/copy it manually/i)
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/copy it manually/i)).toBeInTheDocument();
 
     fireEvent.click(copyButton());
 

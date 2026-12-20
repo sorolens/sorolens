@@ -68,9 +68,7 @@ describe("ContractWatchdogPanel last healthy check", () => {
 
     const time = await screen.findByRole("time");
     expect(time).toHaveAttribute("dateTime", "2026-12-20T10:00:00Z");
-    expect(
-      screen.getByText(/\(2h ago\)/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/\(2h ago\)/)).toBeInTheDocument();
   });
 
   it("handles unsorted checks by picking the newest healthy sample", async () => {

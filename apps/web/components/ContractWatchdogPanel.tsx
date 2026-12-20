@@ -56,9 +56,7 @@ export function ContractWatchdogPanel({ contractId }: Props) {
   }, [contractId]);
 
   const lastHealthy = history ? mostRecentHealthy(history) : null;
-  const lastHealthyTime = lastHealthy
-    ? Date.parse(lastHealthy.timestamp)
-    : NaN;
+  const lastHealthyTime = lastHealthy ? Date.parse(lastHealthy.timestamp) : NaN;
 
   return (
     <div data-testid="contract-watchdog-panel" className="space-y-6">
