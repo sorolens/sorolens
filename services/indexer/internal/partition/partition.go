@@ -35,17 +35,15 @@ func EnsureNextMonthPartition(ctx context.Context, store Store) error {
 // pass maintains. Zero times are ignored.
 func EnsureForTimes(ctx context.Context, store Store, times []time.Time) error {
 	seen := make(map[[2]int]struct{})
-	months := make([][2]int, 0, len(times))
 	for _, t := range times {
 		if t.IsZero() {
 			continue
 		}
 		utc := t.UTC()
-		key := [2]int{utc.Year(), int(utc.Month())}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
+		seen[[2]int{utc.Year(), int(utc.Month())}] = struct{}{}
+	}
+	months := make([][2]int, 0, len(seen))
+	for key := range seen {
 		months = append(months, key)
 	}
 	sort.Slice(months, func(i, j int) bool {

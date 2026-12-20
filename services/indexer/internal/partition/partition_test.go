@@ -3,6 +3,7 @@ package partition
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,23 +144,20 @@ func TestEnsureForTimesCreatesMonthsInChronologicalOrder(t *testing.T) {
 		time.Date(2025, time.March, 15, 0, 0, 0, 0, time.UTC),
 		time.Date(2024, time.December, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2025, time.March, 2, 0, 0, 0, 0, time.UTC),
+		time.Date(2025, time.February, 1, 0, 30, 0, 0, time.FixedZone("UTC+1", 3600)),
 		time.Time{},
 	}
-	reversed := []time.Time{times[3], times[2], times[1], times[0]}
-	want := []partitionCall{{2024, 12}, {2025, 3}}
+	reversed := slices.Clone(times)
+	slices.Reverse(reversed)
+	want := []partitionCall{{2024, 12}, {2025, 1}, {2025, 3}}
 
 	for _, batch := range [][]time.Time{times, reversed} {
 		mock := &mockPartitionStore{}
 		if err := EnsureForTimes(ctx, mock, batch); err != nil {
 			t.Fatalf("EnsureForTimes error: %v", err)
 		}
-		if len(mock.calls) != len(want) {
+		if !slices.Equal(mock.calls, want) {
 			t.Fatalf("calls = %v, want %v", mock.calls, want)
-		}
-		for i := range want {
-			if mock.calls[i] != want[i] {
-				t.Errorf("calls[%d] = %v, want %v", i, mock.calls[i], want[i])
-			}
 		}
 	}
 }
