@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// setBuildMetadata overrides the injected build metadata for one test.
 func setBuildMetadata(t *testing.T, version, gitSHA, builtAt string) {
 	t.Helper()
 	oldVersion, oldSHA, oldBuiltAt := Version, GitSHA, BuiltAt
@@ -16,10 +15,12 @@ func setBuildMetadata(t *testing.T, version, gitSHA, builtAt string) {
 
 func runVersion(t *testing.T, args ...string) string {
 	t.Helper()
-	rootCmd.SetArgs(args)
-	out, err := captureOutput(t, func() error {
-		return rootCmd.Execute()
-	})
+	useTempHome(t)
+	t.Setenv("SOROLENS_OUTPUT", "")
+	t.Setenv("SOROLENS_OUTPUT_FORMAT", "")
+	rootCmd.SetArgs(append([]string{"version"}, args...))
+	t.Cleanup(func() { rootCmd.SetArgs(nil) })
+	out, err := captureOutput(t, rootCmd.Execute)
 	if err != nil {
 		t.Fatalf("version command: %v", err)
 	}
@@ -29,7 +30,7 @@ func runVersion(t *testing.T, args ...string) string {
 func TestVersionCommandBannerUnchanged(t *testing.T) {
 	setBuildMetadata(t, "v1.2.3", "abc1234", "2026-01-02T15:04:05Z")
 
-	out := runVersion(t, "version")
+	out := runVersion(t)
 	if got, want := strings.TrimSpace(out), "sorolens v1.2.3"; got != want {
 		t.Errorf("version banner: got %q, want %q", got, want)
 	}
@@ -38,10 +39,10 @@ func TestVersionCommandBannerUnchanged(t *testing.T) {
 func TestVersionCommandJSON(t *testing.T) {
 	setBuildMetadata(t, "v1.2.3", "abc1234", "2026-01-02T15:04:05Z")
 
-	out := runVersion(t, "version", "--json")
+	out := runVersion(t, "--json")
 
 	var got versionInfo
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("invalid json output: %v\nOutput: %s", err, out)
 	}
 	want := versionInfo{Version: "v1.2.3", GitSHA: "abc1234", BuiltAt: "2026-01-02T15:04:05Z"}
@@ -50,13 +51,25 @@ func TestVersionCommandJSON(t *testing.T) {
 	}
 }
 
-func TestVersionCommandJSONWithoutMetadata(t *testing.T) {
-	setBuildMetadata(t, "", "", "")
+func TestVersionCommandQuery(t *testing.T) {
+	setBuildMetadata(t, "v1.2.3", "abc1234", "")
 
-	out := runVersion(t, "version", "--json")
+	out := runVersion(t, "--output", "jsonl", "--query", ".git_sha")
+	if got := strings.TrimSpace(out); got != `"abc1234"` {
+		t.Errorf("git_sha query returned %q", got)
+	}
+}
+
+func TestVersionCommandJSONWithoutMetadata(t *testing.T) {
+	setBuildMetadata(t, "", "", "  ")
+
+	if got := strings.TrimSpace(runVersion(t)); got != "sorolens dev" {
+		t.Errorf("version banner: got %q, want sorolens dev", got)
+	}
+	out := runVersion(t, "--json")
 
 	var got map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("invalid json output: %v\nOutput: %s", err, out)
 	}
 	for _, key := range []string{"version", "git_sha", "built_at"} {
