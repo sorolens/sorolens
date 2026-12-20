@@ -4879,6 +4879,9 @@ paths:
         Returns the invocation, all events, and cross-contract call trace for a
         transaction in a single response. Any component not yet indexed is omitted;
         a 404 is returned only when no data at all exists for the hash.
+        With `summary=true` the response carries `tx_hash`, `ledger`, `status`,
+        `network` and the `summary` counts, and omits `invocation`, `events` and
+        `trace`.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
@@ -4889,6 +4892,13 @@ paths:
             type: string
             pattern: "^[0-9a-f]{64}$"
           description: 64-character lowercase hex transaction hash.
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
       responses:
         "200":
           description: Transaction detail
@@ -4915,6 +4925,19 @@ paths:
                       $ref: "#/components/schemas/Event"
                   trace:
                     type: object
+                  summary:
+                    type: object
+                    description: Present only with `summary=true`.
+                    required: [event_count, invocation_count, call_count]
+                    properties:
+                      event_count:
+                        type: integer
+                      invocation_count:
+                        type: integer
+                        description: 1 when the transaction's invocation is indexed, else 0.
+                      call_count:
+                        type: integer
+                        description: Cross-contract call edges, the same as `trace.edge_count`.
         "400":
           $ref: "#/components/responses/InvalidInput"
         "404":
@@ -4937,6 +4960,13 @@ paths:
           schema:
             type: string
             pattern: "^[0-9a-f]{64}$"
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
       responses:
         "200":
           description: Transaction detail
