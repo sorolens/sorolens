@@ -7,14 +7,21 @@ tracks contracts from the toolbar popup without copy-pasting into the dashboard.
 One codebase, two targets: Chrome (MV3 service worker) and Firefox (MV3 event
 page).
 
+> **Extraction proposal:** the proposed `sorolens-extension` repository map,
+> contributor handoff and rollback plan are in
+> [`MIGRATION.md`](MIGRATION.md). It is a proposal only — no files have moved
+> and `extension/` here remains the source of truth.
+
 ```
 extension/
 ├── manifest.json                 Chrome MV3 manifest (load-unpacked entry point)
 ├── manifest.firefox.json         Firefox MV3 manifest (same code, gecko settings)
 ├── package.json                  scripts + metadata only, zero dependencies
+├── MIGRATION.md                  proposed extraction guide (PENDING destinations)
 ├── scripts/
 │   ├── build.mjs                 copies src/ + the right manifest into dist/<target>
 │   ├── package.mjs               builds both targets and emits store-ready zips
+│   ├── smoke-isolated.mjs        offline isolated build check for both targets
 │   └── check.mjs                 node --check every module + validate both manifests
 ├── tools/
 │   └── generate-icons.py         renders src/icons/*.png from the web app's logo geometry
@@ -33,7 +40,7 @@ extension/
 │   ├── popup/                    popup.html / popup.js / popup.css
 │   ├── options/                  options.html / options.js / options.css
 │   └── icons/                    generated PNG icons
-└── tests/                        node:test suites (fixtures.mjs + 4 test files)
+└── tests/                        node:test suites (fixtures.mjs + 10 test files)
 ```
 
 ## Install (no build step)
@@ -119,6 +126,7 @@ cd extension
 
 node scripts/check.mjs      # node --check on every module + manifest validation
 node --test "tests/*.test.mjs"   # unit tests (node:test, no dependencies)
+node scripts/smoke-isolated.mjs  # offline isolated build check for both targets
 node scripts/build.mjs chrome    # dist/chrome/  (load unpacked from there)
 node scripts/build.mjs firefox   # dist/firefox/
 node scripts/package.mjs         # both zips (needs the `zip` command)
