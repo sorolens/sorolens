@@ -2,13 +2,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/sorolens/sorolens/cli/internal/client"
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,19 +54,15 @@ func TestTrackCommand_Args(t *testing.T) {
 	assert.Equal(t, "Register a contract for tracking", trackCmd.Short)
 }
 
-// Ensure the root command can be initialized without errors.
 func TestRootCommand_WithTrack(t *testing.T) {
-	// This test ensures that trackCmd can be added to rootCmd without issues.
-	// We create a fresh root command and add track to it.
-	root := &cobra.Command{Use: "test"}
-	root.AddCommand(trackCmd)
-
-	assert.Len(t, root.Commands(), 1)
-	assert.Equal(t, trackCmd, root.Commands()[0])
+	command, _, err := rootCmd.Find([]string{"track"})
+	require.NoError(t, err)
+	assert.Same(t, trackCmd, command)
+	assert.Same(t, rootCmd, trackCmd.Parent())
 }
 
-func TestTrackCommandErrorNon2xx(t *testing.T) {
-	contractID := "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+func trackErrorServer(t *testing.T) string {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
@@ -76,9 +73,15 @@ func TestTrackCommandErrorNon2xx(t *testing.T) {
 			},
 		})
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
 
-	rootCmd.SetArgs([]string{"track", contractID, "--api-url", srv.URL, "--no-color"})
+func TestTrackCommandErrorNon2xx(t *testing.T) {
+	useTempHome(t)
+	t.Setenv("SOROLENS_API_KEY", "")
+	contractID := "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	rootCmd.SetArgs([]string{"track", contractID, "--api-url", trackErrorServer(t), "--output", "table"})
 	_, err := captureOutput(t, func() error {
 		return rootCmd.Execute()
 	})
@@ -88,23 +91,31 @@ func TestTrackCommandErrorNon2xx(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, apiErr.Status)
 }
 
-func TestTrackCommandPresetErrorIncludesHint(t *testing.T) {
-	oldPreset := trackPreset
-	trackPreset = "bogus"
-	t.Cleanup(func() { trackPreset = oldPreset })
+func TestTrackCommandErrorOutput(t *testing.T) {
+	if os.Getenv("SOROLENS_TEST_TRACK_CLI") == "1" {
+		os.Args = append([]string{"sorolens"}, flag.Args()...)
+		Execute()
+		return
+	}
 
-	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
-	require.NoError(t, err)
-	defer stderr.Close()
-	original := os.Stderr
-	os.Stderr = stderr
-	defer func() { os.Stderr = original }()
+	useTempHome(t)
+	t.Setenv("SOROLENS_API_KEY", "")
+	server := trackErrorServer(t)
+	check := func(want string, args ...string) {
+		t.Helper()
+		base := []string{
+			"-test.run=^TestTrackCommandErrorOutput$", "--", "track",
+			"CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "--api-url", server, "--output", "table",
+		}
+		cmd := exec.Command(os.Args[0], append(base, args...)...)
+		cmd.Env = append(os.Environ(), "SOROLENS_TEST_TRACK_CLI=1")
+		_, err := cmd.Output()
+		var exit *exec.ExitError
+		require.ErrorAs(t, err, &exit)
+		require.Equal(t, 1, exit.ExitCode())
+		assert.Equal(t, want, string(exit.Stderr))
+	}
 
-	err = runTrack(trackCmd, []string{"CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown preset type "bogus"`)
-	assert.Contains(t, err.Error(), "track --help for available presets")
-	info, err := stderr.Stat()
-	require.NoError(t, err)
-	assert.Zero(t, info.Size(), "only Execute should print the error")
+	check("error: NOT_FOUND: contract not found\n")
+	check("error: unknown preset type \"bogus\"\nRun sorolens track --help for available presets.\n", "--preset", "bogus")
 }
