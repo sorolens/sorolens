@@ -250,6 +250,8 @@ test("listAlertsFlat sends the network only when one is selected", async () => {
   const cases = [
     { network: "mainnet", expected: "mainnet" },
     { network: "testnet", expected: "testnet" },
+    { network: "futurenet", expected: "futurenet" },
+    { network: "standalone", expected: "standalone" },
     { network: "", expected: null },
   ];
   for (const { network, expected } of cases) {
@@ -263,7 +265,6 @@ test("listAlertsFlat sends the network only when one is selected", async () => {
       assert.equal(fetchStub.calls.length, 1);
       const params = fetchStub.calls[0].url.searchParams;
       assert.equal(params.get("network"), expected);
-      // The other filters are unaffected by the network.
       assert.equal(params.get("flat"), "true");
       assert.equal(params.get("limit"), "5");
       assert.equal(params.get("cursor"), "page-2");

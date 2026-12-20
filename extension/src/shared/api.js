@@ -245,11 +245,6 @@ export class SorolensClient {
   }
 
   /**
-   * `GET /api/v1/alerts?flat=true` – the raw alert feed, newest first.
-   * Optionally scoped to one contract and to the configured network.
-   *
-   * Exposes the response cursor so callers can read past the first page.
-   *
    * @param {{ contractId?: string, limit?: number, cursor?: string }} [options]
    * @returns {Promise<{ alerts: Array<Record<string, any>>, nextCursor: string, next_cursor: string }>}
    */
@@ -258,9 +253,9 @@ export class SorolensClient {
       params: {
         flat: "true",
         limit: String(limit),
-        ...(this.network ? { network: this.network } : {}),
-        ...(cursor ? { cursor } : {}),
-        ...(contractId ? { contract_id: contractId } : {}),
+        network: this.network,
+        cursor,
+        contract_id: contractId,
       },
     });
     const alerts = (payload && payload.alerts) || [];
