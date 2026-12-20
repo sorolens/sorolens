@@ -6,8 +6,8 @@ export async function runCheck(options = {}) {
   const contractId = options.contractId ?? process.env.INPUT_CONTRACT_ID ?? process.env.CONTRACT_ID;
   const apiUrl = (options.apiUrl ?? process.env.INPUT_API_URL ?? process.env.API_URL ?? 'https://api.sorolens.xyz').replace(/\/+$/, '');
   const apiKey = options.apiKey ?? process.env.INPUT_API_KEY ?? process.env.API_KEY ?? '';
-  const minTtlLedgers = Number(options.minTtlLedgers ?? process.env.INPUT_MIN_TTL_LEDGERS ?? process.env.MIN_TTL_LEDGERS ?? 0);
-  const minHealthScore = Number(options.minHealthScore ?? process.env.INPUT_MIN_HEALTH_SCORE ?? process.env.MIN_HEALTH_SCORE ?? 0);
+  const rawMinTtlLedgers = options.minTtlLedgers ?? process.env.INPUT_MIN_TTL_LEDGERS ?? process.env.MIN_TTL_LEDGERS ?? 0;
+  const rawMinHealthScore = options.minHealthScore ?? process.env.INPUT_MIN_HEALTH_SCORE ?? process.env.MIN_HEALTH_SCORE ?? 0;
   const overrideRaw = options.currentLedger ?? process.env.INPUT_CURRENT_LEDGER ?? process.env.CURRENT_LEDGER;
   const hasOverride = overrideRaw !== undefined && overrideRaw !== null && String(overrideRaw).trim() !== '';
   const parseLedger = (value) => {
@@ -20,6 +20,27 @@ export async function runCheck(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const log = options.log ?? console.log;
   const errorLog = options.errorLog ?? console.error;
+
+  const parseMinTtlLedgers = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+      throw new Error('min-ttl-ledgers must be a nonnegative integer (finite non-negative integer; minTtlLedgers/MIN_TTL_LEDGERS)');
+    }
+    return n;
+  };
+  const parseMinHealthScore = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+      throw new Error('min-health-score must be a nonnegative integer between 0 and 100 (must not exceed 100; at most 100; minHealthScore/MIN_HEALTH_SCORE)');
+    }
+    if (n > 100) {
+      throw new Error('min-health-score must be a nonnegative integer between 0 and 100 (must not exceed 100; at most 100; minHealthScore/MIN_HEALTH_SCORE)');
+    }
+    return n;
+  };
+
+  const minTtlLedgers = parseMinTtlLedgers(rawMinTtlLedgers);
+  const minHealthScore = parseMinHealthScore(rawMinHealthScore);
 
   if (!contractId) {
     throw new Error('contract-id is required');
