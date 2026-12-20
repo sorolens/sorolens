@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class GetGroupFormat(StrEnum):
     CSV = "csv"
     JSON = "json"

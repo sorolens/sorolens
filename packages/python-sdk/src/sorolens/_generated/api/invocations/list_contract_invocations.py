@@ -1,21 +1,19 @@
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from ...client import AuthenticatedClient, Client
-from ...types import Response, UNSET
 from ... import errors
-
+from ...client import AuthenticatedClient, Client
 from ...models.error import Error
 from ...models.failure_category import FailureCategory
 from ...models.list_contract_invocations_network import ListContractInvocationsNetwork
-from ...models.list_contract_invocations_response_200 import ListContractInvocationsResponse200
+from ...models.list_contract_invocations_response_200 import (
+    ListContractInvocationsResponse200,
+)
 from ...models.list_contract_invocations_status import ListContractInvocationsStatus
-from ...types import UNSET, Unset
-from typing import cast
-
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
@@ -29,11 +27,7 @@ def _get_kwargs(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     failure_category: FailureCategory | Unset = UNSET,
-
 ) -> dict[str, Any]:
-    
-
-    
 
     params: dict[str, Any] = {}
 
@@ -65,40 +59,34 @@ def _get_kwargs(
 
     params["failure_category"] = json_failure_category
 
-
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
-
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/contracts/{id}/invocations".format(id=quote(str(id), safe=""),),
+        "url": "/api/v1/contracts/{id}/invocations".format(
+            id=quote(str(id), safe=""),
+        ),
         "params": params,
     }
-
 
     return _kwargs
 
 
-
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | ListContractInvocationsResponse200 | None:
+def _parse_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Error | ListContractInvocationsResponse200 | None:
     if response.status_code == 200:
         response_200 = ListContractInvocationsResponse200.from_dict(response.json())
-
-
 
         return response_200
 
     if response.status_code == 422:
         response_422 = Error.from_dict(response.json())
 
-
-
         return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
-
-
 
         return response_500
 
@@ -108,7 +96,9 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | ListContractInvocationsResponse200]:
+def _build_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Response[Error | ListContractInvocationsResponse200]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -129,9 +119,8 @@ def sync_detailed(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     failure_category: FailureCategory | Unset = UNSET,
-
 ) -> Response[Error | ListContractInvocationsResponse200]:
-    """ List contract invocations
+    """List contract invocations
 
     Args:
         id (str):
@@ -159,20 +148,18 @@ def sync_detailed(
 
     Returns:
         Response[Error | ListContractInvocationsResponse200]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-cursor=cursor,
-limit=limit,
-network=network,
-status=status,
-function_name=function_name,
-from_=from_,
-to=to,
-failure_category=failure_category,
-
+        cursor=cursor,
+        limit=limit,
+        network=network,
+        status=status,
+        function_name=function_name,
+        from_=from_,
+        to=to,
+        failure_category=failure_category,
     )
 
     response = client.get_httpx_client().request(
@@ -180,6 +167,7 @@ failure_category=failure_category,
     )
 
     return _build_response(client=client, response=response)
+
 
 def sync(
     id: str,
@@ -193,9 +181,8 @@ def sync(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     failure_category: FailureCategory | Unset = UNSET,
-
 ) -> Error | ListContractInvocationsResponse200 | None:
-    """ List contract invocations
+    """List contract invocations
 
     Args:
         id (str):
@@ -223,22 +210,21 @@ def sync(
 
     Returns:
         Error | ListContractInvocationsResponse200
-     """
-
+    """
 
     return sync_detailed(
         id=id,
-client=client,
-cursor=cursor,
-limit=limit,
-network=network,
-status=status,
-function_name=function_name,
-from_=from_,
-to=to,
-failure_category=failure_category,
-
+        client=client,
+        cursor=cursor,
+        limit=limit,
+        network=network,
+        status=status,
+        function_name=function_name,
+        from_=from_,
+        to=to,
+        failure_category=failure_category,
     ).parsed
+
 
 async def asyncio_detailed(
     id: str,
@@ -252,9 +238,8 @@ async def asyncio_detailed(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     failure_category: FailureCategory | Unset = UNSET,
-
 ) -> Response[Error | ListContractInvocationsResponse200]:
-    """ List contract invocations
+    """List contract invocations
 
     Args:
         id (str):
@@ -282,27 +267,24 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | ListContractInvocationsResponse200]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-cursor=cursor,
-limit=limit,
-network=network,
-status=status,
-function_name=function_name,
-from_=from_,
-to=to,
-failure_category=failure_category,
-
+        cursor=cursor,
+        limit=limit,
+        network=network,
+        status=status,
+        function_name=function_name,
+        from_=from_,
+        to=to,
+        failure_category=failure_category,
     )
 
-    response = await client.get_async_httpx_client().request(
-        **kwargs
-    )
+    response = await client.get_async_httpx_client().request(**kwargs)
 
     return _build_response(client=client, response=response)
+
 
 async def asyncio(
     id: str,
@@ -316,9 +298,8 @@ async def asyncio(
     from_: int | Unset = UNSET,
     to: int | Unset = UNSET,
     failure_category: FailureCategory | Unset = UNSET,
-
 ) -> Error | ListContractInvocationsResponse200 | None:
-    """ List contract invocations
+    """List contract invocations
 
     Args:
         id (str):
@@ -346,19 +327,19 @@ async def asyncio(
 
     Returns:
         Error | ListContractInvocationsResponse200
-     """
+    """
 
-
-    return (await asyncio_detailed(
-        id=id,
-client=client,
-cursor=cursor,
-limit=limit,
-network=network,
-status=status,
-function_name=function_name,
-from_=from_,
-to=to,
-failure_category=failure_category,
-
-    )).parsed
+    return (
+        await asyncio_detailed(
+            id=id,
+            client=client,
+            cursor=cursor,
+            limit=limit,
+            network=network,
+            status=status,
+            function_name=function_name,
+            from_=from_,
+            to=to,
+            failure_category=failure_category,
+        )
+    ).parsed

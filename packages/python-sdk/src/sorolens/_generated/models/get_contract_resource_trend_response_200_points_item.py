@@ -1,34 +1,25 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-
-
-
-
-
-
 T = TypeVar("T", bound="GetContractResourceTrendResponse200PointsItem")
-
 
 
 @_attrs_define
 class GetContractResourceTrendResponse200PointsItem:
-    """ 
-        Attributes:
-            date (str): UTC day, formatted YYYY-MM-DD.
-            avg_cpu_insn (float):
-            avg_mem_byte (float):
-            avg_fee (float):
-            count (int):
-     """
+    """
+    Attributes:
+        date (str): UTC day, formatted YYYY-MM-DD.
+        avg_cpu_insn (float):
+        avg_mem_byte (float):
+        avg_fee (float):
+        count (int):
+    """
 
     date: str
     avg_cpu_insn: float
@@ -36,10 +27,6 @@ class GetContractResourceTrendResponse200PointsItem:
     avg_fee: float
     count: int
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         date = self.date
@@ -52,20 +39,19 @@ class GetContractResourceTrendResponse200PointsItem:
 
         count = self.count
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "date": date,
-            "avg_cpu_insn": avg_cpu_insn,
-            "avg_mem_byte": avg_mem_byte,
-            "avg_fee": avg_fee,
-            "count": count,
-        })
+        field_dict.update(
+            {
+                "date": date,
+                "avg_cpu_insn": avg_cpu_insn,
+                "avg_mem_byte": avg_mem_byte,
+                "avg_fee": avg_fee,
+                "count": count,
+            }
+        )
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
@@ -87,7 +73,6 @@ class GetContractResourceTrendResponse200PointsItem:
             avg_fee=avg_fee,
             count=count,
         )
-
 
         get_contract_resource_trend_response_200_points_item.additional_properties = d
         return get_contract_resource_trend_response_200_points_item

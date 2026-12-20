@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class ListTokenTransfersResponse200TransfersItemTransferType(StrEnum):
     APPROVE = "approve"
     BURN = "burn"

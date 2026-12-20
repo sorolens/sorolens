@@ -1,29 +1,19 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-from typing import cast
-import datetime
-
-
-
-
-
-
 T = TypeVar("T", bound="ContractBackfill")
-
 
 
 @_attrs_define
 class ContractBackfill:
-    """ Progress of the new-contract backfill, returned by the contract detail endpoint once the indexer has started it.
+    """Progress of the new-contract backfill, returned by the contract detail endpoint once the indexer has started it.
     Ledgers are scanned from newest_ledger down to oldest_ledger, and a restarted indexer resumes at next_ledger.
 
         Attributes:
@@ -36,7 +26,7 @@ class ContractBackfill:
             started_at (datetime.datetime):
             updated_at (datetime.datetime):
             completed_at (datetime.datetime | None):
-     """
+    """
 
     oldest_ledger: int
     newest_ledger: int
@@ -48,10 +38,6 @@ class ContractBackfill:
     updated_at: datetime.datetime
     completed_at: datetime.datetime | None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         oldest_ledger = self.oldest_ledger
@@ -76,24 +62,23 @@ class ContractBackfill:
         else:
             completed_at = self.completed_at
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "oldest_ledger": oldest_ledger,
-            "newest_ledger": newest_ledger,
-            "next_ledger": next_ledger,
-            "ledgers_total": ledgers_total,
-            "ledgers_done": ledgers_done,
-            "percent": percent,
-            "started_at": started_at,
-            "updated_at": updated_at,
-            "completed_at": completed_at,
-        })
+        field_dict.update(
+            {
+                "oldest_ledger": oldest_ledger,
+                "newest_ledger": newest_ledger,
+                "next_ledger": next_ledger,
+                "ledgers_total": ledgers_total,
+                "ledgers_done": ledgers_done,
+                "percent": percent,
+                "started_at": started_at,
+                "updated_at": updated_at,
+                "completed_at": completed_at,
+            }
+        )
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
@@ -112,13 +97,7 @@ class ContractBackfill:
 
         started_at = datetime.datetime.fromisoformat(d.pop("started_at"))
 
-
-
-
         updated_at = datetime.datetime.fromisoformat(d.pop("updated_at"))
-
-
-
 
         def _parse_completed_at(data: object) -> datetime.datetime | None:
             if data is None:
@@ -128,15 +107,12 @@ class ContractBackfill:
                     raise TypeError()
                 completed_at_type_0 = datetime.datetime.fromisoformat(data)
 
-
-
                 return completed_at_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(datetime.datetime | None, data)
 
         completed_at = _parse_completed_at(d.pop("completed_at"))
-
 
         contract_backfill = cls(
             oldest_ledger=oldest_ledger,
@@ -149,7 +125,6 @@ class ContractBackfill:
             updated_at=updated_at,
             completed_at=completed_at,
         )
-
 
         contract_backfill.additional_properties = d
         return contract_backfill

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
@@ -9,27 +9,19 @@ from typing_extensions import Self
 
 from ..types import UNSET, Unset
 
-from ..types import UNSET, Unset
-
-
-
-
-
-
 T = TypeVar("T", bound="V2GlobalStats")
-
 
 
 @_attrs_define
 class V2GlobalStats:
-    """ 
-        Attributes:
-            tracked_contracts (int):
-            total_events (int):
-            total_invocations (int):
-            total_storage_entries (int):
-            approximate (bool | Unset): True when large table counts are estimated rather than exact.
-     """
+    """
+    Attributes:
+        tracked_contracts (int):
+        total_events (int):
+        total_invocations (int):
+        total_storage_entries (int):
+        approximate (bool | Unset): True when large table counts are estimated rather than exact.
+    """
 
     tracked_contracts: int
     total_events: int
@@ -37,10 +29,6 @@ class V2GlobalStats:
     total_storage_entries: int
     approximate: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         tracked_contracts = self.tracked_contracts
@@ -53,21 +41,20 @@ class V2GlobalStats:
 
         approximate = self.approximate
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "tracked_contracts": tracked_contracts,
-            "total_events": total_events,
-            "total_invocations": total_invocations,
-            "total_storage_entries": total_storage_entries,
-        })
+        field_dict.update(
+            {
+                "tracked_contracts": tracked_contracts,
+                "total_events": total_events,
+                "total_invocations": total_invocations,
+                "total_storage_entries": total_storage_entries,
+            }
+        )
         if approximate is not UNSET:
             field_dict["approximate"] = approximate
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
@@ -89,7 +76,6 @@ class V2GlobalStats:
             total_storage_entries=total_storage_entries,
             approximate=approximate,
         )
-
 
         v2_global_stats.additional_properties = d
         return v2_global_stats

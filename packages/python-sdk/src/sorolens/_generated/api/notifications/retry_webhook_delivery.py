@@ -1,74 +1,58 @@
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from ...client import AuthenticatedClient, Client
-from ...types import Response, UNSET
 from ... import errors
-
+from ...client import AuthenticatedClient, Client
 from ...models.error import Error
 from ...models.role_error import RoleError
 from ...models.webhook_delivery import WebhookDelivery
-from typing import cast
-
+from ...types import Response
 
 
 def _get_kwargs(
     id: str,
     delivery_id: str,
-
 ) -> dict[str, Any]:
-    
-
-    
-
-    
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/v1/watchdog/subscriptions/{id}/deliveries/{delivery_id}/retry".format(id=quote(str(id), safe=""),delivery_id=quote(str(delivery_id), safe=""),),
+        "url": "/api/v1/watchdog/subscriptions/{id}/deliveries/{delivery_id}/retry".format(
+            id=quote(str(id), safe=""),
+            delivery_id=quote(str(delivery_id), safe=""),
+        ),
     }
-
 
     return _kwargs
 
 
-
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | RoleError | WebhookDelivery | None:
+def _parse_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Error | RoleError | WebhookDelivery | None:
     if response.status_code == 202:
         response_202 = WebhookDelivery.from_dict(response.json())
-
-
 
         return response_202
 
     if response.status_code == 401:
         response_401 = Error.from_dict(response.json())
 
-
-
         return response_401
 
     if response.status_code == 403:
         response_403 = RoleError.from_dict(response.json())
-
-
 
         return response_403
 
     if response.status_code == 404:
         response_404 = Error.from_dict(response.json())
 
-
-
         return response_404
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
-
-
 
         return response_500
 
@@ -78,7 +62,9 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | RoleError | WebhookDelivery]:
+def _build_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Response[Error | RoleError | WebhookDelivery]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -92,9 +78,8 @@ def sync_detailed(
     delivery_id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Response[Error | RoleError | WebhookDelivery]:
-    """ Manually retry a failed webhook delivery
+    """Manually retry a failed webhook delivery
 
      Marks a failed delivery for immediate retry by resetting its
     next_retry_at to now and incrementing the attempt counter.
@@ -110,13 +95,11 @@ def sync_detailed(
 
     Returns:
         Response[Error | RoleError | WebhookDelivery]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-delivery_id=delivery_id,
-
+        delivery_id=delivery_id,
     )
 
     response = client.get_httpx_client().request(
@@ -125,14 +108,14 @@ delivery_id=delivery_id,
 
     return _build_response(client=client, response=response)
 
+
 def sync(
     id: str,
     delivery_id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Error | RoleError | WebhookDelivery | None:
-    """ Manually retry a failed webhook delivery
+    """Manually retry a failed webhook delivery
 
      Marks a failed delivery for immediate retry by resetting its
     next_retry_at to now and incrementing the attempt counter.
@@ -148,24 +131,22 @@ def sync(
 
     Returns:
         Error | RoleError | WebhookDelivery
-     """
-
+    """
 
     return sync_detailed(
         id=id,
-delivery_id=delivery_id,
-client=client,
-
+        delivery_id=delivery_id,
+        client=client,
     ).parsed
+
 
 async def asyncio_detailed(
     id: str,
     delivery_id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Response[Error | RoleError | WebhookDelivery]:
-    """ Manually retry a failed webhook delivery
+    """Manually retry a failed webhook delivery
 
      Marks a failed delivery for immediate retry by resetting its
     next_retry_at to now and incrementing the attempt counter.
@@ -181,29 +162,25 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | RoleError | WebhookDelivery]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-delivery_id=delivery_id,
-
+        delivery_id=delivery_id,
     )
 
-    response = await client.get_async_httpx_client().request(
-        **kwargs
-    )
+    response = await client.get_async_httpx_client().request(**kwargs)
 
     return _build_response(client=client, response=response)
+
 
 async def asyncio(
     id: str,
     delivery_id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Error | RoleError | WebhookDelivery | None:
-    """ Manually retry a failed webhook delivery
+    """Manually retry a failed webhook delivery
 
      Marks a failed delivery for immediate retry by resetting its
     next_retry_at to now and incrementing the attempt counter.
@@ -219,12 +196,12 @@ async def asyncio(
 
     Returns:
         Error | RoleError | WebhookDelivery
-     """
+    """
 
-
-    return (await asyncio_detailed(
-        id=id,
-delivery_id=delivery_id,
-client=client,
-
-    )).parsed
+    return (
+        await asyncio_detailed(
+            id=id,
+            delivery_id=delivery_id,
+            client=client,
+        )
+    ).parsed

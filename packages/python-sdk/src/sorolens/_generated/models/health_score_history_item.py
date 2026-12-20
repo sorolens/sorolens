@@ -1,66 +1,48 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-from typing import cast
-import datetime
-
-
-
-
-
-
 T = TypeVar("T", bound="HealthScoreHistoryItem")
-
 
 
 @_attrs_define
 class HealthScoreHistoryItem:
-    """ 
-        Attributes:
-            computed_at (datetime.datetime):
-            score (int):
-     """
+    """
+    Attributes:
+        computed_at (datetime.datetime):
+        score (int):
+    """
 
     computed_at: datetime.datetime
     score: int
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         computed_at = self.computed_at.isoformat()
 
         score = self.score
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "computed_at": computed_at,
-            "score": score,
-        })
+        field_dict.update(
+            {
+                "computed_at": computed_at,
+                "score": score,
+            }
+        )
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         d = dict(src_dict)
         computed_at = datetime.datetime.fromisoformat(d.pop("computed_at"))
-
-
-
 
         score = d.pop("score")
 
@@ -68,7 +50,6 @@ class HealthScoreHistoryItem:
             computed_at=computed_at,
             score=score,
         )
-
 
         health_score_history_item.additional_properties = d
         return health_score_history_item

@@ -1,56 +1,42 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-
-
-
-
-
-
 T = TypeVar("T", bound="TestIntegrationResponse502")
-
 
 
 @_attrs_define
 class TestIntegrationResponse502:
-    """ 
-        Attributes:
-            ok (bool):
-            error (str):
-     """
+    """
+    Attributes:
+        ok (bool):
+        error (str):
+    """
 
     ok: bool
     error: str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         ok = self.ok
 
         error = self.error
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "ok": ok,
-            "error": error,
-        })
+        field_dict.update(
+            {
+                "ok": ok,
+                "error": error,
+            }
+        )
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
@@ -63,7 +49,6 @@ class TestIntegrationResponse502:
             ok=ok,
             error=error,
         )
-
 
         test_integration_response_502.additional_properties = d
         return test_integration_response_502

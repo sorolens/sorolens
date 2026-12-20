@@ -1,19 +1,15 @@
+import datetime
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from ...client import AuthenticatedClient, Client
-from ...types import Response, UNSET
 from ... import errors
-
+from ...client import AuthenticatedClient, Client
 from ...models.error import Error
 from ...models.health_score import HealthScore
-from ...types import UNSET, Unset
-from typing import cast
-import datetime
-
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
@@ -21,11 +17,7 @@ def _get_kwargs(
     *,
     history_limit: int | Unset = UNSET,
     history_since: datetime.datetime | Unset = UNSET,
-
 ) -> dict[str, Any]:
-    
-
-    
 
     params: dict[str, Any] = {}
 
@@ -36,47 +28,39 @@ def _get_kwargs(
         json_history_since = history_since.isoformat()
     params["history_since"] = json_history_since
 
-
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
-
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/contracts/{id}/health-score".format(id=quote(str(id), safe=""),),
+        "url": "/api/v1/contracts/{id}/health-score".format(
+            id=quote(str(id), safe=""),
+        ),
         "params": params,
     }
-
 
     return _kwargs
 
 
-
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | HealthScore | None:
+def _parse_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Error | HealthScore | None:
     if response.status_code == 200:
         response_200 = HealthScore.from_dict(response.json())
-
-
 
         return response_200
 
     if response.status_code == 404:
         response_404 = Error.from_dict(response.json())
 
-
-
         return response_404
 
     if response.status_code == 422:
         response_422 = Error.from_dict(response.json())
 
-
-
         return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
-
-
 
         return response_500
 
@@ -86,7 +70,9 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | HealthScore]:
+def _build_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Response[Error | HealthScore]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -101,9 +87,8 @@ def sync_detailed(
     client: AuthenticatedClient,
     history_limit: int | Unset = UNSET,
     history_since: datetime.datetime | Unset = UNSET,
-
 ) -> Response[Error | HealthScore]:
-    """ Get a contract's composite 0-100 health score
+    """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
@@ -116,14 +101,12 @@ def sync_detailed(
 
     Returns:
         Response[Error | HealthScore]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-history_limit=history_limit,
-history_since=history_since,
-
+        history_limit=history_limit,
+        history_since=history_since,
     )
 
     response = client.get_httpx_client().request(
@@ -132,15 +115,15 @@ history_since=history_since,
 
     return _build_response(client=client, response=response)
 
+
 def sync(
     id: str,
     *,
     client: AuthenticatedClient,
     history_limit: int | Unset = UNSET,
     history_since: datetime.datetime | Unset = UNSET,
-
 ) -> Error | HealthScore | None:
-    """ Get a contract's composite 0-100 health score
+    """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
@@ -153,16 +136,15 @@ def sync(
 
     Returns:
         Error | HealthScore
-     """
-
+    """
 
     return sync_detailed(
         id=id,
-client=client,
-history_limit=history_limit,
-history_since=history_since,
-
+        client=client,
+        history_limit=history_limit,
+        history_since=history_since,
     ).parsed
+
 
 async def asyncio_detailed(
     id: str,
@@ -170,9 +152,8 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     history_limit: int | Unset = UNSET,
     history_since: datetime.datetime | Unset = UNSET,
-
 ) -> Response[Error | HealthScore]:
-    """ Get a contract's composite 0-100 health score
+    """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
@@ -185,21 +166,18 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | HealthScore]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-history_limit=history_limit,
-history_since=history_since,
-
+        history_limit=history_limit,
+        history_since=history_since,
     )
 
-    response = await client.get_async_httpx_client().request(
-        **kwargs
-    )
+    response = await client.get_async_httpx_client().request(**kwargs)
 
     return _build_response(client=client, response=response)
+
 
 async def asyncio(
     id: str,
@@ -207,9 +185,8 @@ async def asyncio(
     client: AuthenticatedClient,
     history_limit: int | Unset = UNSET,
     history_since: datetime.datetime | Unset = UNSET,
-
 ) -> Error | HealthScore | None:
-    """ Get a contract's composite 0-100 health score
+    """Get a contract's composite 0-100 health score
 
     Args:
         id (str):
@@ -222,13 +199,13 @@ async def asyncio(
 
     Returns:
         Error | HealthScore
-     """
+    """
 
-
-    return (await asyncio_detailed(
-        id=id,
-client=client,
-history_limit=history_limit,
-history_since=history_since,
-
-    )).parsed
+    return (
+        await asyncio_detailed(
+            id=id,
+            client=client,
+            history_limit=history_limit,
+            history_since=history_since,
+        )
+    ).parsed

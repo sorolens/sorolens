@@ -1,46 +1,37 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
 from ..models.maintenance_window_recurrence import MaintenanceWindowRecurrence
 from ..models.maintenance_window_scope import MaintenanceWindowScope
 from ..types import UNSET, Unset
-from typing import cast
-import datetime
-
-
-
-
-
 
 T = TypeVar("T", bound="MaintenanceWindow")
 
 
-
 @_attrs_define
 class MaintenanceWindow:
-    """ 
-        Attributes:
-            id (int):
-            name (str):
-            scope (MaintenanceWindowScope):
-            start_time (datetime.datetime):
-            end_time (datetime.datetime):
-            timezone (str):
-            recurrence (MaintenanceWindowRecurrence):
-            suppress_notifications (bool):
-            target_id (str | Unset):
-            created_by (str | Unset):
-            created_at (datetime.datetime | Unset):
-            updated_at (datetime.datetime | Unset):
-     """
+    """
+    Attributes:
+        id (int):
+        name (str):
+        scope (MaintenanceWindowScope):
+        start_time (datetime.datetime):
+        end_time (datetime.datetime):
+        timezone (str):
+        recurrence (MaintenanceWindowRecurrence):
+        suppress_notifications (bool):
+        target_id (str | Unset):
+        created_by (str | Unset):
+        created_at (datetime.datetime | Unset):
+        updated_at (datetime.datetime | Unset):
+    """
 
     id: int
     name: str
@@ -55,10 +46,6 @@ class MaintenanceWindow:
     created_at: datetime.datetime | Unset = UNSET
     updated_at: datetime.datetime | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         id = self.id
@@ -89,19 +76,20 @@ class MaintenanceWindow:
         if not isinstance(self.updated_at, Unset):
             updated_at = self.updated_at.isoformat()
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "id": id,
-            "name": name,
-            "scope": scope,
-            "start_time": start_time,
-            "end_time": end_time,
-            "timezone": timezone,
-            "recurrence": recurrence,
-            "suppress_notifications": suppress_notifications,
-        })
+        field_dict.update(
+            {
+                "id": id,
+                "name": name,
+                "scope": scope,
+                "start_time": start_time,
+                "end_time": end_time,
+                "timezone": timezone,
+                "recurrence": recurrence,
+                "suppress_notifications": suppress_notifications,
+            }
+        )
         if target_id is not UNSET:
             field_dict["target_id"] = target_id
         if created_by is not UNSET:
@@ -113,8 +101,6 @@ class MaintenanceWindow:
 
         return field_dict
 
-
-
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         d = dict(src_dict)
@@ -124,25 +110,13 @@ class MaintenanceWindow:
 
         scope = MaintenanceWindowScope(d.pop("scope"))
 
-
-
-
         start_time = datetime.datetime.fromisoformat(d.pop("start_time"))
 
-
-
-
         end_time = datetime.datetime.fromisoformat(d.pop("end_time"))
-
-
-
 
         timezone = d.pop("timezone")
 
         recurrence = MaintenanceWindowRecurrence(d.pop("recurrence"))
-
-
-
 
         suppress_notifications = d.pop("suppress_notifications")
 
@@ -152,23 +126,17 @@ class MaintenanceWindow:
 
         _created_at = d.pop("created_at", UNSET)
         created_at: datetime.datetime | Unset
-        if isinstance(_created_at,  Unset):
+        if isinstance(_created_at, Unset):
             created_at = UNSET
         else:
             created_at = datetime.datetime.fromisoformat(_created_at)
 
-
-
-
         _updated_at = d.pop("updated_at", UNSET)
         updated_at: datetime.datetime | Unset
-        if isinstance(_updated_at,  Unset):
+        if isinstance(_updated_at, Unset):
             updated_at = UNSET
         else:
             updated_at = datetime.datetime.fromisoformat(_updated_at)
-
-
-
 
         maintenance_window = cls(
             id=id,
@@ -184,7 +152,6 @@ class MaintenanceWindow:
             created_at=created_at,
             updated_at=updated_at,
         )
-
 
         maintenance_window.additional_properties = d
         return maintenance_window

@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class CreateExportJobV2BodyType(StrEnum):
     EVENTS = "events"
     SNAPSHOT = "snapshot"

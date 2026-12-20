@@ -1,45 +1,32 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-from typing import cast
-
 if TYPE_CHECKING:
-  from ..models.escalation_step import EscalationStep
-
-
-
+    from ..models.escalation_step import EscalationStep
 
 
 T = TypeVar("T", bound="CreateEscalationPolicyRequest")
 
 
-
 @_attrs_define
 class CreateEscalationPolicyRequest:
-    """ 
-        Attributes:
-            name (str):
-            steps (list[EscalationStep]):
-     """
+    """
+    Attributes:
+        name (str):
+        steps (list[EscalationStep]):
+    """
 
     name: str
     steps: list[EscalationStep]
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
-
-
-
-
     def to_dict(self) -> dict[str, Any]:
-        from ..models.escalation_step import EscalationStep # noqa: PLC0415
         name = self.name
 
         steps = []
@@ -47,41 +34,35 @@ class CreateEscalationPolicyRequest:
             steps_item = steps_item_data.to_dict()
             steps.append(steps_item)
 
-
-
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "name": name,
-            "steps": steps,
-        })
+        field_dict.update(
+            {
+                "name": name,
+                "steps": steps,
+            }
+        )
 
         return field_dict
 
-
-
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        from ..models.escalation_step import EscalationStep # noqa: PLC0415
+        from ..models.escalation_step import EscalationStep
+
         d = dict(src_dict)
         name = d.pop("name")
 
         steps = []
         _steps = d.pop("steps")
-        for steps_item_data in (_steps):
+        for steps_item_data in _steps:
             steps_item = EscalationStep.from_dict(steps_item_data)
 
-
-
             steps.append(steps_item)
-
 
         create_escalation_policy_request = cls(
             name=name,
             steps=steps,
         )
-
 
         create_escalation_policy_request.additional_properties = d
         return create_escalation_policy_request

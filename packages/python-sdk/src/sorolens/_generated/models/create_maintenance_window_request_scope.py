@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class CreateMaintenanceWindowRequestScope(StrEnum):
     CONTRACT = "contract"
     GLOBAL = "global"

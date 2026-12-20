@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class GetApiV1LabelsScope(StrEnum):
     PUBLIC = "public"
     WORKSPACE = "workspace"

@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class CreatePushSubscriptionBodyFiltersSeverity(StrEnum):
     CRITICAL = "Critical"
     INFO = "Info"

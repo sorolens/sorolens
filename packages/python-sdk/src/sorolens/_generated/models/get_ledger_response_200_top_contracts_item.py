@@ -1,41 +1,28 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, BinaryIO, TextIO, TYPE_CHECKING, Generator
+from typing import Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
 
-from ..types import UNSET, Unset
-
-
-
-
-
-
-
 T = TypeVar("T", bound="GetLedgerResponse200TopContractsItem")
-
 
 
 @_attrs_define
 class GetLedgerResponse200TopContractsItem:
-    """ 
-        Attributes:
-            contract_id (str):
-            event_count (int):
-            invocation_count (int):
-     """
+    """
+    Attributes:
+        contract_id (str):
+        event_count (int):
+        invocation_count (int):
+    """
 
     contract_id: str
     event_count: int
     invocation_count: int
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
-
-
-
-
 
     def to_dict(self) -> dict[str, Any]:
         contract_id = self.contract_id
@@ -44,18 +31,17 @@ class GetLedgerResponse200TopContractsItem:
 
         invocation_count = self.invocation_count
 
-
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update({
-            "contract_id": contract_id,
-            "event_count": event_count,
-            "invocation_count": invocation_count,
-        })
+        field_dict.update(
+            {
+                "contract_id": contract_id,
+                "event_count": event_count,
+                "invocation_count": invocation_count,
+            }
+        )
 
         return field_dict
-
-
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
@@ -71,7 +57,6 @@ class GetLedgerResponse200TopContractsItem:
             event_count=event_count,
             invocation_count=invocation_count,
         )
-
 
         get_ledger_response_200_top_contracts_item.additional_properties = d
         return get_ledger_response_200_top_contracts_item

@@ -1,47 +1,38 @@
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from ...client import AuthenticatedClient, Client
-from ...types import Response, UNSET
 from ... import errors
-
+from ...client import AuthenticatedClient, Client
 from ...models.contract_version import ContractVersion
 from ...models.error import Error
-from typing import cast
-
+from ...types import Response
 
 
 def _get_kwargs(
     id: str,
-
 ) -> dict[str, Any]:
-    
-
-    
-
-    
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/api/v1/contracts/{id}/changelog".format(id=quote(str(id), safe=""),),
+        "url": "/api/v1/contracts/{id}/changelog".format(
+            id=quote(str(id), safe=""),
+        ),
     }
-
 
     return _kwargs
 
 
-
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Error | list[ContractVersion] | None:
+def _parse_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Error | list[ContractVersion] | None:
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
-        for response_200_item_data in (_response_200):
+        for response_200_item_data in _response_200:
             response_200_item = ContractVersion.from_dict(response_200_item_data)
-
-
 
             response_200.append(response_200_item)
 
@@ -50,14 +41,10 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
     if response.status_code == 404:
         response_404 = Error.from_dict(response.json())
 
-
-
         return response_404
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
-
-
 
         return response_500
 
@@ -67,7 +54,9 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Error | list[ContractVersion]]:
+def _build_response(
+    *, client: AuthenticatedClient | Client, response: httpx.Response
+) -> Response[Error | list[ContractVersion]]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -80,9 +69,8 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Response[Error | list[ContractVersion]]:
-    """ Get a contract's Wasm hash changelog
+    """Get a contract's Wasm hash changelog
 
      Every Wasm hash the contract has run, oldest first (issue #276). A
     tracked contract with no recorded versions returns an empty array.
@@ -96,12 +84,10 @@ def sync_detailed(
 
     Returns:
         Response[Error | list[ContractVersion]]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-
     )
 
     response = client.get_httpx_client().request(
@@ -110,13 +96,13 @@ def sync_detailed(
 
     return _build_response(client=client, response=response)
 
+
 def sync(
     id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Error | list[ContractVersion] | None:
-    """ Get a contract's Wasm hash changelog
+    """Get a contract's Wasm hash changelog
 
      Every Wasm hash the contract has run, oldest first (issue #276). A
     tracked contract with no recorded versions returns an empty array.
@@ -130,22 +116,20 @@ def sync(
 
     Returns:
         Error | list[ContractVersion]
-     """
-
+    """
 
     return sync_detailed(
         id=id,
-client=client,
-
+        client=client,
     ).parsed
+
 
 async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Response[Error | list[ContractVersion]]:
-    """ Get a contract's Wasm hash changelog
+    """Get a contract's Wasm hash changelog
 
      Every Wasm hash the contract has run, oldest first (issue #276). A
     tracked contract with no recorded versions returns an empty array.
@@ -159,27 +143,23 @@ async def asyncio_detailed(
 
     Returns:
         Response[Error | list[ContractVersion]]
-     """
-
+    """
 
     kwargs = _get_kwargs(
         id=id,
-
     )
 
-    response = await client.get_async_httpx_client().request(
-        **kwargs
-    )
+    response = await client.get_async_httpx_client().request(**kwargs)
 
     return _build_response(client=client, response=response)
+
 
 async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
-
 ) -> Error | list[ContractVersion] | None:
-    """ Get a contract's Wasm hash changelog
+    """Get a contract's Wasm hash changelog
 
      Every Wasm hash the contract has run, oldest first (issue #276). A
     tracked contract with no recorded versions returns an empty array.
@@ -193,11 +173,11 @@ async def asyncio(
 
     Returns:
         Error | list[ContractVersion]
-     """
+    """
 
-
-    return (await asyncio_detailed(
-        id=id,
-client=client,
-
-    )).parsed
+    return (
+        await asyncio_detailed(
+            id=id,
+            client=client,
+        )
+    ).parsed

@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class IntegrationId(StrEnum):
     DISCORD = "discord"
     SLACK = "slack"

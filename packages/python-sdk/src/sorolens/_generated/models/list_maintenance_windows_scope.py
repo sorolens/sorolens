@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class ListMaintenanceWindowsScope(StrEnum):
     CONTRACT = "contract"
     GLOBAL = "global"

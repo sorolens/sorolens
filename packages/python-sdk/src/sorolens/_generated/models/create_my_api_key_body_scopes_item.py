@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class CreateMyApiKeyBodyScopesItem(StrEnum):
     READCONTRACTS = "read:contracts"
     READWATCHDOG = "read:watchdog"
