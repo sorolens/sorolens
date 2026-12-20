@@ -11,6 +11,9 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.event import Event
+    from ..models.get_transaction_response_200_summary import (
+        GetTransactionResponse200Summary,
+    )
     from ..models.get_transaction_response_200_trace import (
         GetTransactionResponse200Trace,
     )
@@ -31,6 +34,7 @@ class GetTransactionResponse200:
         network (str | Unset):
         invocation (Invocation | Unset):
         trace (GetTransactionResponse200Trace | Unset):
+        summary (GetTransactionResponse200Summary | Unset): Present only with `summary=true`.
     """
 
     tx_hash: str
@@ -40,6 +44,7 @@ class GetTransactionResponse200:
     network: str | Unset = UNSET
     invocation: Invocation | Unset = UNSET
     trace: GetTransactionResponse200Trace | Unset = UNSET
+    summary: GetTransactionResponse200Summary | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,6 +69,10 @@ class GetTransactionResponse200:
         if not isinstance(self.trace, Unset):
             trace = self.trace.to_dict()
 
+        summary: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.summary, Unset):
+            summary = self.summary.to_dict()
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -81,12 +90,17 @@ class GetTransactionResponse200:
             field_dict["invocation"] = invocation
         if trace is not UNSET:
             field_dict["trace"] = trace
+        if summary is not UNSET:
+            field_dict["summary"] = summary
 
         return field_dict
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         from ..models.event import Event
+        from ..models.get_transaction_response_200_summary import (
+            GetTransactionResponse200Summary,
+        )
         from ..models.get_transaction_response_200_trace import (
             GetTransactionResponse200Trace,
         )
@@ -122,6 +136,13 @@ class GetTransactionResponse200:
         else:
             trace = GetTransactionResponse200Trace.from_dict(_trace)
 
+        _summary = d.pop("summary", UNSET)
+        summary: GetTransactionResponse200Summary | Unset
+        if isinstance(_summary, Unset):
+            summary = UNSET
+        else:
+            summary = GetTransactionResponse200Summary.from_dict(_summary)
+
         get_transaction_response_200 = cls(
             tx_hash=tx_hash,
             ledger=ledger,
@@ -130,6 +151,7 @@ class GetTransactionResponse200:
             network=network,
             invocation=invocation,
             trace=trace,
+            summary=summary,
         )
 
         get_transaction_response_200.additional_properties = d

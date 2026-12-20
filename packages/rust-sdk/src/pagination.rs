@@ -1,11 +1,16 @@
-//! Auto-pagination over the cursor-paged event and invocation endpoints.
+//! Auto-pagination over the cursor-paged event, invocation and storage
+//! endpoints.
 //!
 //! [`Client::contract_events_stream`](crate::Client::contract_events_stream)
 //! and [`Client::contract_invocations_stream`](crate::Client::contract_invocations_stream)
 //! return an async pager with an `async fn next`;
 //! [`BlockingClient::contract_events_iter`](crate::BlockingClient::contract_events_iter)
 //! and [`BlockingClient::contract_invocations_iter`](crate::BlockingClient::contract_invocations_iter)
-//! return a blocking [`Iterator`]. All four share the rules below:
+//! return a blocking [`Iterator`].
+//! [`Client::contract_storage_stream`](crate::Client::contract_storage_stream)
+//! and
+//! [`BlockingClient::contract_storage_iter`](crate::BlockingClient::contract_storage_iter)
+//! do the same for storage entries. All six share the rules below:
 //!
 //! * Pages are fetched lazily: the next request is sent only once every item
 //!   of the current page has been yielded.
@@ -22,7 +27,8 @@ use std::collections::{HashSet, VecDeque};
 use crate::error::Error;
 use crate::events::ListContractEventsParams;
 use crate::invocations::ListContractInvocationsParams;
-use crate::types::{Event, EventsPage, Invocation, InvocationsPage};
+use crate::storage::ListContractStorageParams;
+use crate::types::{Event, EventsPage, Invocation, InvocationsPage, StorageEntry, StoragePage};
 
 /// The largest page size the list endpoints accept (`docs/openapi.yaml`).
 pub const MAX_PAGE_SIZE: u32 = 200;
@@ -47,6 +53,13 @@ impl Page for InvocationsPage {
     }
 }
 
+impl Page for StoragePage {
+    type Item = StorageEntry;
+    fn into_parts(self) -> (Vec<StorageEntry>, String) {
+        (self.storage, self.next_cursor)
+    }
+}
+
 /// Query parameters that carry a cursor and a page size.
 pub(crate) trait PagedParams: Clone {
     fn cursor_mut(&mut self) -> &mut Option<String>;
@@ -63,6 +76,15 @@ impl PagedParams for ListContractEventsParams {
 }
 
 impl PagedParams for ListContractInvocationsParams {
+    fn cursor_mut(&mut self) -> &mut Option<String> {
+        &mut self.cursor
+    }
+    fn limit_mut(&mut self) -> &mut Option<u32> {
+        &mut self.limit
+    }
+}
+
+impl PagedParams for ListContractStorageParams {
     fn cursor_mut(&mut self) -> &mut Option<String> {
         &mut self.cursor
     }
@@ -251,6 +273,19 @@ async_pager! {
     "Streams every invocation of a contract, following cursors lazily."
 }
 
+async_pager! {
+    /// Async pager over every storage entry of a contract.
+    ///
+    /// Returned by `Client::contract_storage_stream`; call
+    /// [`next`](Self::next) in a `while let` loop.
+    ContractStorageStream,
+    StorageEntry,
+    ListContractStorageParams,
+    list_contract_storage,
+    contract_storage_stream,
+    "Streams every storage entry of a contract, following cursors lazily. The network, durability and status filters apply to every page."
+}
+
 macro_rules! blocking_iter {
     (
         $(#[$meta:meta])*
@@ -327,4 +362,16 @@ blocking_iter! {
     list_contract_invocations,
     contract_invocations_iter,
     "Iterates over every invocation of a contract, following cursors lazily."
+}
+
+blocking_iter! {
+    /// Blocking iterator over every storage entry of a contract.
+    ///
+    /// Returned by `BlockingClient::contract_storage_iter`.
+    ContractStorageIter,
+    StorageEntry,
+    ListContractStorageParams,
+    list_contract_storage,
+    contract_storage_iter,
+    "Iterates over every storage entry of a contract, following cursors lazily. The network, durability and status filters apply to every page."
 }

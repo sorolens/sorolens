@@ -167,12 +167,30 @@ func (c *Client) ListEvents(ctx context.Context, contractID string, opts ListEve
 	return out, err
 }
 
-// GetStorage fetches all storage entries for a contract (first page, limit 200).
+// GetStorage fetches all storage entries for a contract, following next_cursor
+// until the last page. It returns no entries if any page fails or the API
+// repeats a cursor, so a partial list is never mistaken for a complete one.
 func (c *Client) GetStorage(ctx context.Context, contractID string) ([]StorageEntry, error) {
-	path := "/api/v1/contracts/" + contractID + "/storage?limit=200"
-	var out StorageResponse
-	err := c.do(ctx, http.MethodGet, path, nil, &out)
-	return out.Storage, err
+	q := url.Values{}
+	q.Set("limit", "200")
+	seen := map[string]bool{}
+	var entries []StorageEntry
+	for page := 1; ; page++ {
+		var out StorageResponse
+		path := "/api/v1/contracts/" + contractID + "/storage?" + q.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+			return nil, fmt.Errorf("storage page %d: %w", page, err)
+		}
+		entries = append(entries, out.Storage...)
+		if out.NextCursor == "" {
+			return entries, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("storage page %d: API repeated cursor %q, stopping to avoid a loop", page, out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		q.Set("cursor", out.NextCursor)
+	}
 }
 
 // ListContracts fetches a paginated list of tracked contracts.

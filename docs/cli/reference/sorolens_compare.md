@@ -32,6 +32,7 @@ sorolens compare <contract-id>... [flags]
 
 ```
   -h, --help            help for compare
+      --markdown        Render the comparison as a portable Markdown table
       --width int       Table width in columns (0 detects the terminal, minimum 40)
       --window string   Window to compare over (24h, 7d or 30d) (default "24h")
 ```

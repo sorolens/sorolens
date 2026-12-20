@@ -19,8 +19,9 @@ import (
 const maxComparePerRequest = 4
 
 var (
-	compareWindow string
-	compareWidth  int
+	compareWindow   string
+	compareWidth    int
+	compareMarkdown bool
 )
 
 var compareCmd = &cobra.Command{
@@ -52,6 +53,7 @@ contract ID, an unreachable API) exit non-zero.`,
 func init() {
 	compareCmd.Flags().StringVar(&compareWindow, "window", "24h", "Window to compare over (24h, 7d or 30d)")
 	compareCmd.Flags().IntVar(&compareWidth, "width", 0, "Table width in columns (0 detects the terminal, minimum 40)")
+	compareCmd.Flags().BoolVar(&compareMarkdown, "markdown", false, "Render the comparison as a portable Markdown table")
 	rootCmd.AddCommand(compareCmd)
 }
 
@@ -96,6 +98,11 @@ func runCompare(cmd *cobra.Command, args []string) error {
 
 	if globalConfig.JSON || globalConfig.Output == "json" {
 		return format.PrintJSON(out)
+	}
+
+	if compareMarkdown {
+		fmt.Println(renderCompareMarkdown(out))
+		return nil
 	}
 
 	fmt.Println(renderCompare(out, resolveWidth(compareWidth)))
@@ -151,10 +158,7 @@ func fetchFailureRates(ctx context.Context, c *client.Client, ids []string, wind
 	return rates
 }
 
-// renderCompare builds the side-by-side table. Columns are contracts, rows are
-// metrics, and the sparkline row is sized to whatever space is left over so
-// narrow terminals still line up.
-func renderCompare(out compareOutput, width int) string {
+func buildCompareTable(out compareOutput, width int) ([]string, [][]string) {
 	headers := make([]string, 0, len(out.Contracts)+1)
 	headers = append(headers, "Metric")
 	for _, entry := range out.Contracts {
@@ -195,6 +199,53 @@ func renderCompare(out compareOutput, width int) string {
 			return format.Sparkline(counts, sparkWidth)
 		}),
 	}
+	return headers, rows
+}
+
+func escapeMarkdownCell(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// renderCompareMarkdown renders the comparison model as a portable GitHub-Flavored
+// Markdown table with an explicit window and escaped table delimiters.
+func renderCompareMarkdown(out compareOutput) string {
+	headers, rows := buildCompareTable(out, 80)
+
+	var b strings.Builder
+	window := out.Window
+	if window == "" {
+		window = "24h"
+	}
+	fmt.Fprintf(&b, "Comparison (window: %s)\n\n", window)
+
+	b.WriteString("|")
+	for _, h := range headers {
+		b.WriteString(" ")
+		b.WriteString(escapeMarkdownCell(h))
+		b.WriteString(" |")
+	}
+	b.WriteString("\n|")
+	for range headers {
+		b.WriteString(" --- |")
+	}
+	for _, row := range rows {
+		b.WriteString("\n|")
+		for _, cell := range row {
+			b.WriteString(" ")
+			b.WriteString(escapeMarkdownCell(cell))
+			b.WriteString(" |")
+		}
+	}
+	return b.String()
+}
+
+// renderCompare builds the side-by-side table. Columns are contracts, rows are
+// metrics, and the sparkline row is sized to whatever space is left over so
+// narrow terminals still line up.
+func renderCompare(out compareOutput, width int) string {
+	headers, rows := buildCompareTable(out, width)
 
 	return format.RenderTable(headers, rows)
 }
