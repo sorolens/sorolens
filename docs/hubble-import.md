@@ -83,6 +83,83 @@ as live indexing does.
 | `-hubble-dataset` | `HUBBLE_DATASET` | `crypto_stellar` | Dataset holding `history_contract_events`. |
 | `-hubble-max-bytes-billed` | `HUBBLE_MAX_BYTES_BILLED` | `10737418240` (10 GiB) | Most one query may scan. BigQuery refuses a larger query instead of running it. |
 
+## Handoff with the RPC backfill
+
+The import never overlaps the RPC backfill. Before it queries Hubble, the
+importer reads the contract's import target from the store
+(`services/indexer/internal/pgstore/backfill.go`): the contract's network and
+`RPCFloorLedger`, the oldest ledger the RPC backfill covers
+(`contract_backfills.oldest_ledger`), or `0` when the contract has no recorded
+backfill yet. The backfill itself is described in
+[New-contract backfill](indexer.md#new-contract-backfill).
+
+The requested range `-import-from` to `-import-to` is inclusive on both ends,
+and the importer clips it to end below the floor:
+
+- if `to_ledger >= RPCFloorLedger`, the archive range is shortened to
+  `RPCFloorLedger - 1`, so the last ledger Hubble imports is the one
+  immediately before the RPC backfill's oldest ledger; `clipped` is `true`.
+- if `from_ledger >= RPCFloorLedger`, nothing is imported: the whole range is
+  already covered by the RPC, and the run finishes with `skipped: true`.
+- the first ledger the RPC backfill and the live poller cover is
+  `RPCFloorLedger` itself; Hubble never touches it, so no ledger is indexed
+  twice.
+
+Batches are committed oldest first through the same idempotent inserts as live
+indexing (`CommitHistoryBatch`), so a failed batch keeps every batch before it
+and re-running the same request is safe: rows already stored are skipped.
+
+### Walkthrough: a range spanning the RPC floor
+
+Say the contract's backfill floor is ledger 42,000,000 — reported as
+`backfill.oldest_ledger` in `GET /api/v1/contracts/{id}` — and you request:
+
+```bash
+sorolens-indexer -mode=import \
+  -import-contract CCLV77FYLRJMBGTILTKVIM76SI6JY56H7KTT47HE26UF4F265UYRDSR4 \
+  -import-from 40000000 \
+  -import-to 45000000
+```
+
+The archive half is inclusive at both ends, so Hubble imports ledgers
+40,000,000 through 41,999,999 — the inclusive archive endpoint is
+`42,000,000 - 1`. The summary prints `"clipped":true,"to_ledger":41999999`:
+
+```json
+{"contract_id":"CCLV…","network":"mainnet","from_ledger":40000000,"to_ledger":41999999,"clipped":true,"batches":27,"events":3412,"parked":0,"skipped":false}
+```
+
+Ledger 42,000,000 — the first RPC ledger — and everything newer belong to the
+RPC backfill and the poller. If the batch at 41,990,000–41,999,999 fails, the
+import stops with the 26 earlier batches stored; re-run the exact same command
+and it resumes at the failed batch, skipping rows already stored.
+
+### Walkthrough: an entirely RPC-covered range
+
+With the same floor of 42,000,000:
+
+```bash
+sorolens-indexer -mode=import \
+  -import-contract CCLV77FYLRJMBGTILTKVIM76SI6JY56H7KTT47HE26UF4F265UYRDSR4 \
+  -import-from 42000000 \
+  -import-to 43000000
+```
+
+Since `from_ledger (42,000,000) >= RPCFloorLedger (42,000,000)`, the archive
+has nothing to add: the run prints `"skipped":true` with zero events, and the
+RPC backfill and poller already cover every ledger in the range.
+
+### Checklist: confirm the boundary from importer output
+
+- [ ] `GET /api/v1/contracts/{id}` reports `backfill.oldest_ledger` — that is the RPC floor.
+- [ ] A range spanning the floor finishes with `"clipped":true` and
+  `"to_ledger": <floor - 1>`.
+- [ ] The last logged batch ends at `floor - 1`; no batch starts at or above
+  `floor`.
+- [ ] A range starting at or above `floor` finishes with `"skipped":true`.
+- [ ] Re-running the same command after a failure (or after success) stores
+  nothing twice, thanks to idempotent inserts.
+
 ## Cost and limits
 
 BigQuery bills by bytes scanned (see
