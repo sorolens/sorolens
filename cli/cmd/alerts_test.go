@@ -127,6 +127,56 @@ func TestAlertsListCommandJSON(t *testing.T) {
 	}
 }
 
+func TestAlertsListCommandContractFilter(t *testing.T) {
+	const contractID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	var paths []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		var response client.AlertsResponse
+		switch r.URL.Path {
+		case "/api/v1/watchdog/contracts/" + contractID + "/alerts":
+			if got := r.URL.Query().Get("severity"); got != "critical" {
+				t.Errorf("scoped severity: got %q, want critical", got)
+			}
+			if got := r.URL.Query().Get("limit"); got != "7" {
+				t.Errorf("scoped limit: got %q, want 7", got)
+			}
+			response = client.AlertsResponse{Alerts: []client.ContractAlert{{ContractID: contractID, Severity: "critical"}}}
+		case "/api/v1/watchdog/alerts":
+			if got := r.URL.Query().Get("severity"); got != "warning" {
+				t.Errorf("global severity: got %q, want warning", got)
+			}
+			if got := r.URL.Query().Get("limit"); got != "3" {
+				t.Errorf("global limit: got %q, want 3", got)
+			}
+			response = client.AlertsResponse{Alerts: []client.ContractAlert{{ContractID: "global", Severity: "warning"}}}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer srv.Close()
+
+	rootCmd.SetArgs([]string{"alerts", "list", "--api-url", srv.URL, "--contract", contractID, "--severity", "critical", "--limit", "7", "--json"})
+	if _, err := captureOutput(t, func() error { return rootCmd.Execute() }); err != nil {
+		t.Fatalf("scoped request: %v", err)
+	}
+
+	rootCmd.SetArgs([]string{"alerts", "list", "--api-url", srv.URL, "--severity", "warning", "--limit", "3", "--json"})
+	if _, err := captureOutput(t, func() error { return rootCmd.Execute() }); err != nil {
+		t.Fatalf("unscoped request: %v", err)
+	}
+
+	wantPaths := []string{"/api/v1/watchdog/contracts/" + contractID + "/alerts", "/api/v1/watchdog/alerts"}
+	if strings.Join(paths, "\n") != strings.Join(wantPaths, "\n") {
+		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
+	}
+}
+
 func TestAlertsListCommandErrorNon2xx(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -164,3 +214,4 @@ func TestAlertsHelp(t *testing.T) {
 		t.Errorf("output missing examples: %s", out)
 	}
 }
+

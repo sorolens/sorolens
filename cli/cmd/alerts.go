@@ -20,6 +20,9 @@ Sorolens watchdog system for monitored contracts.`,
   # Filter alerts by severity
   sorolens alerts list --severity critical
 
+  # Filter alerts for one contract
+  sorolens alerts list --contract C... --severity critical
+
   # Output in machine-readable JSON format
   sorolens alerts list --json`,
 }
@@ -27,12 +30,15 @@ Sorolens watchdog system for monitored contracts.`,
 var alertsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List watchdog alerts",
-	Long:  `List watchdog alerts across monitored contracts, optionally filtered by severity.`,
+	Long:  `List watchdog alerts across monitored contracts, optionally filtered by contract or severity.`,
 	Example: `  # List recent alerts
   sorolens alerts list
 
   # Filter by severity
   sorolens alerts list --severity critical
+
+  # Filter by contract and severity
+  sorolens alerts list --contract C... --severity critical
 
   # Limit number of alerts returned
   sorolens alerts list --limit 20
@@ -44,11 +50,13 @@ var alertsListCmd = &cobra.Command{
 }
 
 var (
+	alertsContract string
 	alertsSeverity string
 	alertsLimit    int
 )
 
 func init() {
+	alertsListCmd.Flags().StringVarP(&alertsContract, "contract", "c", "", "Filter alerts by contract ID")
 	alertsListCmd.Flags().StringVarP(&alertsSeverity, "severity", "s", "", "Filter alerts by severity (e.g. critical, warning, info)")
 	alertsListCmd.Flags().IntVarP(&alertsLimit, "limit", "l", 50, "Maximum number of alerts to fetch")
 	alertsCmd.AddCommand(alertsListCmd)
@@ -62,13 +70,15 @@ func runAlertsList(cmd *cobra.Command, _ []string) error {
 
 	severity, _ := cmd.Flags().GetString("severity")
 	limit, _ := cmd.Flags().GetInt("limit")
+	contractID, _ := cmd.Flags().GetString("contract")
 
 	c := newClient(globalConfig.Timeout)
 
 	stop := startSpinner("Fetching alerts...")
 	resp, err := c.ListAlerts(cmd.Context(), client.ListAlertsOpts{
-		Severity: severity,
-		Limit:    limit,
+		ContractID: contractID,
+		Severity:   severity,
+		Limit:      limit,
 	})
 	stop()
 
@@ -108,3 +118,4 @@ func runAlertsList(cmd *cobra.Command, _ []string) error {
 	fmt.Println(format.RenderTable(headers, rows))
 	return nil
 }
+

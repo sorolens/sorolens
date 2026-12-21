@@ -71,8 +71,9 @@ type ListInvocationsOpts struct {
 
 // ListAlertsOpts holds optional filters for listing watchdog alerts.
 type ListAlertsOpts struct {
-	Severity string
-	Limit    int
+	ContractID string
+	Severity   string
+	Limit      int
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
@@ -271,6 +272,9 @@ func (c *Client) ListAlerts(ctx context.Context, opts ListAlertsOpts) (AlertsRes
 		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
 	path := "/api/v1/watchdog/alerts"
+	if opts.ContractID != "" {
+		path = "/api/v1/watchdog/contracts/" + url.PathEscape(opts.ContractID) + "/alerts"
+	}
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}
@@ -463,3 +467,4 @@ func (c *Client) GetContractSnapshotExport(ctx context.Context, contractID strin
 	err := c.do(ctx, http.MethodGet, path, nil, &out)
 	return out, err
 }
+
