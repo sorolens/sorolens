@@ -29,7 +29,10 @@ const pluginAPIVersion = "1"
 // path separator or shell metacharacter.
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-var passAPIKeyToPlugin bool
+var (
+	passAPIKeyToPlugin bool
+	pluginListAll      bool
+)
 
 var pluginCmd = &cobra.Command{
 	Use:   "plugin",
@@ -42,13 +45,20 @@ command. See docs/cli-plugins.md for the environment contract.`,
 var pluginListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List plugins found on PATH (nothing is executed)",
-	Args:  cobra.NoArgs,
-	RunE:  runPluginList,
+	Long: `List the plugin executables (sorolens-*) found on PATH. Nothing is executed.
+
+With --all, every executable for a name is listed in PATH order, so a name
+collision shows which file runs ("active") and which are never reached
+("shadowed", with the path that wins).`,
+	Args: cobra.NoArgs,
+	RunE: runPluginList,
 }
 
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&passAPIKeyToPlugin, "plugin-api-key", false,
 		"When dispatching to a plugin, pass the active profile's API key as SOROLENS_API_KEY (off by default)")
+	pluginListCmd.Flags().BoolVar(&pluginListAll, "all", false,
+		"Also list executables hidden by an earlier one with the same name, in PATH order")
 	pluginCmd.AddCommand(pluginListCmd)
 	rootCmd.AddCommand(pluginCmd)
 }
@@ -88,12 +98,31 @@ func isExecutable(path string, info fs.FileInfo) bool {
 	return info.Mode().Perm()&0o111 != 0
 }
 
-// discoverPlugins scans pathEnv for sorolens-* executables. The first match
-// on PATH wins. Nothing is executed.
-func discoverPlugins(pathEnv string) []pluginInfo {
+// Plugin candidate statuses reported by `sorolens plugin list --all`.
+const (
+	pluginStatusActive   = "active"   // the file `sorolens <name>` runs
+	pluginStatusShadowed = "shadowed" // hidden by an earlier file with the same name
+	pluginStatusIgnored  = "ignored"  // named like a built-in, so never run
+)
+
+// pluginCandidate is one sorolens-<name> executable found on PATH, whether or
+// not it is the one that runs.
+type pluginCandidate struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Status     string `json:"status"`
+	ShadowedBy string `json:"shadowed_by,omitempty"`
+}
+
+// discoverPluginCandidates scans pathEnv for every sorolens-* executable, in
+// discovery order: PATH directories in order, then file names within each
+// directory as os.ReadDir sorts them. The first file for a name is active and
+// later ones are shadowed by it; a name that matches a built-in is ignored.
+// Nothing is executed.
+func discoverPluginCandidates(pathEnv string) []pluginCandidate {
 	builtins := builtinNames()
-	seen := map[string]bool{}
-	var out []pluginInfo
+	winner := map[string]string{}
+	var out []pluginCandidate
 	for _, dir := range filepath.SplitList(pathEnv) {
 		if dir == "" {
 			continue
@@ -116,18 +145,43 @@ func discoverPlugins(pathEnv string) []pluginInfo {
 			if runtime.GOOS == "windows" {
 				name = strings.TrimSuffix(name, filepath.Ext(name))
 			}
-			if !pluginNamePattern.MatchString(name) || seen[name] {
+			if !pluginNamePattern.MatchString(name) {
 				continue
 			}
-			seen[name] = true
-			out = append(out, pluginInfo{Name: name, Path: full, Shadowed: builtins[name]})
+			c := pluginCandidate{Name: name, Path: full, Status: pluginStatusActive}
+			if first, ok := winner[name]; ok {
+				c.Status, c.ShadowedBy = pluginStatusShadowed, first
+			} else {
+				winner[name] = full
+				if builtins[name] {
+					c.Status = pluginStatusIgnored
+				}
+			}
+			out = append(out, c)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	// Group by name; the stable sort keeps discovery order within a name.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// discoverPlugins returns the first executable for each plugin name on
+// pathEnv: the one `sorolens <name>` would run. Nothing is executed.
+func discoverPlugins(pathEnv string) []pluginInfo {
+	var out []pluginInfo
+	for _, c := range discoverPluginCandidates(pathEnv) {
+		if c.Status == pluginStatusShadowed {
+			continue
+		}
+		out = append(out, pluginInfo{Name: c.Name, Path: c.Path, Shadowed: c.Status == pluginStatusIgnored})
+	}
 	return out
 }
 
 func runPluginList(_ *cobra.Command, _ []string) error {
+	if pluginListAll {
+		return printPluginCandidates(discoverPluginCandidates(os.Getenv("PATH")))
+	}
 	plugins := discoverPlugins(os.Getenv("PATH"))
 	for _, p := range plugins {
 		if p.Shadowed {
@@ -153,6 +207,33 @@ func runPluginList(_ *cobra.Command, _ []string) error {
 		rows[i] = []string{p.Name, p.Path, note}
 	}
 	fmt.Println(format.RenderTable([]string{"Name", "Path", "Note"}, rows))
+	return nil
+}
+
+// printPluginCandidates renders `sorolens plugin list --all`.
+func printPluginCandidates(candidates []pluginCandidate) error {
+	if globalConfig.JSON {
+		if candidates == nil {
+			candidates = []pluginCandidate{}
+		}
+		return format.PrintJSON(candidates)
+	}
+	if len(candidates) == 0 {
+		fmt.Println("No plugins found. Install an executable named sorolens-<name> on PATH.")
+		return nil
+	}
+	rows := make([][]string, len(candidates))
+	for i, c := range candidates {
+		note := ""
+		switch c.Status {
+		case pluginStatusShadowed:
+			note = "shadowed by " + c.ShadowedBy
+		case pluginStatusIgnored:
+			note = "shadows built-in"
+		}
+		rows[i] = []string{c.Name, c.Path, c.Status, note}
+	}
+	fmt.Println(format.RenderTable([]string{"Name", "Path", "Status", "Note"}, rows))
 	return nil
 }
 

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,5 +152,123 @@ func TestDiscoveryDoesNotExecute(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("plugin was executed during discovery")
+	}
+}
+
+// writeMarkerPlugin creates sorolens-<name> in dir that would create marker if
+// it were ever run. Listing must never execute it.
+func writeMarkerPlugin(t *testing.T, dir, name, marker string) string {
+	t.Helper()
+	var file, body string
+	if runtime.GOOS == "windows" {
+		file, body = pluginPrefix+name+".bat", "@echo off\r\ntype nul > \""+marker+"\"\r\n"
+	} else {
+		file, body = pluginPrefix+name, "#!/bin/sh\n: > '"+marker+"'\n"
+	}
+	path := filepath.Join(dir, file)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestPluginCollisionShowsActiveThenShadowed(t *testing.T) {
+	first := pluginTestEnv(t)
+	second := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	winner := writeMarkerPlugin(t, first, "deploy", marker)
+	loser := writeMarkerPlugin(t, second, "deploy", marker)
+	pathEnv := strings.Join([]string{first, second}, string(os.PathListSeparator))
+
+	got := discoverPluginCandidates(pathEnv)
+	want := []pluginCandidate{
+		{Name: "deploy", Path: winner, Status: pluginStatusActive},
+		{Name: "deploy", Path: loser, Status: pluginStatusShadowed, ShadowedBy: winner},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d candidates, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("candidate %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// Reversing PATH reverses the winner: discovery order decides.
+	rev := discoverPluginCandidates(strings.Join([]string{second, first}, string(os.PathListSeparator)))
+	if len(rev) != 2 || rev[0].Path != loser || rev[0].Status != pluginStatusActive ||
+		rev[1].Path != winner || rev[1].ShadowedBy != loser {
+		t.Errorf("reversed PATH: %+v", rev)
+	}
+
+	// The default listing still reports only the executable that runs.
+	if plain := discoverPlugins(pathEnv); len(plain) != 1 || plain[0].Path != winner {
+		t.Errorf("default list = %+v, want only %s", plain, winner)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a plugin was executed during discovery")
+	}
+}
+
+func TestPluginListAllCommandNeverExecutes(t *testing.T) {
+	first := pluginTestEnv(t)
+	second := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	winner := writeMarkerPlugin(t, first, "deploy", marker)
+	loser := writeMarkerPlugin(t, second, "deploy", marker)
+	writeMarkerPlugin(t, second, "solo", marker)
+	t.Setenv("PATH", strings.Join([]string{first, second}, string(os.PathListSeparator)))
+
+	rootCmd.SetArgs([]string{"plugin", "list", "--all"})
+	out, err := captureOutput(t, rootCmd.Execute)
+	if err != nil {
+		t.Fatalf("plugin list --all: %v\n%s", err, out)
+	}
+	active := strings.Index(out, winner)
+	shadowed := strings.Index(out, loser)
+	if active < 0 || shadowed < 0 || active > shadowed {
+		t.Fatalf("want %s listed before %s:\n%s", winner, loser, out)
+	}
+	if !strings.Contains(out, "shadowed by "+winner) || !strings.Contains(out, "solo") {
+		t.Errorf("missing shadow note or solo plugin:\n%s", out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a plugin was executed by plugin list --all")
+	}
+}
+
+func TestPluginListAllJSON(t *testing.T) {
+	first := pluginTestEnv(t)
+	second := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	winner := writeMarkerPlugin(t, first, "deploy", marker)
+	loser := writeMarkerPlugin(t, second, "deploy", marker)
+	t.Setenv("PATH", strings.Join([]string{first, second}, string(os.PathListSeparator)))
+
+	rootCmd.SetArgs([]string{"plugin", "list", "--all", "--json"})
+	out, err := captureOutput(t, rootCmd.Execute)
+	if err != nil {
+		t.Fatalf("plugin list --all --json: %v\n%s", err, out)
+	}
+	var got []pluginCandidate
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if len(got) != 2 || got[0].Path != winner || got[0].Status != "active" || got[0].ShadowedBy != "" ||
+		got[1].Path != loser || got[1].Status != "shadowed" || got[1].ShadowedBy != winner {
+		t.Fatalf("unexpected JSON: %s", out)
+	}
+}
+
+func TestPluginCollisionWithBuiltinIsIgnored(t *testing.T) {
+	first := pluginTestEnv(t)
+	second := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	a := writeMarkerPlugin(t, first, "contracts", marker)
+	b := writeMarkerPlugin(t, second, "contracts", marker)
+	got := discoverPluginCandidates(strings.Join([]string{first, second}, string(os.PathListSeparator)))
+	if len(got) != 2 || got[0].Path != a || got[0].Status != pluginStatusIgnored ||
+		got[1].Path != b || got[1].Status != pluginStatusShadowed || got[1].ShadowedBy != a {
+		t.Fatalf("built-in collision: %+v", got)
 	}
 }

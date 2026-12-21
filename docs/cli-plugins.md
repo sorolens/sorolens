@@ -12,6 +12,10 @@
 - Discovery (`sorolens plugin list`) only reads directory metadata. It skips
   directories and non-executable files (on Windows it accepts `.exe`, `.bat`,
   `.cmd` and `.com`) and never runs a plugin.
+- When several `PATH` directories hold the same `sorolens-<name>`, the first
+  one on `PATH` runs. `sorolens plugin list --all` lists every copy in `PATH`
+  order: the one that runs is `active` and the others are `shadowed`, with the
+  path that wins (`shadowed_by` in `--json`). It never runs a plugin either.
 - A missing plugin gives `unknown command "<name>": no built-in command or
   plugin "sorolens-<name>" found on PATH`. The plugin's exit code is returned
   as the exit code of `sorolens`.

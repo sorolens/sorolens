@@ -240,7 +240,7 @@ func (h *Handler) WatchdogStats(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetContractUptime handles GET /api/v1/watchdog/contracts/{id}/uptime.
-// Query param: window=24h|7d|30d (defaults to 24h).
+// Query params: window=24h|7d|30d (defaults to 24h), as_of=<RFC3339 UTC timestamp>.
 // Response: { "contract_id": "...", "window": "24h", "uptime_pct": 99.98 }
 func (h *Handler) GetContractUptime(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -256,15 +256,43 @@ func (h *Handler) GetContractUptime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.Store.GetContractUptime(r.Context(), id, window)
+	var asOf time.Time
+	hasAsOf := r.URL.Query().Has("as_of")
+	if hasAsOf {
+		rawAsOf := strings.TrimSpace(r.URL.Query().Get("as_of"))
+		if rawAsOf == "" {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "as_of must be an RFC 3339 timestamp")
+			return
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, rawAsOf)
+		if err != nil {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "as_of must be an RFC 3339 timestamp")
+			return
+		}
+		asOf = parsed.UTC()
+	}
+
+	var (
+		result store.UptimeResult
+		err    error
+	)
+	if hasAsOf {
+		result, err = h.Store.GetContractUptime(r.Context(), id, window, asOf)
+	} else {
+		result, err = h.Store.GetContractUptime(r.Context(), id, window)
+	}
 	if err != nil {
 		h.Logger.Error("get contract uptime", "err", err)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to compute contract uptime")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"contract_id": result.ContractID,
 		"window":      result.Window,
 		"uptime_pct":  result.Uptime,
-	})
+	}
+	if result.AsOf != nil {
+		resp["as_of"] = result.AsOf.UTC().Format(time.RFC3339Nano)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
