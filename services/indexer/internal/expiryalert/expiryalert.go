@@ -304,16 +304,26 @@ func (r *Runner) checkContract(ctx context.Context, contractID string) (outcome,
 }
 
 // summary renders the one-per-contract message body. It reports the capped
-// scan size honestly when the limit truncated the set.
+// scan size honestly when the limit truncated the set, keeps the global
+// earliest expiry, and adds the earliest expiry per durability class in the
+// same stable order as the counts so persistent and temporary deadlines are
+// not masked by a single global minimum.
 func (r *Runner) summary(entries []poller.ExpiringStorageEntry) string {
 	byDurability := make(map[string]int, 3)
+	earliestByDurability := make(map[string]int64, 3)
 	for _, e := range entries {
 		byDurability[e.Durability]++
+		if min, ok := earliestByDurability[e.Durability]; !ok || e.LiveUntilLedger < min {
+			earliestByDurability[e.Durability] = e.LiveUntilLedger
+		}
 	}
 	var parts []string
+	var perDurability []string
 	for _, d := range []string{"persistent", "temporary", "instance"} {
 		if n := byDurability[d]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, d))
+			perDurability = append(perDurability,
+				fmt.Sprintf("%s at ledger %d", d, earliestByDurability[d]))
 		}
 	}
 	truncated := ""
@@ -321,9 +331,10 @@ func (r *Runner) summary(entries []poller.ExpiringStorageEntry) string {
 		truncated = fmt.Sprintf(" (first %d by expiry; more may exist)", r.cfg.MaxEntries)
 	}
 	return fmt.Sprintf(
-		"%d storage entries expire within %d ledgers%s: %s; earliest expiry at ledger %d",
+		"%d storage entries expire within %d ledgers%s: %s; earliest expiry at ledger %d (%s)",
 		len(entries), r.cfg.ThresholdLedgers, truncated,
 		strings.Join(parts, ", "), entries[0].LiveUntilLedger,
+		strings.Join(perDurability, ", "),
 	)
 }
 

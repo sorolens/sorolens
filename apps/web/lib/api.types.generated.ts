@@ -2675,7 +2675,7 @@ export interface paths {
     };
     /**
      * Get a contract's parsed SEP-48 interface spec
-     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet.
+     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
      */
     get: operations["getContractSpec"];
     put?: never;
@@ -10027,7 +10027,10 @@ export interface operations {
   };
   getContractSpec: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only the contract ID, Wasm hash and parse time; omit the spec tree. */
+        metadata?: boolean;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */

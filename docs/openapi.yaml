@@ -5654,10 +5654,19 @@ paths:
         custom section: every callable function with its argument and return
         type tree. Returns 404 both for an untracked contract and for a tracked
         contract whose spec has not been parsed yet.
+        With `metadata=true` the response carries `contract_id`, `wasm_hash`
+        and `parsed_at` only, and omits `spec`.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: metadata
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return only the contract ID, Wasm hash and parse time; omit the spec tree.
       responses:
         "200":
           description: The cached interface spec

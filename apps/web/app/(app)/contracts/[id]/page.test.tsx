@@ -59,6 +59,7 @@ vi.mock("@/lib/api", () => ({
   getContractSnapshot: vi.fn(),
   addContractTag: vi.fn(),
   removeContractTag: vi.fn(),
+  listHealthChecks: vi.fn().mockResolvedValue({ health_checks: [] }),
 }));
 vi.mock("@/lib/activitySeries", () => ({
   getActivitySeries: (...a: unknown[]) => mockGetActivitySeries(...a),
@@ -122,6 +123,7 @@ vi.mock("@/components/EventsTable", () => ({
   ),
 }));
 vi.mock("@/components/StoragePanel", () => ({
+  normalizeStorageEntries: (entries: unknown[]) => entries,
   StoragePanel: ({
     entries,
     onLoadMore,
