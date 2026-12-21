@@ -34,6 +34,40 @@ describe("ResourcePercentilesTable", () => {
     expect(screen.getByRole("row", { name: /Memory/ })).toBeInTheDocument();
   });
 
+  it("explains each percentile column in plain language", () => {
+    render(
+      <ResourcePercentilesTable
+        percentiles={percentiles}
+        invocationCount={12}
+        windowLabel="7d"
+      />
+    );
+
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p50 50% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p95 95% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p99 99% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/instructions, bytes, or stroops/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not an average or a maximum/)).toBeInTheDocument();
+    // The explanations sit alongside the values, which stay unchanged.
+    const cpu = screen.getByRole("row", { name: /CPU/ });
+    expect(within(cpu).getByText("120,000")).toBeInTheDocument();
+    expect(within(cpu).getByText("800,000")).toBeInTheDocument();
+  });
+
   it("renders nothing when the API omits percentiles", () => {
     const { container } = render(
       <ResourcePercentilesTable invocationCount={12} windowLabel="7d" />

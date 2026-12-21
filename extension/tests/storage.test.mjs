@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_SETTINGS,
+  PREFERENCES_EXPORT_VERSION,
   baseUrlToOriginPattern,
   clearApiKey,
   ensureUserId,
+  exportPreferences,
   generateUserId,
   getSettings,
+  importPreferences,
   normalizeBaseUrl,
   readFreshEntry,
   readStatusCache,
@@ -82,6 +85,113 @@ test("saveSettings keeps the API key in local storage and prefs in sync", async 
     for (const value of browser.sync.values()) {
       assert.notEqual(value, "sl_test_key");
     }
+  } finally {
+    browser.restore();
+  }
+});
+
+test("exportPreferences carries no account data", async () => {
+  const browser = installFakeBrowser();
+  try {
+    await saveSettings({
+      apiKey: "sl_test_key",
+      apiBaseUrl: "https://api.example.test/",
+      userId: "user_42",
+      network: "testnet",
+      showInlineButtons: false,
+      notifySeverities: ["Critical"],
+    });
+
+    const exported = await exportPreferences();
+
+    assert.equal(exported.version, PREFERENCES_EXPORT_VERSION);
+    assert.equal(typeof exported.exportedAt, "number");
+    assert.deepEqual(exported.preferences, {
+      network: "testnet",
+      showInlineButtons: false,
+      trackWatchlist: true,
+      notificationsEnabled: true,
+      notifySeverities: ["Critical"],
+    });
+    const serialized = JSON.stringify(exported);
+    assert.doesNotMatch(serialized, /sl_test_key/);
+    assert.doesNotMatch(serialized, /user_42/);
+    assert.doesNotMatch(serialized, /api\.example\.test/);
+  } finally {
+    browser.restore();
+  }
+});
+
+test("importPreferences round-trips allowed preferences across fresh storage", async () => {
+  const source = installFakeBrowser();
+  let exported;
+  try {
+    await saveSettings({
+      network: "futurenet",
+      showInlineButtons: false,
+      trackWatchlist: false,
+      notificationsEnabled: false,
+      notifySeverities: ["Warning"],
+      // Set on the "source" device only; must not reappear after import.
+      apiKey: "sl_source_key",
+      userId: "user_source",
+      apiBaseUrl: "https://source.example.test",
+    });
+    exported = await exportPreferences();
+  } finally {
+    source.restore();
+  }
+
+  // A fresh profile: a different device, nothing in storage yet.
+  const target = installFakeBrowser();
+  try {
+    const result = await importPreferences(exported);
+    assert.equal(result.imported, true);
+
+    const settings = await getSettings();
+    assert.equal(settings.network, "futurenet");
+    assert.equal(settings.showInlineButtons, false);
+    assert.equal(settings.trackWatchlist, false);
+    assert.equal(settings.notificationsEnabled, false);
+    assert.deepEqual(settings.notifySeverities, ["Warning"]);
+    // Identity and connection credentials never traveled with the export.
+    assert.equal(settings.apiKey, "");
+    assert.equal(settings.userId, "");
+    assert.equal(settings.apiBaseUrl, DEFAULT_SETTINGS.apiBaseUrl);
+  } finally {
+    target.restore();
+  }
+});
+
+test("importPreferences leaves settings untouched for an unknown version", async () => {
+  const browser = installFakeBrowser();
+  try {
+    await saveSettings({ network: "testnet", showInlineButtons: false });
+    const before = await getSettings();
+
+    const result = await importPreferences({
+      version: PREFERENCES_EXPORT_VERSION + 1,
+      preferences: { network: "mainnet", showInlineButtons: true },
+    });
+
+    assert.equal(result.imported, false);
+    assert.equal(result.reason, "unsupported_version");
+    assert.deepEqual(await getSettings(), before);
+  } finally {
+    browser.restore();
+  }
+});
+
+test("importPreferences rejects a malformed document without throwing", async () => {
+  const browser = installFakeBrowser();
+  try {
+    const before = await getSettings();
+
+    for (const bad of [null, "not an object", {}, { version: PREFERENCES_EXPORT_VERSION }]) {
+      const result = await importPreferences(bad);
+      assert.equal(result.imported, false);
+    }
+    assert.deepEqual(await getSettings(), before);
   } finally {
     browser.restore();
   }

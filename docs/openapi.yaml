@@ -3325,6 +3325,13 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ContractID"
         - $ref: "#/components/parameters/V2Limit"
+        - name: wasm_hash
+          in: query
+          required: false
+          description: Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Page of upgrades, newest first
@@ -3334,6 +3341,8 @@ paths:
                 $ref: "#/components/schemas/V2UpgradeList"
         "404":
           $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -3455,6 +3464,14 @@ paths:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: direction
+          in: query
+          required: false
+          description: Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).
+          schema:
+            type: string
+            enum: [incoming, outgoing, both]
+            default: both
       responses:
         "200":
           description: Node/edge document
@@ -3462,6 +3479,8 @@ paths:
             application/json:
               schema:
                 type: object
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -4335,9 +4354,14 @@ paths:
         - in: query
           name: query
           schema: { type: string }
+        - in: query
+          name: scope
+          schema: { type: string, enum: [public, workspace] }
       responses:
         '200':
           description: Visible public and workspace labels
+        '422':
+          $ref: "#/components/responses/InvalidInput"
     post:
       summary: Create or update an account label
       requestBody:
@@ -4879,6 +4903,9 @@ paths:
         Returns the invocation, all events, and cross-contract call trace for a
         transaction in a single response. Any component not yet indexed is omitted;
         a 404 is returned only when no data at all exists for the hash.
+        With `summary=true` the response carries `tx_hash`, `ledger`, `status`,
+        `network` and the `summary` counts, and omits `invocation`, `events` and
+        `trace`.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
@@ -4889,6 +4916,13 @@ paths:
             type: string
             pattern: "^[0-9a-f]{64}$"
           description: 64-character lowercase hex transaction hash.
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
       responses:
         "200":
           description: Transaction detail
@@ -4915,6 +4949,19 @@ paths:
                       $ref: "#/components/schemas/Event"
                   trace:
                     type: object
+                  summary:
+                    type: object
+                    description: Present only with `summary=true`.
+                    required: [event_count, invocation_count, call_count]
+                    properties:
+                      event_count:
+                        type: integer
+                      invocation_count:
+                        type: integer
+                        description: 1 when the transaction's invocation is indexed, else 0.
+                      call_count:
+                        type: integer
+                        description: Cross-contract call edges, the same as `trace.edge_count`.
         "400":
           $ref: "#/components/responses/InvalidInput"
         "404":
@@ -4937,6 +4984,13 @@ paths:
           schema:
             type: string
             pattern: "^[0-9a-f]{64}$"
+        - name: summary
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return activity counts instead of the invocation, events and trace.
       responses:
         "200":
           description: Transaction detail
@@ -5351,7 +5405,7 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-              description: attachment; filename="<contract_id>-snapshot.json"
+              description: attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown)
             Content-Encoding:
               schema:
                 type: string
@@ -5382,6 +5436,13 @@ paths:
             minimum: 1
             default: 50
           description: Page size (default 50, clamped to 200).
+        - name: wasm_hash
+          in: query
+          required: false
+          description: Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
       responses:
         "200":
           description: Upgrades, newest first
@@ -5397,6 +5458,8 @@ paths:
                       $ref: "#/components/schemas/ContractUpgrade"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -5473,6 +5536,14 @@ paths:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: direction
+          in: query
+          required: false
+          description: Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).
+          schema:
+            type: string
+            enum: [incoming, outgoing, both]
+            default: both
       responses:
         "200":
           description: The call graph
@@ -5488,6 +5559,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -5581,10 +5654,19 @@ paths:
         custom section: every callable function with its argument and return
         type tree. Returns 404 both for an untracked contract and for a tracked
         contract whose spec has not been parsed yet.
+        With `metadata=true` the response carries `contract_id`, `wasm_hash`
+        and `parsed_at` only, and omits `spec`.
       security:
         - ApiKeyAuth: [read:contracts]
       parameters:
         - $ref: "#/components/parameters/ContractID"
+        - name: metadata
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Return only the contract ID, Wasm hash and parse time; omit the spec tree.
       responses:
         "200":
           description: The cached interface spec
@@ -5792,6 +5874,13 @@ paths:
             type: string
             enum: [24h, 7d, 30d]
           description: Time window over which to compute uptime (default 24h).
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Optional RFC 3339 UTC endpoint for the window calculation (defaults to now).
       responses:
         "200":
           description: Uptime statistics for the specified window
@@ -5922,6 +6011,15 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: status_class
+          in: query
+          required: false
+          description: >-
+            Narrows the page to one HTTP response class, or to deliveries with
+            no response at all (a timeout or connection refusal).
+          schema:
+            type: string
+            enum: [2xx, 3xx, 4xx, 5xx, none]
       responses:
         "200":
           description: Page of delivery records
@@ -5941,6 +6039,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenRole"
+        "422":
+          $ref: "#/components/responses/InvalidInput"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -9606,6 +9706,10 @@ components:
             Uptime percentage with up to two decimal places.
             Computed as healthy_checks / total_checks × 100.
             Returns 0 when no health checks were recorded in the window.
+        as_of:
+          type: string
+          format: date-time
+          description: Optional UTC endpoint timestamp used to anchor the window when specified.
 
     ContractUpgrade:
       type: object

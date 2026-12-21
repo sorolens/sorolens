@@ -71,6 +71,38 @@ export interface EventEnvelope {
   data: unknown;
 }
 
+/** Per-dimension breakdown of a contract's composite health score. */
+export interface ContractHealthScoreComponents {
+  uptime: number;
+  error_rate: number;
+  performance: number;
+  storage_ttl: number;
+}
+
+/** One recorded hourly health-score snapshot. */
+export interface ContractHealthScorePoint {
+  computed_at: string;
+  score: number;
+}
+
+/** Response of `GET /api/v1/contracts/{id}/health-score` (`HealthScore` in the OpenAPI spec). */
+export interface ContractHealthScore {
+  contract_id: string;
+  /** Composite 0-100 score. `0` is a real score and is never treated as missing. */
+  score: number;
+  components: ContractHealthScoreComponents;
+  computed_at: string;
+  /** Hourly snapshots, oldest first. Present when history is requested. */
+  history?: ContractHealthScorePoint[];
+}
+
+export interface HealthScoreParams {
+  /** Maximum number of hourly snapshots to return (1-720), oldest first. */
+  historyLimit?: number;
+  /** Inclusive RFC 3339 computed-at cutoff. Requests history with the server's default limit. */
+  historySince?: string;
+}
+
 export interface StreamOptions {
   contractId?: string;
   lastEventId?: string;
@@ -154,6 +186,26 @@ export class SorolensClient {
     return this.get(`/api/v1/contracts/${encodeURIComponent(contractId)}/stats`, { window });
   }
 
+  /**
+   * Composite 0-100 health score for a contract.
+   *
+   * Pass {@link HealthScoreParams.historyLimit} or `historySince` to include
+   * hourly snapshots. A score of `0` is a real value and is returned as `0`.
+   */
+  async getContractHealthScore(
+    contractId: string,
+    params: HealthScoreParams = {},
+  ): Promise<ContractHealthScore> {
+    const query: ListParams = {};
+    if (params.historyLimit !== undefined) query.history_limit = params.historyLimit;
+    if (params.historySince !== undefined) query.history_since = params.historySince;
+    const body = await this.get(
+      `/api/v1/contracts/${encodeURIComponent(contractId)}/health-score`,
+      query,
+    );
+    return body as unknown as ContractHealthScore;
+  }
+
   listContracts(params: ListParams = {}): Promise<Page<JsonObject>> {
     return this.page("/api/v1/contracts", params, "contracts");
   }
@@ -172,7 +224,7 @@ export class SorolensClient {
 
   /** Async iterator over every contract, following `next_cursor`. */
   async *contracts(params: ListParams = {}): AsyncGenerator<JsonObject> {
-    yield* this.paginate((cursor) => this.listContracts({ ...params, ...(cursor ? { cursor } : {}) }));
+    yield* this.paginate((cursor) => this.listContracts({ ...params, ...(cursor ? { cursor } : {}) }), params.cursor);
   }
 
   /** Operation-named alias for {@link listEvents}. */
@@ -189,6 +241,7 @@ export class SorolensClient {
   async *events(contractId: string, params: ListParams = {}): AsyncGenerator<JsonObject> {
     yield* this.paginate((cursor) =>
       this.listEvents(contractId, { ...params, ...(cursor ? { cursor } : {}) }),
+      params.cursor,
     );
   }
 
@@ -196,16 +249,29 @@ export class SorolensClient {
   async *invocations(contractId: string, params: ListParams = {}): AsyncGenerator<JsonObject> {
     yield* this.paginate((cursor) =>
       this.listInvocations(contractId, { ...params, ...(cursor ? { cursor } : {}) }),
+      params.cursor,
     );
   }
 
-  private async *paginate(fetchPage: (cursor?: string) => Promise<Page<JsonObject>>): AsyncGenerator<JsonObject> {
+  private async *paginate(
+    fetchPage: (cursor?: string) => Promise<Page<JsonObject>>,
+    initialCursor?: string,
+  ): AsyncGenerator<JsonObject> {
+    // Cursors this walk has already requested, including the caller's.
+    const seen = new Set<string>(initialCursor ? [initialCursor] : []);
     let cursor: string | undefined;
     while (true) {
       const page = await fetchPage(cursor);
       yield* page.items;
       if (!page.nextCursor) return;
+      if (seen.has(page.nextCursor)) {
+        throw new Error(
+          `the API returned cursor ${JSON.stringify(page.nextCursor)} twice; stopping to avoid a loop. ` +
+            "Restart the walk without a cursor, and report the API response if it repeats.",
+        );
+      }
       cursor = page.nextCursor;
+      seen.add(cursor);
     }
   }
 

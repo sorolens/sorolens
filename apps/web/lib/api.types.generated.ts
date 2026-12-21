@@ -1960,6 +1960,7 @@ export interface paths {
       parameters: {
         query?: {
           query?: string;
+          scope?: "public" | "workspace";
         };
         header?: never;
         path?: never;
@@ -1974,6 +1975,7 @@ export interface paths {
           };
           content?: never;
         };
+        422: components["responses"]["InvalidInput"];
       };
     };
     put?: never;
@@ -2284,7 +2286,7 @@ export interface paths {
     };
     /**
      * Get transaction details
-     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash.
+     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash. With `summary=true` the response carries `tx_hash`, `ledger`, `status`, `network` and the `summary` counts, and omits `invocation`, `events` and `trace`.
      */
     get: operations["getTransaction"];
     put?: never;
@@ -2673,7 +2675,7 @@ export interface paths {
     };
     /**
      * Get a contract's parsed SEP-48 interface spec
-     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet.
+     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
      */
     get: operations["getContractSpec"];
     put?: never;
@@ -4547,6 +4549,11 @@ export interface components {
        *     Returns 0 when no health checks were recorded in the window.
        */
       uptime_pct: number;
+      /**
+       * Format: date-time
+       * @description Optional UTC endpoint timestamp used to anchor the window when specified.
+       */
+      as_of?: string;
     };
     ContractUpgrade: {
       contract_id: string;
@@ -7961,6 +7968,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: components["parameters"]["V2Limit"];
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -7981,6 +7990,7 @@ export interface operations {
         };
       };
       404: components["responses"]["Error"];
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -8095,7 +8105,10 @@ export interface operations {
   };
   v2ContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -8114,6 +8127,7 @@ export interface operations {
           "application/json": Record<string, never>;
         };
       };
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -9445,7 +9459,10 @@ export interface operations {
   };
   getTransaction: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         /** @description 64-character lowercase hex transaction hash. */
@@ -9470,6 +9487,14 @@ export interface operations {
             invocation?: components["schemas"]["Invocation"];
             events: components["schemas"]["Event"][];
             trace?: Record<string, never>;
+            /** @description Present only with `summary=true`. */
+            summary?: {
+              event_count: number;
+              /** @description 1 when the transaction's invocation is indexed, else 0. */
+              invocation_count: number;
+              /** @description Cross-contract call edges, the same as `trace.edge_count`. */
+              call_count: number;
+            };
           };
         };
       };
@@ -9480,7 +9505,10 @@ export interface operations {
   };
   getTransactionV2: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         hash: string;
@@ -9778,7 +9806,7 @@ export interface operations {
       /** @description Versioned contract snapshot export */
       200: {
         headers: {
-          /** @description attachment; filename="<contract_id>-snapshot.json" */
+          /** @description attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown) */
           "Content-Disposition"?: string;
           /** @description gzip when the client advertises Accept-Encoding gzip. */
           "Content-Encoding"?: string;
@@ -9797,6 +9825,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: number;
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -9819,6 +9849,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -9888,7 +9919,10 @@ export interface operations {
   };
   getContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -9917,6 +9951,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -9998,7 +10033,10 @@ export interface operations {
   };
   getContractSpec: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only the contract ID, Wasm hash and parse time; omit the spec tree. */
+        metadata?: boolean;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10188,6 +10226,8 @@ export interface operations {
       query?: {
         /** @description Time window over which to compute uptime (default 24h). */
         window?: "24h" | "7d" | "30d";
+        /** @description Optional RFC 3339 UTC endpoint for the window calculation (defaults to now). */
+        as_of?: string;
       };
       header?: never;
       path: {
@@ -10295,6 +10335,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal). */
+        status_class?: "2xx" | "3xx" | "4xx" | "5xx" | "none";
       };
       header?: never;
       path: {
@@ -10319,6 +10361,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["ForbiddenRole"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };

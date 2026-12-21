@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -39,6 +40,17 @@ func (h *Handler) ContractGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	direction := "both"
+	if r.URL.Query().Has("direction") {
+		direction = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("direction")))
+		switch direction {
+		case "incoming", "outgoing", "both":
+		default:
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "direction must be one of: incoming, outgoing, both")
+			return
+		}
+	}
+
 	// Ensure the contract exists
 	_, err := h.Store.GetContract(r.Context(), contractID)
 	if err != nil {
@@ -47,8 +59,6 @@ func (h *Handler) ContractGraph(w http.ResponseWriter, r *http.Request) {
 	}
 
 	edgesMap := make(map[string]int)
-	nodesMap := make(map[string]bool)
-	nodesMap[contractID] = true
 
 	// Paginate through invocations up to a reasonable limit (e.g. 1000)
 	cursor := ""
@@ -84,7 +94,6 @@ func (h *Handler) ContractGraph(w http.ResponseWriter, r *http.Request) {
 			for _, arg := range inv.ArgsDecoded {
 				if strArg, ok := arg.(string); ok && isValidContractID(strArg) && strArg != contractID {
 					edgesMap[contractID+"|"+strArg]++
-					nodesMap[strArg] = true
 				}
 			}
 
@@ -95,7 +104,6 @@ func (h *Handler) ContractGraph(w http.ResponseWriter, r *http.Request) {
 				for _, arg := range inv.ArgsDecoded {
 					if strArg, ok := arg.(string); ok && isValidContractID(strArg) && strArg != contractID {
 						edgesMap[strArg+"|"+contractID]++
-						nodesMap[strArg] = true
 					}
 				}
 			}
@@ -108,22 +116,48 @@ func (h *Handler) ContractGraph(w http.ResponseWriter, r *http.Request) {
 		cursor = nextCursor
 	}
 
-	var nodes []GraphNode
+	// Filter edges by direction before trimming nodes, while retaining the requested root.
+	nodesMap := map[string]bool{contractID: true}
+	edges := make([]GraphEdge, 0)
+	for k, count := range edgesMap {
+		parts := strings.Split(k, "|")
+		src, dst := parts[0], parts[1]
+		switch direction {
+		case "incoming":
+			if dst != contractID {
+				continue
+			}
+		case "outgoing":
+			if src != contractID {
+				continue
+			}
+		}
+		edges = append(edges, GraphEdge{Source: src, Target: dst, Count: count})
+		nodesMap[src] = true
+		nodesMap[dst] = true
+	}
+
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].Source == edges[j].Source {
+			return edges[i].Target < edges[j].Target
+		}
+		return edges[i].Source < edges[j].Source
+	})
+
+	nodes := make([]GraphNode, 0, len(nodesMap))
 	for id := range nodesMap {
 		nodes = append(nodes, GraphNode{ID: id, Label: id[:6] + "..." + id[len(id)-4:]})
 	}
-
-	var edges []GraphEdge
-	for k, count := range edgesMap {
-		parts := strings.Split(k, "|")
-		edges = append(edges, GraphEdge{Source: parts[0], Target: parts[1], Count: count})
-	}
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].ID < nodes[j].ID
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"nodes": nodes,
 		"edges": edges,
 		"metadata": map[string]interface{}{
+			"direction":      direction,
 			"heuristic_used": true,
 			"warning":        "Edges are inferred from argument inspection due to lack of deep trace context.",
 		},

@@ -757,6 +757,11 @@ func (h *Handler) V2ContractResourceTrend(w http.ResponseWriter, r *http.Request
 // V2ListContractUpgrades handles GET /api/v2/contracts/{id}/upgrades.
 func (h *Handler) V2ListContractUpgrades(w http.ResponseWriter, r *http.Request) {
 	contractID := chi.URLParam(r, "id")
+	wasmHash, ok := parseWasmHashFilter(r)
+	if !ok {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "wasm_hash must be a 64-character hex SHA-256 hash")
+		return
+	}
 	if _, err := h.Store.GetContract(r.Context(), contractID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, CodeNotFound, "contract not found")
@@ -766,7 +771,7 @@ func (h *Handler) V2ListContractUpgrades(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to load contract")
 		return
 	}
-	upgrades, err := h.Store.ListContractUpgrades(r.Context(), contractID, pageLimit(r, DefaultPageSize))
+	upgrades, err := h.Store.ListContractUpgrades(r.Context(), contractID, pageLimit(r, DefaultPageSize), wasmHash)
 	if err != nil {
 		h.Logger.Error("v2 list contract upgrades", "err", err, "contract_id", contractID)
 		writeError(w, r, http.StatusInternalServerError, CodeInternal, "failed to list contract upgrades")

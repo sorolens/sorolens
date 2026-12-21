@@ -348,3 +348,84 @@ func TestGetContractUptimeNoChecks(t *testing.T) {
 		t.Errorf("uptime_pct: got %v, want 0.0 for contract with no checks", body["uptime_pct"])
 	}
 }
+
+func TestGetContractUptimeAsOfFrozenWindow(t *testing.T) {
+	ms := store.NewMockStore()
+	if err := ms.UpsertMonitoredContract(nil, store.MonitoredContract{
+		ContractID:    "CONTRACT_HIST",
+		Name:          "hist",
+		Owner:         "GOWNER",
+		Status:        "Healthy",
+		CheckInterval: 300,
+		RegisteredAt:  time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	asOf := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	checks := []store.HealthCheck{
+		{ContractID: "CONTRACT_HIST", Status: "Healthy", Ledger: 1, TxHash: "h1", Timestamp: asOf.Add(-2 * time.Hour)},
+		{ContractID: "CONTRACT_HIST", Status: "Degraded", Ledger: 2, TxHash: "h2", Timestamp: asOf.Add(-1 * time.Hour)},
+		// Checks added after asOf simulate the clock advancing.
+		{ContractID: "CONTRACT_HIST", Status: "Healthy", Ledger: 3, TxHash: "h3", Timestamp: asOf.Add(1 * time.Hour)},
+		{ContractID: "CONTRACT_HIST", Status: "Healthy", Ledger: 4, TxHash: "h4", Timestamp: asOf.Add(2 * time.Hour)},
+	}
+	for _, hc := range checks {
+		if err := ms.InsertHealthCheck(nil, hc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Recent check for default "now" verification.
+	if err := ms.InsertHealthCheck(nil, store.HealthCheck{
+		ContractID: "CONTRACT_HIST",
+		Status:     "Healthy",
+		Ledger:     5,
+		TxHash:     "h5",
+		Timestamp:  time.Now().UTC().Add(-15 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newTestHandler(ms, true, true)
+
+	fetchUptime := func(t *testing.T, query string) float64 {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/watchdog/contracts/CONTRACT_HIST/uptime"+query, nil)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: want 200, got %d (%s)", query, w.Code, w.Body.String())
+		}
+		var body struct {
+			UptimePct float64 `json:"uptime_pct"`
+		}
+		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body.UptimePct
+	}
+
+	// At asOf, only h1 (Healthy) and h2 (Degraded) are in [asOf-24h, asOf] -> 50%.
+	if got := fetchUptime(t, "?window=24h&as_of="+asOf.Format(time.RFC3339)); got != 50.0 {
+		t.Errorf("as_of=%s uptime_pct = %v, want 50.0", asOf, got)
+	}
+	// At asOf+2h, h1..h4 are in window -> 3/4 = 75%.
+	later := asOf.Add(2 * time.Hour)
+	if got := fetchUptime(t, "?window=24h&as_of="+later.Format(time.RFC3339)); got != 75.0 {
+		t.Errorf("as_of=%s uptime_pct = %v, want 75.0", later, got)
+	}
+	// Default (no as_of) uses now and sees h5 (Healthy) -> 100%.
+	if got := fetchUptime(t, "?window=24h"); got != 100.0 {
+		t.Errorf("default now uptime_pct = %v, want 100.0", got)
+	}
+
+	// Invalid dates fail with 422.
+	for _, bad := range []string{"", "not-a-date", "2026-02-01"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/watchdog/contracts/CONTRACT_HIST/uptime?window=24h&as_of="+bad, nil)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("as_of=%q: want 422, got %d (%s)", bad, w.Code, w.Body.String())
+		}
+	}
+}
