@@ -152,7 +152,7 @@ from ._generated.models import (
 )
 from ._generated.types import UNSET, Response
 from ._pagination import CursorTracker, page_limit
-from .retry import DEFAULT_RETRY_POLICY, RetryPolicy, RetryTransport
+from .retry import DEFAULT_RETRY_POLICY, RetryObserver, RetryPolicy, RetryTransport
 
 DEFAULT_BASE_URL = "https://api.sorolens.xyz"
 
@@ -166,6 +166,7 @@ def _build_client(
     timeout: Any = None,
     headers: dict[str, str] | None = None,
     retry: RetryPolicy | bool | None = True,
+    on_retry: RetryObserver | None = None,
     **httpx_args: Any,
 ) -> _GeneratedClient:
     """Return a generated client, authenticated when an API key is supplied.
@@ -173,7 +174,9 @@ def _build_client(
     ``retry`` is on by default: safe requests (GET/HEAD) are retried on 429 and
     common 5xx responses, honouring ``Retry-After``. Pass ``False`` to disable
     it or a :class:`~sorolens.RetryPolicy` to tune it. A transport supplied in
-    ``httpx_args`` is wrapped rather than replaced.
+    ``httpx_args`` is wrapped rather than replaced. ``on_retry``, if given, is
+    called once per retry (never on a permanent failure or when retrying is
+    disabled) with a :class:`~sorolens.RetryEvent`.
     """
     common: dict[str, Any] = {"base_url": base_url, **httpx_args}
     if retry is not False and retry is not None:
@@ -185,10 +188,10 @@ def _build_client(
         nested = common.get("httpx_args")
         if isinstance(nested, dict):
             nested = dict(nested)
-            nested["transport"] = RetryTransport(nested.get("transport"), policy)
+            nested["transport"] = RetryTransport(nested.get("transport"), policy, on_retry=on_retry)
             common["httpx_args"] = nested
         else:
-            common["transport"] = RetryTransport(common.get("transport"), policy)
+            common["transport"] = RetryTransport(common.get("transport"), policy, on_retry=on_retry)
     if timeout is not None:
         common["timeout"] = timeout
     if headers:
@@ -887,6 +890,7 @@ class Client:
         timeout: Any = None,
         headers: dict[str, str] | None = None,
         retry: RetryPolicy | bool | None = True,
+        on_retry: RetryObserver | None = None,
         **httpx_args: Any,
     ) -> None:
         self._client = _build_client(
@@ -895,6 +899,7 @@ class Client:
             timeout=timeout,
             headers=headers,
             retry=retry,
+            on_retry=on_retry,
             **httpx_args,
         )
         self.health = _Health(self)
@@ -1662,6 +1667,7 @@ class AsyncClient:
         timeout: Any = None,
         headers: dict[str, str] | None = None,
         retry: RetryPolicy | bool | None = True,
+        on_retry: RetryObserver | None = None,
         **httpx_args: Any,
     ) -> None:
         self._client = _build_client(
@@ -1670,6 +1676,7 @@ class AsyncClient:
             timeout=timeout,
             headers=headers,
             retry=retry,
+            on_retry=on_retry,
             **httpx_args,
         )
         self.health = _AsyncHealth(self)

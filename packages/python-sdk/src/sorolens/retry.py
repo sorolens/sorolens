@@ -16,6 +16,10 @@ The policy is deliberately conservative:
 * exponential backoff with full jitter is used when no ``Retry-After`` is sent,
 * async retries ``await asyncio.sleep``, so cancelling the task stops the retry
   loop immediately.
+
+An optional ``on_retry`` observer can be attached to :class:`RetryTransport`
+to see retries happen (for metrics or logging) without replacing the
+transport: see :class:`RetryEvent`.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Protocol
 
 import httpx
 
@@ -62,6 +67,35 @@ class RetryPolicy:
 DEFAULT_RETRY_POLICY = RetryPolicy()
 
 
+@dataclass(frozen=True)
+class RetryEvent:
+    """One retry decision, reported to an ``on_retry`` observer.
+
+    ``attempt`` is the 1-based number of the attempt that just failed (``1``
+    for the first request, before any retry has happened yet); ``status`` is
+    that attempt's HTTP response status; ``delay`` is the number of seconds
+    the transport will sleep before the next attempt, from the same
+    :class:`RetryPolicy` that drives the retry itself. The sync and async
+    transports emit the identical event shape, so one observer works for
+    both.
+    """
+
+    attempt: int
+    status: int
+    delay: float
+
+
+class RetryObserver(Protocol):
+    """Callable invoked once per retry, never on the final response.
+
+    A permanent failure (retries exhausted, or a response/method that is not
+    retried at all) and a disabled retry policy (``retry=False``) both emit no
+    events: there is no retry to report.
+    """
+
+    def __call__(self, event: RetryEvent) -> None: ...
+
+
 def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
     """Parse an HTTP ``Retry-After`` value into seconds, or ``None``."""
     if not value:
@@ -95,12 +129,14 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         policy: RetryPolicy | None = None,
         *,
         sleep: object | None = None,
+        on_retry: RetryObserver | None = None,
     ) -> None:
         self._transport = transport
         self._sync_transport: httpx.BaseTransport | None = None
         self._async_transport: httpx.AsyncBaseTransport | None = None
         self.policy = policy or DEFAULT_RETRY_POLICY
         self._sleep = sleep
+        self.on_retry = on_retry
 
     # -- sync ---------------------------------------------------------------
     def _sync(self) -> httpx.BaseTransport:
@@ -119,6 +155,7 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if not self._should_retry(request, response, attempt):
                 return response
             delay = self.policy.delay(attempt, response)
+            self._notify(attempt, response, delay)
             response.close()
             attempt += 1
             sleep(delay)
@@ -139,6 +176,7 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if not self._should_retry(request, response, attempt):
                 return response
             delay = self.policy.delay(attempt, response)
+            self._notify(attempt, response, delay)
             await response.aclose()
             attempt += 1
             await asyncio.sleep(delay)
@@ -150,3 +188,10 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         if request.method.upper() not in self.policy.retry_methods:
             return False
         return response.status_code in self.policy.retry_statuses
+
+    def _notify(self, attempt: int, response: httpx.Response, delay: float) -> None:
+        """Report one retry decision. ``attempt`` is still 0-based here; the
+        observer receives the 1-based attempt number that just failed."""
+        if self.on_retry is None:
+            return
+        self.on_retry(RetryEvent(attempt=attempt + 1, status=response.status_code, delay=delay))

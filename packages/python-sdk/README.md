@@ -86,6 +86,20 @@ client = Client(api_key="sk_...", retry=RetryPolicy(max_retries=5, max_backoff=2
 client = Client(api_key="sk_...", retry=False)  # disable
 ```
 
+To observe retries (for metrics or logging) without replacing the transport,
+pass `on_retry`. It is called once per retry, with the same event shape in
+both the sync and async client, and is never called on a permanent failure
+or while retrying is disabled:
+
+```python
+from sorolens import Client, RetryEvent
+
+def log_retry(event: RetryEvent) -> None:
+    print(f"retry {event.attempt}: status={event.status} delay={event.delay:.2f}s")
+
+client = Client(api_key="sk_...", on_retry=log_retry)
+```
+
 ### Pagination iterators
 
 `contracts`, `events` and `invocations` expose `iter(...)`, which follows

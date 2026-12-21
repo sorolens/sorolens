@@ -20,7 +20,7 @@ from .exceptions import (
     SorolensError,
     ValidationError,
 )
-from .retry import RetryPolicy, RetryTransport
+from .retry import RetryEvent, RetryObserver, RetryPolicy, RetryTransport
 from .webhooks import (
     DEFAULT_TOLERANCE,
     SIGNATURE_HEADER,
@@ -45,6 +45,8 @@ __all__ = [
     "NotFoundError",
     "PaginationError",
     "RateLimitError",
+    "RetryEvent",
+    "RetryObserver",
     "RetryPolicy",
     "RetryTransport",
     "SIGNATURE_HEADER",
