@@ -973,7 +973,6 @@
           "compareContracts",
           "exportContractSnapshot",
           "listContractUpgrades",
-          "getContractHealthScore",
           "getContractSummary",
           "getContractGraph",
           "getContractSpec",
