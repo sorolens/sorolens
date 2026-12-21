@@ -55,6 +55,21 @@ const contractsPage2: MonitoredContract[] = [
   },
 ];
 
+const contractLinkId = contractsPage1[1].contract_id;
+
+async function renderOpenPicker(onChange = vi.fn()) {
+  mockListMonitoredContracts.mockResolvedValue({
+    contracts: contractsPage1,
+    next_cursor: "",
+  });
+  render(<ContractPicker value="" onChange={onChange} />);
+  fireEvent.click(screen.getByTestId("contract-picker-trigger"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("contract-picker-item")).toHaveLength(2)
+  );
+  return onChange;
+}
+
 describe("ContractPicker", () => {
   beforeEach(() => {
     mockListMonitoredContracts.mockReset();
@@ -178,6 +193,49 @@ describe("ContractPicker", () => {
     expect(
       screen.queryByText("Stellar Liquidity Pool")
     ).not.toBeInTheDocument();
+    expect(screen.getByText("Yield Optimizer Vault")).toBeInTheDocument();
+  });
+
+  it("resolves a Sorolens contract URL with a query to its ID before filtering", async () => {
+    const onChange = await renderOpenPicker();
+
+    fireEvent.change(screen.getByTestId("contract-picker-search"), {
+      target: {
+        value: `https://sorolens.xyz/contracts/${contractLinkId}?tab=events`,
+      },
+    });
+
+    expect(onChange).toHaveBeenCalledWith(contractLinkId);
+    expect(screen.getAllByTestId("contract-picker-item")).toHaveLength(1);
+    expect(screen.getByText("Yield Optimizer Vault")).toBeInTheDocument();
+    expect(screen.queryByText("Stellar Liquidity Pool")).toBeNull();
+  });
+
+  it.each([
+    `https://example.com/contracts/${contractLinkId}?tab=events`,
+    `https://sorolens.xyz/events/${contractLinkId}?tab=events`,
+    `https://sorolens.xyz/contracts/${contractLinkId}/events?tab=events`,
+    "https://sorolens.xyz/contracts/NOT_A_VALID_ID?tab=events",
+    `https://sorolens.xyz/contracts?contract=${contractLinkId}`,
+  ])("does not auto-select for invalid link %s", async (link) => {
+    const onChange = await renderOpenPicker();
+
+    fireEvent.change(screen.getByTestId("contract-picker-search"), {
+      target: { value: link },
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("preserves ordinary label search", async () => {
+    const onChange = await renderOpenPicker();
+
+    fireEvent.change(screen.getByTestId("contract-picker-search"), {
+      target: { value: "Yield" },
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("contract-picker-item")).toHaveLength(1);
     expect(screen.getByText("Yield Optimizer Vault")).toBeInTheDocument();
   });
 
