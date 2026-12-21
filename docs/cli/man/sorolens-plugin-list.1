@@ -10,10 +10,19 @@ sorolens-plugin-list - List plugins found on PATH (nothing is executed)
 
 
 .SH DESCRIPTION
-List plugins found on PATH (nothing is executed)
+List the plugin executables (sorolens-*) found on PATH. Nothing is executed.
+
+.PP
+With --all, every executable for a name is listed in PATH order, so a name
+collision shows which file runs ("active") and which are never reached
+("shadowed", with the path that wins).
 
 
 .SH OPTIONS
+\fB--all\fP[=false]
+	Also list executables hidden by an earlier one with the same name, in PATH order
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for list
 
