@@ -97,7 +97,34 @@ export function contractIdFromUrl(href) {
     return null;
   }
   const fromText = findContractIds(href);
-  return fromText.length > 0 ? fromText[0] : null;
+  if (fromText.length > 0) {
+    return fromText[0];
+  }
+  return contractIdFromQuery(href);
+}
+
+/**
+ * Fallback for links where another tool percent-encoded characters of the ID
+ * inside a query value (for example `?contract=%43ABC...`). `URLSearchParams`
+ * decodes each value exactly once, so a double-encoded value (`%2543...`) stays
+ * a literal `%43...` and never matches, and malformed escapes are left as-is.
+ * @param {string} href
+ * @returns {string | null}
+ */
+function contractIdFromQuery(href) {
+  let params;
+  try {
+    params = new URL(href).searchParams;
+  } catch {
+    return null;
+  }
+  for (const value of params.values()) {
+    const found = findContractIds(value);
+    if (found.length > 0) {
+      return found[0];
+    }
+  }
+  return null;
 }
 
 /** Shortens an ID for compact UI: `CABCDE…WXYZ`. */
