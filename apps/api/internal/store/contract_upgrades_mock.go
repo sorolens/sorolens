@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -24,18 +25,26 @@ func (m *MockStore) InsertContractUpgrade(_ context.Context, u ContractUpgrade) 
 	return nil
 }
 
-func (m *MockStore) ListContractUpgrades(_ context.Context, contractID string, limit int) ([]ContractUpgrade, error) {
+func (m *MockStore) ListContractUpgrades(_ context.Context, contractID string, limit int, wasmHash ...string) ([]ContractUpgrade, error) {
 	if m.ListUpgradesErr != nil {
 		return nil, m.ListUpgradesErr
 	}
 	if limit <= 0 {
 		limit = 100
 	}
+	hashFilter := ""
+	if len(wasmHash) > 0 {
+		hashFilter = strings.ToLower(strings.TrimSpace(wasmHash[0]))
+	}
 	out := make([]ContractUpgrade, 0)
 	for _, u := range m.contractUpgrades {
-		if u.ContractID == contractID {
-			out = append(out, u)
+		if u.ContractID != contractID {
+			continue
 		}
+		if hashFilter != "" && strings.ToLower(u.ToHash) != hashFilter {
+			continue
+		}
+		out = append(out, u)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Ledger == out[j].Ledger {
