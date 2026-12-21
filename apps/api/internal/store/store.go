@@ -287,12 +287,42 @@ func ValidContractSort(col string) bool {
 	return contractSortColumns[col] != ""
 }
 
+// DeliveryStatusClass narrows ListDeliveries to deliveries whose response
+// falls in a given HTTP status class, or that never got a response at all
+// (issue #1000).
+type DeliveryStatusClass string
+
+const (
+	// DeliveryStatusClassNone matches deliveries with no response at all: a
+	// transport failure such as a timeout or a connection refusal, where
+	// ResponseStatus is nil.
+	DeliveryStatusClassNone DeliveryStatusClass = "none"
+	DeliveryStatusClass2xx  DeliveryStatusClass = "2xx"
+	DeliveryStatusClass3xx  DeliveryStatusClass = "3xx"
+	DeliveryStatusClass4xx  DeliveryStatusClass = "4xx"
+	DeliveryStatusClass5xx  DeliveryStatusClass = "5xx"
+)
+
+// ValidDeliveryStatusClasses reports whether class is a status class
+// ListDeliveries accepts.
+func ValidDeliveryStatusClasses(class DeliveryStatusClass) bool {
+	switch class {
+	case DeliveryStatusClassNone, DeliveryStatusClass2xx, DeliveryStatusClass3xx,
+		DeliveryStatusClass4xx, DeliveryStatusClass5xx:
+		return true
+	default:
+		return false
+	}
+}
+
 // DeliveryStore is the read/write surface for webhook delivery records
 // (issue #828).
 type DeliveryStore interface {
 	// ListDeliveries returns deliveries for a subscription, newest first.
-	// cursor is opaque; pass "" for the first page.
-	ListDeliveries(ctx context.Context, subscriptionID, cursor string, limit int) ([]WebhookDelivery, string, error)
+	// cursor is opaque; pass "" for the first page. statusClass narrows the
+	// page to one HTTP response class, or DeliveryStatusClassNone for
+	// deliveries with no response; pass "" for no filter.
+	ListDeliveries(ctx context.Context, subscriptionID, cursor string, limit int, statusClass DeliveryStatusClass) ([]WebhookDelivery, string, error)
 
 	// GetDelivery returns one delivery by id, or ErrNotFound.
 	GetDelivery(ctx context.Context, id string) (WebhookDelivery, error)

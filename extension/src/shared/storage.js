@@ -174,6 +174,84 @@ export async function clearApiKey() {
 }
 
 /**
+ * The export format version. Bump this when the shape of the `preferences`
+ * object changes in a way an older importer cannot read; importPreferences
+ * leaves current settings untouched for any version it does not recognize,
+ * rather than guessing at a shape that may not match.
+ */
+export const PREFERENCES_EXPORT_VERSION = 1;
+
+/**
+ * Settings a portable export may carry: display and notification
+ * preferences, plus which network to point at. Deliberately excludes
+ * `apiKey` (a credential) and `userId` and `apiBaseUrl` (this device's
+ * identity and the backend it talks to) — moving browsers should not carry
+ * those along (issue #1029).
+ */
+const EXPORTABLE_PREFERENCE_KEYS = [
+  "network",
+  "showInlineButtons",
+  "trackWatchlist",
+  "notificationsEnabled",
+  "notifySeverities",
+];
+
+/**
+ * Builds a portable, versioned export of the preferences in
+ * EXPORTABLE_PREFERENCE_KEYS. The result contains no account data: no API
+ * key, no user ID, no API base URL.
+ * @returns {Promise<{version: number, exportedAt: number, preferences: object}>}
+ */
+export async function exportPreferences() {
+  const settings = await getSettings();
+  const preferences = {};
+  for (const key of EXPORTABLE_PREFERENCE_KEYS) {
+    preferences[key] = settings[key];
+  }
+  return {
+    version: PREFERENCES_EXPORT_VERSION,
+    exportedAt: Date.now(),
+    preferences,
+  };
+}
+
+/**
+ * Imports a previously exported preferences document, applying only the
+ * allowed keys that are present through saveSettings — so each value is
+ * normalized exactly as it would be from the options UI.
+ *
+ * An export at a version this importer does not recognize, or a malformed
+ * document, leaves the current settings untouched and is reported back
+ * rather than thrown, since a stale or corrupt export is expected input,
+ * not a programming error.
+ *
+ * @param {unknown} data
+ * @returns {Promise<{imported: boolean, reason?: string}>}
+ */
+export async function importPreferences(data) {
+  if (!data || typeof data !== "object") {
+    return { imported: false, reason: "invalid_payload" };
+  }
+  if (data.version !== PREFERENCES_EXPORT_VERSION) {
+    return { imported: false, reason: "unsupported_version" };
+  }
+  const preferences = data.preferences;
+  if (!preferences || typeof preferences !== "object") {
+    return { imported: false, reason: "invalid_payload" };
+  }
+
+  const patch = {};
+  for (const key of EXPORTABLE_PREFERENCE_KEYS) {
+    if (key in preferences) patch[key] = preferences[key];
+  }
+  if (Object.keys(patch).length === 0) {
+    return { imported: false, reason: "invalid_payload" };
+  }
+  await saveSettings(patch);
+  return { imported: true };
+}
+
+/**
  * @typedef {object} CachedStatus
  * @property {string} contractId
  * @property {boolean} tracked

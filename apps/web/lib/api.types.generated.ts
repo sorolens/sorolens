@@ -10326,6 +10326,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal). */
+        status_class?: "2xx" | "3xx" | "4xx" | "5xx" | "none";
       };
       header?: never;
       path: {
@@ -10350,6 +10352,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["ForbiddenRole"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };

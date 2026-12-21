@@ -273,6 +273,7 @@ from .list_watchdog_alerts_response_200 import ListWatchdogAlertsResponse200
 from .list_watchdog_alerts_severity import ListWatchdogAlertsSeverity
 from .list_watched_accounts_response_200 import ListWatchedAccountsResponse200
 from .list_webhook_deliveries_response_200 import ListWebhookDeliveriesResponse200
+from .list_webhook_deliveries_status_class import ListWebhookDeliveriesStatusClass
 from .live_activity_response_200 import LiveActivityResponse200
 from .maintenance_window import MaintenanceWindow
 from .maintenance_window_recurrence import MaintenanceWindowRecurrence
@@ -658,6 +659,7 @@ __all__ = (
     "ListWatchdogAlertsSeverity",
     "ListWatchedAccountsResponse200",
     "ListWebhookDeliveriesResponse200",
+    "ListWebhookDeliveriesStatusClass",
     "LiveActivityResponse200",
     "MaintenanceWindow",
     "MaintenanceWindowRecurrence",
