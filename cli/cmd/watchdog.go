@@ -55,22 +55,53 @@ func runWatchdogStatus(cmd *cobra.Command, args []string) error {
 		return format.PrintJSON(mc)
 	}
 
+	fmt.Println(format.RenderKeyValue(watchdogStatusPairs(mc, time.Now())))
+	return nil
+}
+
+// watchdogStatusPairs renders the human-readable watchdog status view. now is
+// passed in so tests can pin the relative age of the last check.
+func watchdogStatusPairs(mc client.MonitoredContract, now time.Time) [][]string {
 	lastCheck := "never"
 	if mc.LastCheck != nil {
 		lastCheck = mc.LastCheck.Format(time.RFC3339)
 	}
 
-	pairs := [][]string{
+	return [][]string{
 		{"Contract ID", mc.ContractID},
 		{"Name", mc.Name},
 		{"Network", mc.Network},
 		{"Owner", mc.Owner},
 		{"Status", mc.Status},
 		{"Last Check", lastCheck},
+		{"Last Check Age", formatLastCheckAge(mc.LastCheck, now)},
 		{"Check Interval (s)", fmt.Sprintf("%d", mc.CheckInterval)},
 		{"Registered At", mc.RegisteredAt.Format(time.RFC3339)},
 		{"Updated At", mc.UpdatedAt.Format(time.RFC3339)},
 	}
-	fmt.Println(format.RenderKeyValue(pairs))
-	return nil
+}
+
+// formatLastCheckAge describes how long ago the watchdog recorded its last
+// check. A missing or zero timestamp is reported as "unknown", and a future
+// timestamp is clamped to "just now" so the age is never negative.
+func formatLastCheckAge(lastCheck *time.Time, now time.Time) string {
+	if lastCheck == nil || lastCheck.IsZero() {
+		return "unknown"
+	}
+
+	elapsed := now.Sub(*lastCheck)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+
+	switch {
+	case elapsed < time.Minute:
+		return "just now"
+	case elapsed < time.Hour:
+		return fmt.Sprintf("%dm ago", int(elapsed/time.Minute))
+	case elapsed < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(elapsed/time.Hour))
+	default:
+		return fmt.Sprintf("%dd ago", int(elapsed/(24*time.Hour)))
+	}
 }
