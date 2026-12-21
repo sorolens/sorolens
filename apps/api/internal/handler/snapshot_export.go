@@ -164,7 +164,7 @@ func (h *Handler) ContractSnapshotExport(w http.ResponseWriter, r *http.Request)
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+snapshotFilename(contractID)+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+snapshotFilename(contractID, ledger)+`"`)
 	w.Header().Set("Vary", "Accept-Encoding")
 
 	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
@@ -250,9 +250,10 @@ func (h *Handler) snapshotStorage(ctx context.Context, contractID string) ([]sto
 }
 
 // snapshotFilename builds a safe Content-Disposition filename from the
-// contract ID. The ID is attacker-controlled on reads, so anything outside
-// the base64-ish contract alphabet is replaced to keep the header well-formed.
-func snapshotFilename(contractID string) string {
+// contract ID and, when known, the snapshot ledger. The ID is
+// attacker-controlled on reads, so anything outside the base64-ish contract
+// alphabet is replaced to keep the header well-formed.
+func snapshotFilename(contractID string, ledger uint32) string {
 	safe := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
@@ -263,6 +264,9 @@ func snapshotFilename(contractID string) string {
 	}, contractID)
 	if safe == "" {
 		safe = "contract"
+	}
+	if ledger > 0 {
+		return safe + "-ledger-" + strconv.FormatUint(uint64(ledger), 10) + "-snapshot.json"
 	}
 	return safe + "-snapshot.json"
 }

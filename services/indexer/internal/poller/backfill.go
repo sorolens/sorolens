@@ -34,6 +34,34 @@ type BackfillProgress struct {
 // Done reports whether every ledger in the range has been scanned.
 func (b BackfillProgress) Done() bool { return b.NextLedger < b.OldestLedger }
 
+// Counts reports how many ledgers the inclusive range [OldestLedger,
+// NewestLedger] holds, how many have been scanned and how many remain. The walk
+// runs from newest to oldest, so the raw NextLedger cursor counts down and is
+// hard to read on its own. completed+remaining always equals total. The
+// arithmetic is done in uint64 and every subtraction is guarded, so an empty
+// range, a cursor above NewestLedger or a finished range never underflows.
+func (b BackfillProgress) Counts() (total, completed, remaining uint64) {
+	if b.NewestLedger < b.OldestLedger {
+		return 0, 0, 0
+	}
+	total = uint64(b.NewestLedger) - uint64(b.OldestLedger) + 1
+	if !b.Done() {
+		next := b.NextLedger
+		if next > b.NewestLedger {
+			next = b.NewestLedger
+		}
+		remaining = uint64(next) - uint64(b.OldestLedger) + 1
+	}
+	return total, total - remaining, remaining
+}
+
+// progressLogArgs returns the remaining-ledger counts as structured log
+// fields, for the existing backfill progress logs.
+func (b BackfillProgress) progressLogArgs() []any {
+	total, completed, remaining := b.Counts()
+	return []any{"total_ledgers", total, "completed_ledgers", completed, "remaining_ledgers", remaining}
+}
+
 // BackfillWindow is one scanned window, committed atomically: the rows, the
 // new position and, when Complete is set, the switch to the active status.
 type BackfillWindow struct {
@@ -121,7 +149,9 @@ func (p *Poller) runBackfill(ctx, stop context.Context, rpc RPCClient, contract 
 
 	for !progress.Done() {
 		if stop.Err() != nil || time.Now().After(deadline) {
-			log.Info("backfill paused, resuming on the next pass", "next_ledger", progress.NextLedger)
+			log.Info("backfill paused, resuming on the next pass",
+				append([]any{"next_ledger", progress.NextLedger}, progress.progressLogArgs()...)...,
+			)
 			return nil
 		}
 
@@ -150,10 +180,12 @@ func (p *Poller) runBackfill(ctx, stop context.Context, rpc RPCClient, contract 
 			return err
 		}
 		log.Info("backfill window indexed",
-			"start_ledger", low,
-			"end_ledger", high,
-			"events", len(events),
-			"invocations", len(invocations),
+			append([]any{
+				"start_ledger", low,
+				"end_ledger", high,
+				"events", len(events),
+				"invocations", len(invocations),
+			}, progress.progressLogArgs()...)...,
 		)
 		if progress.Done() {
 			log.Info("backfill complete", "oldest_ledger", progress.OldestLedger, "newest_ledger", progress.NewestLedger)

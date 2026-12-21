@@ -81,5 +81,38 @@ describe("NetworkSelector", () => {
     expect(await screen.findByTestId("network-probe")).toHaveTextContent(
       "mainnet"
     );
+    expect(
+      screen.getByRole("status", { name: "Network status" })
+    ).toBeEmptyDOMElement();
+  });
+
+  it("announces a committed selection politely without moving focus, and stays quiet initially or when re-selecting the same value", () => {
+    renderSelector();
+
+    const select = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Network",
+    });
+    const status = screen.getByRole("status", { name: "Network status" });
+
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toBeEmptyDOMElement();
+
+    select.focus();
+    expect(select).toHaveFocus();
+
+    // Selecting the same value stays quiet.
+    fireEvent.change(select, { target: { value: ALL_NETWORKS } });
+    expect(status).toBeEmptyDOMElement();
+    expect(select).toHaveFocus();
+
+    // Selecting a new network announces it once without moving focus.
+    fireEvent.change(select, { target: { value: "testnet" } });
+    expect(status).toHaveTextContent("Active network: testnet");
+    expect(select).toHaveFocus();
+
+    // Re-selecting the same network does not re-announce or clear/mutate unexpectedly.
+    fireEvent.change(select, { target: { value: "testnet" } });
+    expect(status).toHaveTextContent("Active network: testnet");
+    expect(select).toHaveFocus();
   });
 });

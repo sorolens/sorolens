@@ -132,6 +132,7 @@ from .forecast_series_metric import ForecastSeriesMetric
 from .get_alert_counts_network import GetAlertCountsNetwork
 from .get_alert_counts_response_200 import GetAlertCountsResponse200
 from .get_alert_counts_response_200_counts import GetAlertCountsResponse200Counts
+from .get_api_v1_labels_scope import GetApiV1LabelsScope
 from .get_api_v1_search_response_200 import GetApiV1SearchResponse200
 from .get_contract_forecast_response_200 import GetContractForecastResponse200
 from .get_contract_report_format import GetContractReportFormat
@@ -538,6 +539,7 @@ __all__ = (
     "GetAlertCountsNetwork",
     "GetAlertCountsResponse200",
     "GetAlertCountsResponse200Counts",
+    "GetApiV1LabelsScope",
     "GetApiV1SearchResponse200",
     "GetContractForecastResponse200",
     "GetContractReportFormat",
