@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useLastUpdated } from "@/hooks/useLastUpdated";
-import { formatClockTime, formatRelativeTime } from "@/lib/lastUpdated";
+import { useLocale } from "@/lib/i18n";
+import { formatRelativeTime } from "@/lib/lastUpdated";
 
 /**
  * Footer line telling users when the data on the current page was last
@@ -16,16 +17,24 @@ import { formatClockTime, formatRelativeTime } from "@/lib/lastUpdated";
  */
 export function LastUpdated() {
   const { timestamp, resource } = useLastUpdated();
+  const { formatDateTime } = useLocale();
   const [now, setNow] = useState(() => Date.now());
+
+  const validTimestamp =
+    timestamp !== null &&
+    Number.isFinite(timestamp) &&
+    !Number.isNaN(new Date(timestamp).getTime())
+      ? timestamp
+      : null;
 
   // Keep the "x minutes ago" part honest while a page sits idle.
   useEffect(() => {
-    if (timestamp === null) return;
+    if (validTimestamp === null) return;
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
-  }, [timestamp]);
+  }, [validTimestamp]);
 
-  if (timestamp === null) {
+  if (validTimestamp === null) {
     return (
       <p
         data-testid="last-updated"
@@ -38,6 +47,12 @@ export function LastUpdated() {
     );
   }
 
+  const iso = new Date(validTimestamp).toISOString();
+  const absolute = formatDateTime(validTimestamp, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
+
   return (
     <p
       data-testid="last-updated"
@@ -46,11 +61,11 @@ export function LastUpdated() {
       className="tabular-nums"
     >
       Last updated{" "}
-      <time dateTime={new Date(timestamp).toISOString()}>
-        {formatClockTime(timestamp)}
+      <time dateTime={iso} title={absolute}>
+        {absolute}
       </time>{" "}
       <span className="text-[var(--color-text-secondary)]">
-        ({formatRelativeTime(timestamp, now)})
+        ({formatRelativeTime(validTimestamp, now)})
       </span>
       {resource ? (
         <span className="text-[var(--color-text-secondary)]">
