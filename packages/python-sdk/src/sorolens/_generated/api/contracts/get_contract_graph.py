@@ -8,18 +8,32 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.contract_graph import ContractGraph
 from ...models.error import Error
-from ...types import Response
+from ...models.get_contract_graph_direction import GetContractGraphDirection
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
+    *,
+    direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    json_direction: str | Unset = UNSET
+    if not isinstance(direction, Unset):
+        json_direction = direction.value
+
+    params["direction"] = json_direction
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/api/v1/contracts/{id}/graph".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -42,6 +56,11 @@ def _parse_response(
         response_404 = Error.from_dict(response.json())
 
         return response_404
+
+    if response.status_code == 422:
+        response_422 = Error.from_dict(response.json())
+
+        return response_422
 
     if response.status_code == 500:
         response_500 = Error.from_dict(response.json())
@@ -69,6 +88,7 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> Response[ContractGraph | Error]:
     """Get the contract's cross-contract call graph
 
@@ -76,6 +96,7 @@ def sync_detailed(
 
     Args:
         id (str):
+        direction (GetContractGraphDirection | Unset):  Default: GetContractGraphDirection.BOTH.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -87,6 +108,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        direction=direction,
     )
 
     response = client.get_httpx_client().request(
@@ -100,6 +122,7 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> ContractGraph | Error | None:
     """Get the contract's cross-contract call graph
 
@@ -107,6 +130,7 @@ def sync(
 
     Args:
         id (str):
+        direction (GetContractGraphDirection | Unset):  Default: GetContractGraphDirection.BOTH.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -119,6 +143,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        direction=direction,
     ).parsed
 
 
@@ -126,6 +151,7 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> Response[ContractGraph | Error]:
     """Get the contract's cross-contract call graph
 
@@ -133,6 +159,7 @@ async def asyncio_detailed(
 
     Args:
         id (str):
+        direction (GetContractGraphDirection | Unset):  Default: GetContractGraphDirection.BOTH.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -144,6 +171,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        direction=direction,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -155,6 +183,7 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> ContractGraph | Error | None:
     """Get the contract's cross-contract call graph
 
@@ -162,6 +191,7 @@ async def asyncio(
 
     Args:
         id (str):
+        direction (GetContractGraphDirection | Unset):  Default: GetContractGraphDirection.BOTH.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -175,5 +205,6 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            direction=direction,
         )
     ).parsed

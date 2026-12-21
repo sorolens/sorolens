@@ -54,6 +54,15 @@ impl Error {
         }
     }
 
+    /// Whether the API rate-limited the request (HTTP 429).
+    ///
+    /// Classification is based only on the HTTP status, never on the error
+    /// message text, so a transport error or a message that merely mentions
+    /// 429 does not count as rate limiting.
+    pub fn is_rate_limited(&self) -> bool {
+        self.status() == Some(429)
+    }
+
     /// The structured API error, when the failure came from an API response.
     pub fn api_error(&self) -> Option<&ApiError> {
         match self {
@@ -255,6 +264,31 @@ mod tests {
             br#"{"error":{"code":"RATE_LIMITED","message":"slow down"}}"#,
         );
         assert_eq!(err.to_string(), "HTTP 429 RATE_LIMITED: slow down");
+    }
+
+    #[test]
+    fn is_rate_limited_only_for_http_429() {
+        let rate_limited = Error::Api(parse_api_error(
+            429,
+            br#"{"error":{"code":"RATE_LIMITED","message":"slow down"}}"#,
+        ));
+        assert!(rate_limited.is_rate_limited());
+
+        let unavailable = Error::Api(parse_api_error(503, br#"{"error":"try later"}"#));
+        assert!(!unavailable.is_rate_limited());
+
+        let transport = Error::transport(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "request timed out",
+        ));
+        assert!(!transport.is_rate_limited());
+
+        // A success-like status whose message mentions 429 is not throttling.
+        let mentions_429 = Error::Api(parse_api_error(
+            200,
+            br#"{"message":"429 requests remaining"}"#,
+        ));
+        assert!(!mentions_429.is_rate_limited());
     }
 
     #[test]

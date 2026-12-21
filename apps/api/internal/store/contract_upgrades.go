@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -18,8 +19,10 @@ type ContractUpgradeStore interface {
 	InsertContractUpgrade(ctx context.Context, u ContractUpgrade) error
 
 	// ListContractUpgrades returns the upgrade history for a contract, newest
-	// first, up to limit entries. Returns an empty slice when there is none.
-	ListContractUpgrades(ctx context.Context, contractID string, limit int) ([]ContractUpgrade, error)
+	// first, up to limit entries. An optional normalized Wasm hash filters
+	// results to entries whose recorded new hash (to_hash) matches.
+	// Returns an empty slice when there is none.
+	ListContractUpgrades(ctx context.Context, contractID string, limit int, wasmHash ...string) ([]ContractUpgrade, error)
 
 	// LatestContractUpgrade returns the most recent upgrade for a contract, or
 	// ErrNotFound when the contract has never been upgraded.
@@ -38,16 +41,21 @@ func (s *postgresStore) InsertContractUpgrade(ctx context.Context, u ContractUpg
 	return err
 }
 
-func (s *postgresStore) ListContractUpgrades(ctx context.Context, contractID string, limit int) ([]ContractUpgrade, error) {
+func (s *postgresStore) ListContractUpgrades(ctx context.Context, contractID string, limit int, wasmHash ...string) ([]ContractUpgrade, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	hashFilter := ""
+	if len(wasmHash) > 0 {
+		hashFilter = strings.ToLower(strings.TrimSpace(wasmHash[0]))
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, contract_id, from_hash, to_hash, ledger, COALESCE(tx_hash,''), at
 		FROM contract_upgrades
 		WHERE contract_id = $1
+		  AND ($2 = '' OR LOWER(to_hash) = $2)
 		ORDER BY ledger DESC, id DESC
-		LIMIT $2`, contractID, limit)
+		LIMIT $3`, contractID, hashFilter, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list contract upgrades: %w", err)
 	}
