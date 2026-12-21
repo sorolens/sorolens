@@ -17,6 +17,7 @@ def _get_kwargs(
     *,
     direction: GetContractGraphDirection | Unset = GetContractGraphDirection.BOTH,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     json_direction: str | Unset = UNSET

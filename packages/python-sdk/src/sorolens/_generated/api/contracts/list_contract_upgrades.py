@@ -19,6 +19,7 @@ def _get_kwargs(
     limit: int | Unset = 50,
     wasm_hash: str | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     params["limit"] = limit

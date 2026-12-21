@@ -19,6 +19,7 @@ def _get_kwargs(
     window: GetContractUptimeWindow | Unset = UNSET,
     as_of: datetime.datetime | Unset = UNSET,
 ) -> dict[str, Any]:
+
     params: dict[str, Any] = {}
 
     json_window: str | Unset = UNSET
