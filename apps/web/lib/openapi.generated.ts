@@ -3573,6 +3573,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             type: "integer",
             default: "50",
           },
+          {
+            name: "status_class",
+            in: "query",
+            required: false,
+            description:
+              "Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal).",
+            type: "string",
+          },
         ],
       },
     },
