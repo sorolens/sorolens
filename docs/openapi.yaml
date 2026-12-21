@@ -4354,9 +4354,14 @@ paths:
         - in: query
           name: query
           schema: { type: string }
+        - in: query
+          name: scope
+          schema: { type: string, enum: [public, workspace] }
       responses:
         '200':
           description: Visible public and workspace labels
+        '422':
+          $ref: "#/components/responses/InvalidInput"
     post:
       summary: Create or update an account label
       requestBody:
@@ -5400,7 +5405,7 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-              description: attachment; filename="<contract_id>-snapshot.json"
+              description: attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown)
             Content-Encoding:
               schema:
                 type: string

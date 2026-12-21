@@ -1960,6 +1960,7 @@ export interface paths {
       parameters: {
         query?: {
           query?: string;
+          scope?: "public" | "workspace";
         };
         header?: never;
         path?: never;
@@ -1974,6 +1975,7 @@ export interface paths {
           };
           content?: never;
         };
+        422: components["responses"]["InvalidInput"];
       };
     };
     put?: never;
@@ -9798,7 +9800,7 @@ export interface operations {
       /** @description Versioned contract snapshot export */
       200: {
         headers: {
-          /** @description attachment; filename="<contract_id>-snapshot.json" */
+          /** @description attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown) */
           "Content-Disposition"?: string;
           /** @description gzip when the client advertises Accept-Encoding gzip. */
           "Content-Encoding"?: string;

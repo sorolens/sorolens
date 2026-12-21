@@ -71,6 +71,38 @@ export interface EventEnvelope {
   data: unknown;
 }
 
+/** Per-dimension breakdown of a contract's composite health score. */
+export interface ContractHealthScoreComponents {
+  uptime: number;
+  error_rate: number;
+  performance: number;
+  storage_ttl: number;
+}
+
+/** One recorded hourly health-score snapshot. */
+export interface ContractHealthScorePoint {
+  computed_at: string;
+  score: number;
+}
+
+/** Response of `GET /api/v1/contracts/{id}/health-score` (`HealthScore` in the OpenAPI spec). */
+export interface ContractHealthScore {
+  contract_id: string;
+  /** Composite 0-100 score. `0` is a real score and is never treated as missing. */
+  score: number;
+  components: ContractHealthScoreComponents;
+  computed_at: string;
+  /** Hourly snapshots, oldest first. Present when history is requested. */
+  history?: ContractHealthScorePoint[];
+}
+
+export interface HealthScoreParams {
+  /** Maximum number of hourly snapshots to return (1-720), oldest first. */
+  historyLimit?: number;
+  /** Inclusive RFC 3339 computed-at cutoff. Requests history with the server's default limit. */
+  historySince?: string;
+}
+
 export interface StreamOptions {
   contractId?: string;
   lastEventId?: string;
@@ -152,6 +184,26 @@ export class SorolensClient {
 
   getContractStats(contractId: string, window?: string): Promise<JsonObject> {
     return this.get(`/api/v1/contracts/${encodeURIComponent(contractId)}/stats`, { window });
+  }
+
+  /**
+   * Composite 0-100 health score for a contract.
+   *
+   * Pass {@link HealthScoreParams.historyLimit} or `historySince` to include
+   * hourly snapshots. A score of `0` is a real value and is returned as `0`.
+   */
+  async getContractHealthScore(
+    contractId: string,
+    params: HealthScoreParams = {},
+  ): Promise<ContractHealthScore> {
+    const query: ListParams = {};
+    if (params.historyLimit !== undefined) query.history_limit = params.historyLimit;
+    if (params.historySince !== undefined) query.history_since = params.historySince;
+    const body = await this.get(
+      `/api/v1/contracts/${encodeURIComponent(contractId)}/health-score`,
+      query,
+    );
+    return body as unknown as ContractHealthScore;
   }
 
   listContracts(params: ListParams = {}): Promise<Page<JsonObject>> {

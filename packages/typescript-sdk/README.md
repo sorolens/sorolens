@@ -42,6 +42,19 @@ for await (const event of client.events(contractId, { limit: 100 })) {
 }
 ```
 
+### Contract health score
+
+```ts
+const health = await client.getContractHealthScore(contractId, {
+  historyLimit: 24, // optional; omit to skip history
+});
+
+console.log(health.score, health.components.uptime);
+for (const point of health.history ?? []) console.log(point.computed_at, point.score);
+```
+
+A score of `0` is a real value and is returned as `0`, never as `undefined`.
+
 All methods accept an injected `fetch` for tests or custom runtimes:
 
 ```ts

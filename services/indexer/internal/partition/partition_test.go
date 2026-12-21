@@ -3,6 +3,8 @@ package partition
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -143,5 +145,69 @@ func TestMonthEndCalculationDoesNotSkipMonth(t *testing.T) {
 	nextMonth := firstOfMonth.AddDate(0, 1, 0)
 	if nextMonth.Month() != time.February {
 		t.Errorf("Month = %v, want February", nextMonth.Month())
+	}
+}
+
+// failAtStore records calls and fails on the call for failYear/failMonth.
+type failAtStore struct {
+	mockPartitionStore
+	failYear  int
+	failMonth int
+	err       error
+}
+
+func (f *failAtStore) CreateMonthlyPartitionIfNotExists(ctx context.Context, year int, month int) error {
+	_ = f.mockPartitionStore.CreateMonthlyPartitionIfNotExists(ctx, year, month)
+	if year == f.failYear && month == f.failMonth {
+		return f.err
+	}
+	return nil
+}
+
+func ensureTimesPermutations() (a, b []time.Time) {
+	jan24 := time.Date(2024, time.January, 15, 0, 0, 0, 0, time.UTC)
+	mar24 := time.Date(2024, time.March, 2, 10, 0, 0, 0, time.UTC)
+	dec23 := time.Date(2023, time.December, 31, 23, 59, 0, 0, time.UTC)
+	// 2024-02-01 00:30 +02:00 is 2024-01-31 22:30 UTC, i.e. January.
+	janOffset := time.Date(2024, time.February, 1, 0, 30, 0, 0, time.FixedZone("x", 2*3600))
+	a = []time.Time{mar24, {}, jan24, dec23, janOffset, mar24}
+	b = []time.Time{dec23, janOffset, mar24, jan24, {}, mar24}
+	return a, b
+}
+
+func TestEnsureForTimesChronologicalOrder(t *testing.T) {
+	ctx := context.Background()
+	a, b := ensureTimesPermutations()
+	want := []partitionCall{{2023, 12}, {2024, 1}, {2024, 3}}
+
+	for name, in := range map[string][]time.Time{"a": a, "b": b} {
+		mock := &mockPartitionStore{}
+		if err := EnsureForTimes(ctx, mock, in); err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+		if !reflect.DeepEqual(mock.calls, want) {
+			t.Errorf("%s: calls = %v, want %v", name, mock.calls, want)
+		}
+	}
+}
+
+func TestEnsureForTimesErrorStopsAtSameMonth(t *testing.T) {
+	ctx := context.Background()
+	a, b := ensureTimesPermutations()
+	boom := errors.New("boom")
+	wantCalls := []partitionCall{{2023, 12}, {2024, 1}}
+
+	for name, in := range map[string][]time.Time{"a": a, "b": b} {
+		store := &failAtStore{failYear: 2024, failMonth: 1, err: boom}
+		err := EnsureForTimes(ctx, store, in)
+		if !errors.Is(err, boom) {
+			t.Fatalf("%s: error %v does not wrap %v", name, err, boom)
+		}
+		if !strings.Contains(err.Error(), "2024-01") {
+			t.Errorf("%s: error %q does not name failing month 2024-01", name, err)
+		}
+		if !reflect.DeepEqual(store.calls, wantCalls) {
+			t.Errorf("%s: calls = %v, want %v", name, store.calls, wantCalls)
+		}
 	}
 }

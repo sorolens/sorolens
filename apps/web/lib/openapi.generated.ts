@@ -2615,6 +2615,12 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             type: "string",
           },
+          {
+            name: "scope",
+            in: "query",
+            required: false,
+            type: "string",
+          },
         ],
       },
       post: {

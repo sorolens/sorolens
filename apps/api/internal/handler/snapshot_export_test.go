@@ -85,7 +85,7 @@ func TestContractSnapshotExportShape(t *testing.T) {
 	if got := w.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 		t.Errorf("Content-Type: got %q", got)
 	}
-	wantDisposition := `attachment; filename="` + snapshotContract + `-snapshot.json"`
+	wantDisposition := `attachment; filename="` + snapshotContract + `-ledger-3000-snapshot.json"`
 	if got := w.Header().Get("Content-Disposition"); got != wantDisposition {
 		t.Errorf("Content-Disposition: got %q want %q", got, wantDisposition)
 	}
@@ -235,5 +235,49 @@ func TestContractSnapshotExportEmptySections(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"last_event_id"`) {
 		t.Errorf("last_event_id must be omitted when there are no events: %s", raw)
+	}
+	wantFallback := `attachment; filename="` + snapshotContract + `-snapshot.json"`
+	if got := w.Header().Get("Content-Disposition"); got != wantFallback {
+		t.Errorf("fallback Content-Disposition: got %q want %q", got, wantFallback)
+	}
+}
+
+func TestContractSnapshotExportDistinctLedgerFilenames(t *testing.T) {
+	ms := seedSnapshotStore(t)
+	srv := newTestHandler(ms, true, true)
+
+	w1, raw1 := snapshotExportRequest(t, srv, "")
+	if w1.Code != http.StatusOK {
+		t.Fatalf("first export: want 200, got %d", w1.Code)
+	}
+	body1 := decodeSnapshotExport(t, raw1)
+	cd1 := w1.Header().Get("Content-Disposition")
+	want1 := `attachment; filename="` + snapshotContract + `-ledger-3000-snapshot.json"`
+	if cd1 != want1 || body1.Ledger != 3000 {
+		t.Fatalf("first export: got cd=%q ledger=%d, want %q / 3000", cd1, body1.Ledger, want1)
+	}
+
+	if err := ms.BatchInsertEvents(nil, []store.Event{{
+		ID:         "e3",
+		ContractID: snapshotContract,
+		Network:    "testnet",
+		Ledger:     4500,
+		Type:       "contract",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	w2, raw2 := snapshotExportRequest(t, srv, "")
+	if w2.Code != http.StatusOK {
+		t.Fatalf("second export: want 200, got %d", w2.Code)
+	}
+	body2 := decodeSnapshotExport(t, raw2)
+	cd2 := w2.Header().Get("Content-Disposition")
+	want2 := `attachment; filename="` + snapshotContract + `-ledger-4500-snapshot.json"`
+	if cd2 != want2 || body2.Ledger != 4500 {
+		t.Fatalf("second export: got cd=%q ledger=%d, want %q / 4500", cd2, body2.Ledger, want2)
+	}
+	if cd1 == cd2 {
+		t.Fatalf("expected distinct filenames for different ledgers, both were %q", cd1)
 	}
 }
