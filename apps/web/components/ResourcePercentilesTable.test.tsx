@@ -61,9 +61,7 @@ describe("ResourcePercentilesTable", () => {
     expect(
       screen.getByText(/instructions, bytes, or stroops/)
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/not an average or a maximum/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/not an average or a maximum/)).toBeInTheDocument();
     // The explanations sit alongside the values, which stay unchanged.
     const cpu = screen.getByRole("row", { name: /CPU/ });
     expect(within(cpu).getByText("120,000")).toBeInTheDocument();

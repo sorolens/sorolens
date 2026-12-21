@@ -46,8 +46,8 @@ export function ResourcePercentilesTable({
       </h2>
       <p className="mb-4 text-sm text-[var(--color-text-secondary)]">
         Read each value in the unit shown on its row — instructions, bytes, or
-        stroops. A percentile is not an average or a maximum: for example, a
-        p95 fee means 95% of invocations cost that many stroops or less.
+        stroops. A percentile is not an average or a maximum: for example, a p95
+        fee means 95% of invocations cost that many stroops or less.
       </p>
       <div className="overflow-x-auto rounded-lg bg-[var(--color-bg-card)]">
         <table className="w-full text-sm">
