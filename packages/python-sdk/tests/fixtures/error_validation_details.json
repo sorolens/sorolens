@@ -1,0 +1,12 @@
+{
+  "error": {
+    "code": "INVALID_INPUT",
+    "message": "invalid query parameters",
+    "request_id": "req_422",
+    "details": [
+      {"field": "limit", "message": "must be between 1 and 200", "code": "out_of_range"},
+      {"field": "cursor", "message": "is not a valid cursor"},
+      {"field": "network", "message": "must be one of mainnet, testnet", "code": "enum"}
+    ]
+  }
+}
