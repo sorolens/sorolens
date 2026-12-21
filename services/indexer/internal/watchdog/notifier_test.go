@@ -188,6 +188,80 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
+// TestFormatDiscordEmbedLongMessage covers issue #1041: a long alert
+// description must stay within Discord's embed limits without losing its
+// end, and multibyte text must never be split mid-rune.
+func TestFormatDiscordEmbedLongMessage(t *testing.T) {
+	alert := criticalAlert()
+	// An unbroken line (no spaces/newlines) well past the description
+	// budget, built from multibyte runes throughout.
+	alert.Message = strings.Repeat("契約アラート", 1000) + "TAIL-MARKER-END"
+
+	url, body, err := FormatNotification(
+		AlertSubscription{ID: "s1", ChannelType: ChannelDiscord, WebhookURL: "https://discord.com/api/webhooks/1/abc"},
+		alert)
+	if err != nil {
+		t.Fatalf("format: %v", err)
+	}
+	if url != "https://discord.com/api/webhooks/1/abc" {
+		t.Fatalf("url: %s", url)
+	}
+	if !json.Valid(body) {
+		t.Fatalf("body is not valid JSON")
+	}
+	var p map[string]any
+	if err := json.Unmarshal(body, &p); err != nil {
+		t.Fatalf("payload is not JSON: %v", err)
+	}
+	desc, _ := dig(t, p, "embeds", 0, "description").(string)
+
+	if n := len([]rune(desc)); n > discordDescriptionLimit {
+		t.Fatalf("description is %d runes, want <= %d", n, discordDescriptionLimit)
+	}
+	if !strings.HasSuffix(desc, "TAIL-MARKER-END") {
+		t.Fatalf("description lost the message's end: %q", desc)
+	}
+	if !strings.HasPrefix(desc, "契約アラート") {
+		t.Fatalf("description lost the message's start: %q", desc)
+	}
+	if !strings.Contains(desc, "truncated") {
+		t.Fatalf("truncation is not marked: %q", desc)
+	}
+	// Re-encoding to UTF-8 and back must round-trip: no rune was split.
+	for _, r := range desc {
+		if r == '\uFFFD' {
+			t.Fatalf("description contains a replacement rune: a multibyte sequence was split: %q", desc)
+		}
+	}
+}
+
+// TestFormatDiscordEmbedShortMessageUnchanged covers issue #1041's other
+// acceptance criterion: an alert already within the embed limits keeps its
+// current layout, untouched by the new truncator.
+func TestFormatDiscordEmbedShortMessageUnchanged(t *testing.T) {
+	_, p := decode(t, AlertSubscription{ID: "s1", ChannelType: ChannelDiscord, WebhookURL: "https://discord.com/api/webhooks/1/abc"})
+	if got := dig(t, p, "embeds", 0, "description"); got != "health check missed 3 intervals" {
+		t.Errorf("description: %v", got)
+	}
+}
+
+func TestDiscordTruncateMiddle(t *testing.T) {
+	if got := discordTruncateMiddle("short", 100); got != "short" {
+		t.Fatalf("short message changed: %q", got)
+	}
+	long := strings.Repeat("ö", 50) // multibyte throughout
+	got := discordTruncateMiddle(long, 20)
+	if n := len([]rune(got)); n > 20 {
+		t.Fatalf("got %d runes, want <= 20", n)
+	}
+	if !strings.HasPrefix(got, "ö") || !strings.HasSuffix(got, "ö") {
+		t.Fatalf("head/tail not preserved: %q", got)
+	}
+	if !strings.Contains(got, "truncated") {
+		t.Fatalf("no truncation marker: %q", got)
+	}
+}
+
 type fakeSubStore struct{ subs []AlertSubscription }
 
 func (f fakeSubStore) ListByContract(_ context.Context, _ string) ([]AlertSubscription, error) {

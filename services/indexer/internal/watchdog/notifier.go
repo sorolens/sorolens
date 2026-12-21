@@ -187,14 +187,44 @@ func discordColor(severity string) int {
 	}
 }
 
+// Discord embed limits (title, description) leave headroom below the API's
+// hard caps (256, 4096) so the combined-embed 6000-character budget is never
+// at risk from this one field.
+const (
+	discordTitleLimit       = 256
+	discordDescriptionLimit = 4000
+)
+
+// discordTruncateMiddle bounds s to at most limit runes. Unlike truncate,
+// which keeps only the start, it keeps both the start and the end of s and
+// marks the omitted middle, so a long alert does not lose whatever useful
+// detail sits at its tail (issue #1041). Multibyte text is never split mid
+// rune. Text that already fits is returned unchanged.
+func discordTruncateMiddle(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	marker := []rune(" …[truncated]… ")
+	if limit <= len(marker) {
+		// No room for both halves and the marker: fall back to a plain
+		// front truncation, still rune-safe and within the limit.
+		return truncate(s, limit)
+	}
+	remaining := limit - len(marker)
+	head := remaining - remaining/2
+	tail := remaining / 2
+	return string(r[:head]) + string(marker) + string(r[len(r)-tail:])
+}
+
 // discordPayload is a Discord webhook message with one embed.
 func discordPayload(a Alert) map[string]any {
 	return map[string]any{
 		"username": "Sorolens",
 		"embeds": []any{
 			map[string]any{
-				"title":       truncate(fmt.Sprintf("%s alert", a.Severity), 256),
-				"description": truncate(a.Message, 4000),
+				"title":       truncate(fmt.Sprintf("%s alert", a.Severity), discordTitleLimit),
+				"description": discordTruncateMiddle(a.Message, discordDescriptionLimit),
 				"url":         explorerURL(a),
 				"color":       discordColor(a.Severity),
 				"timestamp":   a.Timestamp.UTC().Format(time.RFC3339),
