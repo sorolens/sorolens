@@ -1432,6 +1432,44 @@ mod test {
         assert_eq!(record.last_check, 1_700_000_500);
     }
 
+    // ---- successive status reports keep immutable registration fields (#1071) ---
+
+    #[test]
+    fn successive_equal_status_reports_advance_last_check_only() {
+        let env = Env::default();
+        let registered_at = 1_700_020_000u64;
+        set_timestamp(&env, registered_at);
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        let monitored = Address::generate(&env);
+        let interval = 90u64;
+        client.register_contract(&owner, &monitored, &symbol_short!("svc"), &interval);
+
+        let metadata = SString::from_str(&env, "ok");
+        let first_check = registered_at + 45;
+        set_timestamp(&env, first_check);
+        client.report_status(&owner, &monitored, &HealthStatus::Healthy, &metadata);
+
+        let first = client.get_status(&monitored);
+        assert_eq!(first.last_check, first_check);
+        assert_eq!(first.registered_at, registered_at);
+        assert_eq!(first.owner, owner);
+        assert_eq!(first.check_interval, interval);
+
+        // Same status reported later: only last_check moves with the ledger clock.
+        let second_check = first_check + 300;
+        set_timestamp(&env, second_check);
+        client.report_status(&owner, &monitored, &HealthStatus::Healthy, &metadata);
+
+        let second = client.get_status(&monitored);
+        assert_eq!(second.last_check, second_check);
+        assert_eq!(second.status, HealthStatus::Healthy);
+        assert_eq!(second.name, symbol_short!("svc"));
+        assert_eq!(second.registered_at, registered_at);
+        assert_eq!(second.owner, owner);
+        assert_eq!(second.check_interval, interval);
+    }
+
     #[test]
     #[should_panic(expected = "only admin or owner")]
     fn non_owner_cannot_report_status() {
