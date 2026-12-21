@@ -3705,6 +3705,12 @@ export interface components {
       p95: number;
       /** Format: double */
       p99: number;
+      /**
+       * Format: int64
+       * @description Number of invocations in the window with a value for this metric, which the percentiles were computed from. 0 when there were none, in which case every percentile is 0 as well.
+       * @example 3
+       */
+      sample_count: number;
     };
     /** @description Per-invocation resource usage percentiles over the requested window. Returned by the contract stats endpoint; every value is 0 when the window has no invocations. */
     ResourcePercentiles: {

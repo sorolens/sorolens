@@ -8036,7 +8036,7 @@ components:
 
     PercentileValues:
       type: object
-      required: [p50, p95, p99]
+      required: [p50, p95, p99, sample_count]
       properties:
         p50:
           type: number
@@ -8047,6 +8047,15 @@ components:
         p99:
           type: number
           format: double
+        sample_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            Number of invocations in the window with a value for this metric,
+            which the percentiles were computed from. 0 when there were none,
+            in which case every percentile is 0 as well.
+          example: 3
 
     ResourcePercentiles:
       type: object
