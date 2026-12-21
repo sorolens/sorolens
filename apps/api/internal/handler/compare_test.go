@@ -90,6 +90,8 @@ type compareResponse struct {
 		AvgFee           float64          `json:"avg_fee"`
 		HealthScore      *int32           `json:"health_score"`
 		HealthComponents map[string]int32 `json:"health_components"`
+		LastSyncedLedger uint32           `json:"last_synced_ledger"`
+		LedgerGap        *uint32          `json:"ledger_gap"`
 		EventVolume      []struct {
 			Timestamp string `json:"timestamp"`
 			Count     int64  `json:"count"`
@@ -287,5 +289,39 @@ func TestCompareContracts_QueryErrorIsolatesContract(t *testing.T) {
 	}
 	if len(resp.Contracts) != 1 || resp.Contracts[0].Error == "" {
 		t.Errorf("want an isolated error entry, got %+v", resp.Contracts)
+	}
+}
+
+// TestCompareContracts_FreshnessOptIn covers issue #994 at the HTTP layer:
+// ledger_gap is entirely absent by default, present once ?freshness=true is
+// given, and an invalid value is rejected the same way other boolean query
+// flags are (see GetTransaction's summary=). MockStore never reports a
+// synced ledger, so every entry here has no known sync point and must come
+// back with ledger_gap omitted even when freshness is requested — the gap
+// math itself is covered directly in TestComputeFreshnessGaps.
+func TestCompareContracts_FreshnessOptIn(t *testing.T) {
+	id := compareID("F1")
+	ms := store.NewMockStore()
+	seedCompareContract(t, ms, id, "testnet", 1, 1, 100, 10, nil)
+
+	w, resp := doCompare(t, ms, "?ids="+id)
+	if w.Code != http.StatusOK {
+		t.Fatalf("default: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if resp.Contracts[0].LedgerGap != nil {
+		t.Errorf("default: ledger_gap = %v, want absent", *resp.Contracts[0].LedgerGap)
+	}
+
+	w, resp = doCompare(t, ms, "?ids="+id+"&freshness=true")
+	if w.Code != http.StatusOK {
+		t.Fatalf("freshness=true: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if resp.Contracts[0].LedgerGap != nil {
+		t.Errorf("freshness=true with no sync point: ledger_gap = %v, want absent", *resp.Contracts[0].LedgerGap)
+	}
+
+	w, _ = doCompare(t, ms, "?ids="+id+"&freshness=not-a-bool")
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("freshness=not-a-bool: want 422, got %d (%s)", w.Code, w.Body.String())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +36,13 @@ type compareContractEntry struct {
 	HealthScore      *int32               `json:"health_score"`
 	HealthComponents *healthComponents    `json:"health_components,omitempty"`
 	LastSyncedLedger uint32               `json:"last_synced_ledger"`
-	EventVolume      []compareVolumePoint `json:"event_volume"`
+	// LedgerGap is this contract's distance, in ledgers, behind the freshest
+	// comparable contract (same network, also with a known sync point) in
+	// this response. Only present when the request opts in with
+	// ?freshness=true, and always absent for a contract whose own sync point
+	// is unknown (see hasSyncPoint): absence here never means "0 behind".
+	LedgerGap   *uint32              `json:"ledger_gap,omitempty"`
+	EventVolume []compareVolumePoint `json:"event_volume"`
 	// Error is set when one contract's lookups failed while the rest of the
 	// comparison still succeeded. A single bad contract never fails the whole
 	// request.
@@ -92,13 +99,19 @@ func parseCompareIDs(raw string) ([]string, bool) {
 	return ids, true
 }
 
-// CompareContracts handles GET /api/v1/compare?ids=A,B&window=7d.
+// CompareContracts handles
+// GET /api/v1/compare?ids=A,B&window=7d&freshness=true.
 //
 // It fans out to the same per-contract queries the contract detail page uses
 // (GetContract, GetContractStats, RecentHourlyActivity,
 // GetContractHealthScore) and returns one unified array. A contract with no
 // indexed data yet yields a present entry with zero metrics and has_data
 // false rather than a 404, so the dashboard can still render its column.
+//
+// freshness is opt-in (default false) and, when true, fills in each
+// comparable entry's ledger_gap: how far behind the freshest contract on the
+// same network it is, so a side-by-side comparison does not silently compare
+// different sync points. See computeFreshnessGaps.
 func (h *Handler) CompareContracts(w http.ResponseWriter, r *http.Request) {
 	ids, ok := parseCompareIDs(r.URL.Query().Get("ids"))
 	if !ok {
@@ -107,6 +120,16 @@ func (h *Handler) CompareContracts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	window, hours := compareWindow(strings.TrimSpace(r.URL.Query().Get("window")))
+
+	freshness := false
+	if raw := r.URL.Query().Get("freshness"); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "freshness must be true or false")
+			return
+		}
+		freshness = parsed
+	}
 
 	// Fan out in parallel: each contract issues independent reads, so the
 	// wall-clock cost stays close to the slowest single contract instead of
@@ -123,7 +146,47 @@ func (h *Handler) CompareContracts(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
+	if freshness {
+		computeFreshnessGaps(entries)
+	}
+
 	writeJSON(w, http.StatusOK, compareResponse{Window: window, Contracts: entries})
+}
+
+// hasSyncPoint reports whether e's LastSyncedLedger is a meaningful sync
+// point: the contract must be tracked, its lookups must not have failed, and
+// a never-synced contract (LastSyncedLedger still zero) does not count
+// either. Issue #994's freshness indicator must never compare across these
+// cases: an absent sync point is absent, not "ledger 0".
+func hasSyncPoint(e compareContractEntry) bool {
+	return e.Tracked && e.Error == "" && e.LastSyncedLedger > 0
+}
+
+// computeFreshnessGaps fills in LedgerGap for every entry with a known sync
+// point, measuring its distance from the freshest comparable contract — the
+// highest LastSyncedLedger among entries on the *same network* that also
+// have a known sync point. Entries without one (absent data, a failed
+// lookup, or a contract that is not tracked) are left out of both the
+// freshest-ledger search and the gap assignment, so they are never given a
+// misleading gap of 0. Different networks are never compared against each
+// other, since their ledger numbers are not on the same timeline.
+func computeFreshnessGaps(entries []compareContractEntry) {
+	freshestByNetwork := make(map[string]uint32, len(entries))
+	for _, e := range entries {
+		if !hasSyncPoint(e) {
+			continue
+		}
+		if cur, ok := freshestByNetwork[e.Network]; !ok || e.LastSyncedLedger > cur {
+			freshestByNetwork[e.Network] = e.LastSyncedLedger
+		}
+	}
+	for i := range entries {
+		if !hasSyncPoint(entries[i]) {
+			continue
+		}
+		gap := freshestByNetwork[entries[i].Network] - entries[i].LastSyncedLedger
+		entries[i].LedgerGap = &gap
+	}
 }
 
 // compareOne gathers every comparison metric for a single contract. Lookup

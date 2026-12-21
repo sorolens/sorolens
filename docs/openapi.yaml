@@ -5353,6 +5353,16 @@ paths:
             type: string
             enum: [24h, 7d, 30d]
             default: 24h
+        - name: freshness
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: >-
+            When true, each comparable entry's ledger_gap is filled in: its
+            distance behind the freshest contract on the same network in this
+            response. Off by default.
       responses:
         "200":
           description: Comparison, one entry per requested contract in request order.
@@ -9977,6 +9987,16 @@ components:
         last_synced_ledger:
           type: integer
           format: int64
+        ledger_gap:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            Ledgers behind the freshest comparable contract (same network,
+            also with a known sync point). Only present when the request set
+            freshness=true, and omitted entirely for an entry whose own sync
+            point is unknown (not yet synced, lookup failed, or untracked) —
+            never a false 0.
         event_volume:
           type: array
           items:
