@@ -1,3 +1,4 @@
+import datetime
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
@@ -16,6 +17,7 @@ def _get_kwargs(
     id: str,
     *,
     window: GetContractUptimeWindow | Unset = UNSET,
+    as_of: datetime.datetime | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -25,6 +27,11 @@ def _get_kwargs(
         json_window = window.value
 
     params["window"] = json_window
+
+    json_as_of: str | Unset = UNSET
+    if not isinstance(as_of, Unset):
+        json_as_of = as_of.isoformat()
+    params["as_of"] = json_as_of
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -79,12 +86,14 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     window: GetContractUptimeWindow | Unset = UNSET,
+    as_of: datetime.datetime | Unset = UNSET,
 ) -> Response[Error | UptimeResult]:
     """Get uptime percentage for a monitored contract
 
     Args:
         id (str):
         window (GetContractUptimeWindow | Unset):
+        as_of (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -97,6 +106,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         id=id,
         window=window,
+        as_of=as_of,
     )
 
     response = client.get_httpx_client().request(
@@ -111,12 +121,14 @@ def sync(
     *,
     client: AuthenticatedClient,
     window: GetContractUptimeWindow | Unset = UNSET,
+    as_of: datetime.datetime | Unset = UNSET,
 ) -> Error | UptimeResult | None:
     """Get uptime percentage for a monitored contract
 
     Args:
         id (str):
         window (GetContractUptimeWindow | Unset):
+        as_of (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -130,6 +142,7 @@ def sync(
         id=id,
         client=client,
         window=window,
+        as_of=as_of,
     ).parsed
 
 
@@ -138,12 +151,14 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     window: GetContractUptimeWindow | Unset = UNSET,
+    as_of: datetime.datetime | Unset = UNSET,
 ) -> Response[Error | UptimeResult]:
     """Get uptime percentage for a monitored contract
 
     Args:
         id (str):
         window (GetContractUptimeWindow | Unset):
+        as_of (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -156,6 +171,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         id=id,
         window=window,
+        as_of=as_of,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -168,12 +184,14 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     window: GetContractUptimeWindow | Unset = UNSET,
+    as_of: datetime.datetime | Unset = UNSET,
 ) -> Error | UptimeResult | None:
     """Get uptime percentage for a monitored contract
 
     Args:
         id (str):
         window (GetContractUptimeWindow | Unset):
+        as_of (datetime.datetime | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -188,5 +206,6 @@ async def asyncio(
             id=id,
             client=client,
             window=window,
+            as_of=as_of,
         )
     ).parsed
