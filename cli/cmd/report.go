@@ -33,11 +33,13 @@ month is used.`,
 var (
 	reportMonth    string
 	reportContract string
+	reportOut      string
 )
 
 func init() {
 	reportCmd.Flags().StringVar(&reportMonth, "month", "", "Reporting month in YYYY-MM format (UTC)")
 	reportCmd.Flags().StringVar(&reportContract, "contract", "", "Contract ID (alternative to positional argument)")
+	reportCmd.Flags().StringVar(&reportOut, "out", "", "Write monthly SLA report as PDF to this file path")
 	rootCmd.AddCommand(reportCmd)
 }
 
@@ -73,6 +75,27 @@ func runReport(cmd *cobra.Command, args []string) error {
 		}
 	} else {
 		month = time.Now().UTC().Format("2006-01")
+	}
+
+	outPath, _ := cmd.Flags().GetString("out")
+	if outPath != "" {
+		if _, err := os.Stat(outPath); err == nil {
+			return fmt.Errorf("output file %q already exists", outPath)
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("check output file %q: %w", outPath, err)
+		}
+
+		stop := startSpinner(fmt.Sprintf("Downloading PDF report for %s (%s)...", contractID, month))
+		pdfBytes, err := c.GetContractReportPDF(cmd.Context(), contractID, month)
+		stop()
+		if err != nil {
+			return fmt.Errorf("get contract report pdf: %w", err)
+		}
+		if err := os.WriteFile(outPath, pdfBytes, 0o644); err != nil {
+			return fmt.Errorf("write pdf report: %w", err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Saved PDF report to %s\n", outPath)
+		return nil
 	}
 
 	stop := startSpinner(fmt.Sprintf("Fetching report for %s (%s)...", contractID, month))
