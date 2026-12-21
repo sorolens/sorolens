@@ -16,8 +16,9 @@ not passing:
   clock         local clock skew against the server's Date header
 
 API keys and tokens never appear in the output, so the report is safe to
-paste into an issue. Use --json for a stable machine-readable report. The
-command exits with status 1 when any check fails.
+paste into an issue. Use --check to run one check and its prerequisites, or
+--json for a stable machine-readable report. The command exits with status 1
+when any check fails.
 
 ```
 sorolens doctor [flags]
@@ -28,13 +29,15 @@ sorolens doctor [flags]
 ```
   sorolens doctor
   sorolens doctor --profile prod
+  sorolens doctor --check auth
   sorolens doctor --json
 ```
 
 ### Options
 
 ```
-  -h, --help   help for doctor
+      --check string   Run only this check and its prerequisites (valid choices: config, reachability, tls, auth, version, clock)
+  -h, --help           help for doctor
 ```
 
 ### Options inherited from parent commands
@@ -55,3 +58,4 @@ sorolens doctor [flags]
 ### SEE ALSO
 
 * [sorolens](sorolens.md)	 - Sorolens - Soroban smart contract observability CLI
+
