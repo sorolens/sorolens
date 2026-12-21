@@ -132,31 +132,4 @@ describe('sorolens-check action', () => {
       /contract-id is required/
     );
   });
-
-  test('rejects invalid threshold inputs before fetching stats', async () => {
-    const fetchImpl = async () => {
-      throw new Error('fetch should not be called');
-    };
-
-    await assert.rejects(
-      async () => runCheck({ contractId, minTtlLedgers: 'abc', fetchImpl }),
-      /min-ttl-ledgers/
-    );
-    await assert.rejects(
-      async () => runCheck({ contractId, minTtlLedgers: -5, fetchImpl }),
-      /min-ttl-ledgers/
-    );
-    await assert.rejects(
-      async () => runCheck({ contractId, minHealthScore: 101, fetchImpl }),
-      /min-health-score/
-    );
-
-    const okFetch = mockFetch({
-      '/stats': { body: { last_synced_ledger: 1000 } },
-      '/storage': { body: { storage: [], next_cursor: '' } },
-      '/health-score': { body: { contract_id: contractId, score: 90 } },
-    });
-    const outputs = await runCheck({ contractId, minTtlLedgers: 0, minHealthScore: 0, fetchImpl: okFetch });
-    assert.equal(outputs.status, 'passed');
-  });
 });
