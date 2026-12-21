@@ -2,6 +2,14 @@
 
 Print the sorolens CLI version
 
+### Synopsis
+
+Print the sorolens CLI version.
+
+With --json (or --output json|yaml|jsonl) it prints the version, commit, build
+date, Go version, OS and architecture as structured data with no styling. Keys
+are always present; a value the build did not record is an empty string.
+
 ```
 sorolens version [flags]
 ```
