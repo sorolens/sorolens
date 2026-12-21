@@ -1,6 +1,10 @@
 package xyz.sorolens.sdk;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -51,6 +55,18 @@ public record RetryPolicy(
 
     /** Parse delta-seconds or an RFC 1123 HTTP-date; {@code null} when absent. */
     public static Duration parseRetryAfter(String value) {
+        return parseRetryAfter(value, Clock.systemUTC());
+    }
+
+    /**
+     * Parse delta-seconds or an RFC 1123 HTTP-date, measuring an HTTP-date
+     * against {@code clock} instead of the wall clock.
+     *
+     * <p>A date in the past yields {@link Duration#ZERO}. Absent or malformed
+     * input yields {@code null}, so the caller falls back to computed backoff.
+     */
+    public static Duration parseRetryAfter(String value, Clock clock) {
+        Objects.requireNonNull(clock, "clock");
         if (value == null || value.isBlank()) {
             return null;
         }
@@ -60,9 +76,8 @@ public record RetryPolicy(
             return Duration.ofSeconds(Math.max(0, seconds));
         } catch (NumberFormatException ignored) {
             try {
-                var when = java.time.ZonedDateTime.parse(
-                        value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
-                long millis = java.time.Duration.between(java.time.ZonedDateTime.now(), when).toMillis();
+                var when = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME);
+                long millis = Duration.between(clock.instant(), when.toInstant()).toMillis();
                 return Duration.ofMillis(Math.max(0, millis));
             } catch (RuntimeException alsoIgnored) {
                 return null;

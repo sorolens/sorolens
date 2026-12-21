@@ -30,6 +30,36 @@ import {
 } from "./batch.js";
 
 /**
+ * Builds the clipboard text for "Copy all": unique, full contract IDs in the
+ * order they are displayed, one per line. Returns "" when there is nothing.
+ * @param {Iterable<string>} contractIds
+ * @returns {string}
+ */
+export function formatContractIdList(contractIds) {
+  const seen = new Set();
+  const lines = [];
+  for (const raw of contractIds || []) {
+    const id = normalizeContractId(raw);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    lines.push(id);
+  }
+  return lines.join("\n");
+}
+
+/** Default clipboard writer; rejects when the clipboard API is unavailable. */
+async function defaultWriteClipboard(text) {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.writeText !== "function"
+  ) {
+    throw new Error("Clipboard unavailable");
+  }
+  await navigator.clipboard.writeText(text);
+}
+
+/**
  * Wires the popup UI to background messages. Exported so unit tests can drive
  * the popup controller deterministically without requiring a live browser.
  *
@@ -42,6 +72,7 @@ export function initPopup(doc = document, deps = {}) {
   const sendRuntimeMessage =
     deps.sendRuntimeMessage || defaultSendRuntimeMessage;
   const sendTabMessage = deps.sendTabMessage || defaultSendTabMessage;
+  const writeClipboard = deps.writeClipboard || defaultWriteClipboard;
   const concurrency = deps.concurrency || DEFAULT_BATCH_CONCURRENCY;
   const maxBatchSize = deps.maxBatchSize || DEFAULT_MAX_BATCH_SIZE;
 
@@ -52,6 +83,7 @@ export function initPopup(doc = document, deps = {}) {
     emptyState: doc.getElementById("empty-state"),
     selectAllButton: doc.getElementById("select-all-button"),
     clearSelectionButton: doc.getElementById("clear-selection-button"),
+    copyAllButton: doc.getElementById("copy-all-button"),
     trackSelectedButton: doc.getElementById("track-selected-button"),
     retryFailedButton: doc.getElementById("retry-failed-button"),
     batchSummary: doc.getElementById("batch-summary"),
@@ -119,6 +151,9 @@ export function initPopup(doc = document, deps = {}) {
     if (el.selectAllButton) {
       el.selectAllButton.disabled =
         busy || totalCount === 0 || selectedCount === totalCount;
+    }
+    if (el.copyAllButton) {
+      el.copyAllButton.disabled = totalCount === 0;
     }
     if (el.clearSelectionButton) {
       el.clearSelectionButton.hidden = selectedCount === 0;
@@ -532,6 +567,36 @@ export function initPopup(doc = document, deps = {}) {
     });
   }
 
+  /**
+   * Copies every displayed contract ID as a newline-separated list.
+   * @returns {Promise<boolean>} whether the clipboard write succeeded
+   */
+  async function copyAll() {
+    const text = formatContractIdList(rows.keys());
+    if (!text) {
+      renderBatchControls();
+      return false;
+    }
+    const count = text.split("\n").length;
+    try {
+      await writeClipboard(text);
+    } catch {
+      setNotice("Could not copy contract IDs to the clipboard.");
+      return false;
+    }
+    setNotice(
+      `Copied ${count} contract ID${count === 1 ? "" : "s"}.`,
+      "info"
+    );
+    return true;
+  }
+
+  if (el.copyAllButton) {
+    el.copyAllButton.addEventListener("click", () => {
+      void copyAll();
+    });
+  }
+
   let ready = Promise.resolve();
   if (deps.autoStart !== false) {
     // Opening the popup counts as reading the alerts behind the badge.
@@ -542,6 +607,7 @@ export function initPopup(doc = document, deps = {}) {
   return {
     refresh,
     runBatch,
+    copyAll,
     track,
     untrack,
     render,
