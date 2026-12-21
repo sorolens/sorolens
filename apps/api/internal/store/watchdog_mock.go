@@ -338,8 +338,8 @@ func (m *MockStore) GetWatchdogStats(_ context.Context, network string) (Watchdo
 }
 
 // GetContractUptime computes uptime percentage for the mock store by scanning
-// the in-memory health checks for the requested window.
-func (m *MockStore) GetContractUptime(_ context.Context, contractID string, window string) (UptimeResult, error) {
+// the in-memory health checks for the requested window ending at asOf (or now).
+func (m *MockStore) GetContractUptime(_ context.Context, contractID string, window string, asOf ...time.Time) (UptimeResult, error) {
 	var dur time.Duration
 	switch window {
 	case "24h":
@@ -352,13 +352,21 @@ func (m *MockStore) GetContractUptime(_ context.Context, contractID string, wind
 		return UptimeResult{}, fmt.Errorf("invalid window %q: must be 24h, 7d, or 30d", window)
 	}
 
-	since := time.Now().UTC().Add(-dur)
+	endpoint := time.Now().UTC()
+	var explicitAsOf *time.Time
+	if len(asOf) > 0 && !asOf[0].IsZero() {
+		utc := asOf[0].UTC()
+		endpoint = utc
+		explicitAsOf = &utc
+	}
+
+	since := endpoint.Add(-dur)
 	var total, healthy int64
 	for _, h := range m.healthChecks {
 		if h.ContractID != contractID {
 			continue
 		}
-		if h.Timestamp.Before(since) {
+		if h.Timestamp.Before(since) || h.Timestamp.After(endpoint) {
 			continue
 		}
 		total++
@@ -375,5 +383,6 @@ func (m *MockStore) GetContractUptime(_ context.Context, contractID string, wind
 		ContractID: contractID,
 		Window:     window,
 		Uptime:     uptimePct,
+		AsOf:       explicitAsOf,
 	}, nil
 }

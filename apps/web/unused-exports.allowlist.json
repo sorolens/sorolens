@@ -92,6 +92,11 @@
       "reason": "Timer reset utility for last-updated visual indicators."
     },
     {
+      "file": "lib/lastUpdated.ts",
+      "name": "formatClockTime",
+      "reason": "Locale-aware clock formatter kept as a public helper for compact time-only labels."
+    },
+    {
       "file": "lib/optimisticTrack.ts",
       "name": "trackContractOptimistically",
       "reason": "Optimistic UI state helper for newly tracked contracts."

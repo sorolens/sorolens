@@ -2,6 +2,14 @@
 
 List plugins found on PATH (nothing is executed)
 
+### Synopsis
+
+List the plugin executables (sorolens-*) found on PATH. Nothing is executed.
+
+With --all, every executable for a name is listed in PATH order, so a name
+collision shows which file runs ("active") and which are never reached
+("shadowed", with the path that wins).
+
 ```
 sorolens plugin list [flags]
 ```
@@ -9,6 +17,7 @@ sorolens plugin list [flags]
 ### Options
 
 ```
+      --all    Also list executables hidden by an earlier one with the same name, in PATH order
   -h, --help   help for list
 ```
 

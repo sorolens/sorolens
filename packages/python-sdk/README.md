@@ -141,6 +141,21 @@ Every non-2xx response raises a subclass of `sorolens.SorolensError`:
 | `RateLimitError`      | 429       | Rate limit exceeded                    |
 | `APIError`            | any other | Base class for API errors              |
 
+A `ValidationError` also carries `details`: a read-only tuple of
+`ValidationDetail(field, message, code)` entries, in the order the server listed
+them under `error.details`. It is `()` when the body has no field-level details,
+including plain-text or empty bodies:
+
+```python
+from sorolens import ValidationError
+
+try:
+    client.contracts.list(limit=500)
+except ValidationError as exc:
+    for detail in exc.details:
+        print(f"{detail.field}: {detail.message}")
+```
+
 ```python
 from sorolens import Client, NotFoundError
 

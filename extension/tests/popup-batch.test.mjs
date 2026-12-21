@@ -18,7 +18,7 @@ import {
   selectAllRows,
   setRowSelected,
 } from "../src/popup/batch.js";
-import { initPopup } from "../src/popup/popup.js";
+import { formatContractIdList, initPopup } from "../src/popup/popup.js";
 import {
   installFakeBrowser,
   installFetch,
@@ -140,6 +140,7 @@ function createFakeDocument() {
     ["empty-state", "p"],
     ["select-all-button", "button"],
     ["clear-selection-button", "button"],
+    ["copy-all-button", "button"],
     ["track-selected-button", "button"],
     ["retry-failed-button", "button"],
     ["batch-summary", "p"],
@@ -719,4 +720,91 @@ test("end-to-end popup UI + service worker mixed run leaves successful rows inta
     fetchStub.restore();
     browser.restore();
   }
+});
+
+/**
+ * Boots the popup with a stubbed runtime that reports `detectedIds` on the
+ * active tab and an untracked status for each, plus an injected clipboard.
+ */
+async function bootCopyPopup(detectedIds, writeClipboard) {
+  const doc = createFakeDocument();
+  const popup = initPopup(doc, {
+    getActiveTab: async () => ({ id: 7 }),
+    sendTabMessage: async () => ({ contractIds: detectedIds }),
+    sendRuntimeMessage: async (message) => {
+      if (message.type === MESSAGE.getSettings) {
+        return { ok: true, settings: null };
+      }
+      if (message.type === MESSAGE.statusBatch) {
+        return {
+          ok: true,
+          statuses: message.contractIds.map((contractId) => ({
+            contractId,
+            tracked: false,
+            inWatchlist: false,
+          })),
+        };
+      }
+      return { ok: true };
+    },
+    openOptionsPage: async () => undefined,
+    writeClipboard,
+  });
+  await popup.ready;
+  return { doc, popup };
+}
+
+test("formatContractIdList keeps unique full IDs in displayed order", () => {
+  assert.equal(
+    formatContractIdList([ID_OK, ID_FAIL, ID_OK, ` ${ID_FAIL.toLowerCase()} `, ID_ALREADY]),
+    `${ID_OK}\n${ID_FAIL}\n${ID_ALREADY}`
+  );
+  assert.equal(formatContractIdList([]), "");
+  assert.equal(formatContractIdList(["not-an-id"]), "");
+});
+
+test("copy all writes repeated detected IDs once as a newline-separated list", async () => {
+  const writes = [];
+  const { doc, popup } = await bootCopyPopup(
+    [ID_FAIL, ID_OK, ID_FAIL, ID_ALREADY, ID_OK],
+    async (text) => {
+      writes.push(text);
+    }
+  );
+
+  const button = doc.getElementById("copy-all-button");
+  assert.equal(button.disabled, false);
+
+  button.dispatch("click");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(writes, [`${ID_FAIL}\n${ID_OK}\n${ID_ALREADY}`]);
+  const notice = doc.getElementById("notice");
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.dataset.tone, "info");
+  assert.equal(notice.textContent, "Copied 3 contract IDs.");
+  assert.equal(await popup.copyAll(), true);
+});
+
+test("copy all reports failure when the clipboard write is rejected", async () => {
+  const { doc, popup } = await bootCopyPopup([ID_OK], async () => {
+    throw new Error("Document is not focused");
+  });
+
+  assert.equal(await popup.copyAll(), false);
+  const notice = doc.getElementById("notice");
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.dataset.tone, "error");
+  assert.equal(notice.textContent, "Could not copy contract IDs to the clipboard.");
+});
+
+test("copy all is disabled and writes nothing when no IDs are detected", async () => {
+  const writes = [];
+  const { doc, popup } = await bootCopyPopup([], async (text) => {
+    writes.push(text);
+  });
+
+  assert.equal(doc.getElementById("copy-all-button").disabled, true);
+  assert.equal(await popup.copyAll(), false);
+  assert.deepEqual(writes, []);
 });

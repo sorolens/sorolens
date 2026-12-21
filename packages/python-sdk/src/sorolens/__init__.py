@@ -18,6 +18,7 @@ from .exceptions import (
     PaginationError,
     RateLimitError,
     SorolensError,
+    ValidationDetail,
     ValidationError,
 )
 from .retry import RetryPolicy, RetryTransport
@@ -50,6 +51,7 @@ __all__ = [
     "SIGNATURE_HEADER",
     "TIMESTAMP_HEADER",
     "SorolensError",
+    "ValidationDetail",
     "ValidationError",
     "WebhookVerificationError",
     "__version__",
