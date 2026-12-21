@@ -279,3 +279,129 @@ npm run test:isolated
 `npm run test:isolated` (implemented in `src/isolated-harness.ts`) stages only `package.json`, `tsconfig.json`, and `src/` into a temporary directory outside the repository checkout, verifies there are no missing local files or parent-path source imports, compiles with `tsc`, executes representative commands against temporary SQLite storage with fixture configuration and mocked Discord/GitHub adapters, runs `src/commands.test.ts` inside the staged directory, and cleans up.
 
 **Parent-path references:** No TypeScript source, build config, or Docker runtime file depends on parent monorepo paths. The only parent-path references in `services/discord-bot/` are three documentation/workflow links in this README (`../../docs/discord-bot.md`, `../../docs/webhooks.md`, and `../../.github/workflows/discord-register-commands.yml`).
+
+## Standalone repository migration proposal (design only)
+
+This section plans a possible `sorolens-discord-bot` repository. It does not move code, create a repository, change a deployment, or change the API. Until a separately approved cutover, `sorolens/sorolens` remains the only source and the current deployment remains active.
+
+### Boundaries and future ownership
+
+| Current dependency or path | Future owner | Boundary |
+| --- | --- | --- |
+| `services/discord-bot/src/**`, `package.json`, `package-lock.json`, `tsconfig.json`, `Dockerfile`, `docker-entrypoint.sh`, `litestream.yml`, and `.env.example` | `sorolens-discord-bot` | The standalone repository owns the Discord runtime, its package scripts, container image, configuration template, and backup wiring. |
+| `services/discord-bot/src/db.ts` and the SQLite file at `DATABASE_PATH` | `sorolens-discord-bot` deployment | The bot owns its mapping, assignment, community, milestone, and alert-subscription tables. The migration copies the existing database; it does not introduce a schema change. |
+| Discord application token, client/guild IDs, managed role IDs, and gateway session | `sorolens-discord-bot` deployment | The new owner receives the same Discord application configuration. Only one process may hold the gateway session. |
+| `GITHUB_TOKEN`, `GITHUB_REPO=sorolens/sorolens`, webhook secret, OAuth credentials, and callback URL | `sorolens-discord-bot` deployment | The bot keeps the same GitHub target and callback contract. Secrets move through the secret manager, never through Git or this document. |
+| Litestream/R2 variables and the `sorolens-discord-bot` replica path | `sorolens-discord-bot` deployment | The new deployment owns backups and must restore the existing replica before accepting writes. Keep the replica path stable during the transition. |
+| `SOROLENS_API_BASE_URL` and the Sorolens HTTP API | `sorolens/sorolens` | The bot remains an HTTP client. API routes, `docs/openapi.yaml`, authentication, migrations, and generated clients stay in the Sorolens repository. |
+| `docs/discord-bot.md` | `sorolens/sorolens` | This repository keeps the integration contract and links to the standalone operational README after a future move. |
+| [Discord register commands workflow](../../.github/workflows/discord-register-commands.yml) | `sorolens-discord-bot` | Move the registration workflow with the command source and retarget its path filters; keep the same three Discord secrets. |
+| [Discord live updates workflow](../../.github/workflows/discord-live-updates.yml) | `sorolens/sorolens` | This workflow reacts to Sorolens pull requests and posts the Issue Resolved card. It is repository automation, not bot runtime, so it stays here. |
+| Render/Docker service and UptimeRobot monitor | `sorolens-discord-bot` deployment | The standalone repository owns the future image and service. The current service is not changed until the cutover is rehearsed and approved. |
+
+### Package scripts and clean-checkout verification
+
+The standalone repository should initially retain the current scripts and Node.js 20 requirement:
+
+```text
+npm run build          # tsc
+npm run start          # node dist/index.js
+npm run dev            # dotenv + tsx watch
+npm run register       # guild-scoped command registration
+npm run typecheck      # tsc --noEmit
+npm test               # vitest run
+npm run test:isolated  # local staged-boundary harness
+```
+
+From the current checkout, the documentation can be checked without production credentials:
+
+```bash
+cd services/discord-bot
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+A future clean standalone checkout should use the same sequence:
+
+```bash
+git clone https://github.com/sorolens-discord-bot/sorolens-discord-bot.git
+cd sorolens-discord-bot
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+Use `.env.example` as a placeholder-only template. Local tests and the isolated harness use temporary storage and mocks; no real Discord, GitHub, R2, or Sorolens API credentials belong in the repository. `npm run register` remains an explicit operator/workflow action, not part of the test sequence.
+
+### Database ownership and transfer
+
+The database is the shared state that makes the move sensitive. The current SQLite schema includes Discord/GitHub links, per-user API keys, assignment settings and grants, community settings, milestones, and alert subscriptions. The plan is:
+
+1. Rehearse a restore into a temporary directory using the existing [Litestream configuration](litestream.yml), then run the isolated and local tests against that copy.
+2. Freeze the current deployment for the cutover window, wait for the last write to be replicated, and record the replica/checkpoint that was verified.
+3. Restore or copy the database into the new deployment's persistent path before starting the bot. Preserve `DATABASE_PATH`, WAL handling, and the `sorolens-discord-bot` replica path.
+4. Start the new process only after the old process is stopped. The new process becomes the sole writer and the sole Discord gateway consumer.
+5. Keep the old deployment and its last verified database/image available until the observation window ends.
+
+No schema migration is required for this proposal. If a later implementation needs one, it must be a separately reviewed change with an explicit forward and backward migration.
+
+### Command registration
+
+[Command definitions](src/command-definitions.ts) and [the registration script](src/register-commands.ts) move together with the runtime. The future repository's workflow should trigger on those paths rather than on monorepo paths, and should continue to use guild-scoped `Routes.applicationGuildCommands` with the same `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, and `DISCORD_GUILD_ID` secrets. Registration is idempotent for the guild and does not require changing command names or behavior. Register only after the new deployment is ready; do not let two deployments register or consume the same bot during the cutover.
+
+### Incoming issue links and contributor routing
+
+The GitHub issue URL remains in `sorolens/sorolens`, so an incoming Discord message such as `#812 #840` still resolves to:
+
+- [Issue #812](https://github.com/sorolens/sorolens/issues/812)
+- [Issue #840](https://github.com/sorolens/sorolens/issues/840)
+
+The standalone bot keeps the current routing checks: the member first uses `/connect`, posts in the configured apply channel, holds the configured roles, and has a matching Drips Wave application comment. It then checks `GITHUB_REPO=sorolens/sorolens`, open/unassigned status, release state, the per-member maximum, and the database lock before assigning the first eligible issue. The bot reacts ✅ or ❌ and links back to the same GitHub issue; the source repository and issue numbers do not change.
+
+Example contributor route:
+
+1. A member runs `/connect` and completes the existing OAuth link.
+2. They apply for Drips Wave issue `#812`.
+3. They post `#812` in the configured apply channel.
+4. The standalone bot verifies the link, role, application marker, release, and first-come lock, then assigns [`sorolens/sorolens#812`](https://github.com/sorolens/sorolens/issues/812).
+5. A merged pull request can still be observed by the current [live-updates workflow](../../.github/workflows/discord-live-updates.yml); moving the bot does not move that repository workflow.
+
+### Single-active-instance cutover
+
+The cutover is deliberately reversible:
+
+1. Build and test the candidate from a clean standalone checkout with placeholder configuration and local mocks only. Do not change the current service, API, command corpus, or production deployment during rehearsal.
+2. Provision the future repository/deployment with the same secret names and values through its secret manager. Preserve `PUBLIC_BASE_URL`; if it must change, update the GitHub OAuth callback and webhook URL as one planned change.
+3. Verify a Litestream checkpoint/restore and the database row counts before the window. Keep the old deployment stopped or ready to stop, not running as a second gateway consumer.
+4. Stop the current process, confirm its Discord gateway session and webhook listener are gone, and take the final verified database checkpoint.
+5. Restore that checkpoint, start the new process, and verify `/healthz`, Discord login, webhook signature handling, OAuth callback configuration, and one contributor-routing path. Register commands only if the definitions changed.
+6. Observe the new sole instance before retiring the old deployment. Keep the old image and last verified backup until rollback is no longer needed.
+
+Rollback is the inverse and also keeps one active instance:
+
+1. Stop the new process and confirm it no longer owns the gateway or webhook.
+2. If the new process made no writes, restart the old image against the last verified database.
+3. If it made writes, stop it, checkpoint/replicate the same database, restore that checkpoint into the old persistent path, and then start the old process. Do not merge two database copies.
+4. Restore the previous public URL, OAuth callback, or webhook configuration only if the cutover changed them, then re-check `/healthz` and a local/mock routing test.
+
+Because this proposal preserves the current schema and command contract, rollback is a deployment/database handback rather than a data transformation. At no point should both instances be connected to Discord or writing the same SQLite state.
+
+### Current-checkout references
+
+The proposal is grounded in the existing checkout:
+
+- [Bot integration contract](../../docs/discord-bot.md)
+- [Discord command registration workflow](../../.github/workflows/discord-register-commands.yml)
+- [Discord live updates workflow](../../.github/workflows/discord-live-updates.yml)
+- [Configuration template](.env.example)
+- [Package scripts](package.json)
+- [Command definitions](src/command-definitions.ts)
+- [Command registration](src/register-commands.ts)
+- [Database ownership](src/db.ts)
+- [Container image](Dockerfile)
+- [Litestream replica configuration](litestream.yml)
+
+This is a documentation proposal only. It adds no API surface, so `docs/openapi.yaml` and generated clients remain unchanged.
