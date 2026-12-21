@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -446,6 +447,65 @@ func (c *Client) GetContractReport(ctx context.Context, contractID, month string
 	var out ContractReport
 	err := c.do(ctx, http.MethodGet, path, nil, &out)
 	return out, err
+}
+
+// GetContractReportPDF fetches a contract's monthly SLA report rendered as a
+// PDF and returns the raw bytes. It fails if the response is not actually a
+// PDF (for example a JSON error envelope returned with a 200, or any
+// unexpected content type), so a caller never writes a non-PDF body to a
+// ".pdf" destination.
+func (c *Client) GetContractReportPDF(ctx context.Context, contractID, month string) ([]byte, error) {
+	q := url.Values{}
+	if month != "" {
+		q.Set("month", month)
+	}
+	q.Set("format", "pdf")
+	path := "/api/v1/reports/" + contractID + "?" + q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/pdf")
+	if c.apiKey != "" {
+		req.Header.Set("X-API-Key", c.apiKey)
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var env struct {
+			Error struct {
+				Code      string `json:"code"`
+				Message   string `json:"message"`
+				RequestID string `json:"request_id"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&env)
+		return nil, &SorolensError{
+			Code:      env.Error.Code,
+			Message:   env.Error.Message,
+			RequestID: env.Error.RequestID,
+			Status:    resp.StatusCode,
+		}
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	if !strings.HasPrefix(contentType, "application/pdf") {
+		return nil, fmt.Errorf("expected a PDF response, got content type %q", contentType)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response body: %w", err)
+	}
+	return body, nil
 }
 
 // GetContractSnapshot fetches the storage snapshot at a historical ledger.

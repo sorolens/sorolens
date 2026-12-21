@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -447,6 +448,92 @@ func TestGetContractReportNon2xxReturnsSorolensError(t *testing.T) {
 	}
 	if se.Status != http.StatusNotImplemented {
 		t.Errorf("Status: got %d, want 501", se.Status)
+	}
+}
+
+// TestGetContractReportPDFHappyPath covers issue #1018: the PDF export call
+// returns the exact fixture bytes the server sent, byte-for-byte.
+func TestGetContractReportPDFHappyPath(t *testing.T) {
+	contractID := "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	fixture := []byte("%PDF-1.4\n%fixture-pdf-body\n%%EOF")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/reports/"+contractID {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.URL.Query().Get("format"); got != "pdf" {
+			t.Errorf("format query: got %q, want pdf", got)
+		}
+		if got := r.URL.Query().Get("month"); got != "2026-02" {
+			t.Errorf("month query: got %q, want 2026-02", got)
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(fixture)
+	}))
+	defer srv.Close()
+
+	c := client.New(srv.URL, 5*time.Second)
+	got, err := c.GetContractReportPDF(context.Background(), contractID, "2026-02")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !bytes.Equal(got, fixture) {
+		t.Fatalf("pdf bytes: got %q, want %q (byte-for-byte)", got, fixture)
+	}
+}
+
+// TestGetContractReportPDFNon2xxReturnsSorolensError covers the "JSON error
+// leaves no partial PDF" half of issue #1018 at the client layer: a non-2xx
+// JSON error response must surface as a typed error, not as PDF bytes.
+func TestGetContractReportPDFNon2xxReturnsSorolensError(t *testing.T) {
+	contractID := "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{
+				"code":    "INTERNAL",
+				"message": "failed to render PDF",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	c := client.New(srv.URL, 5*time.Second)
+	got, err := c.GetContractReportPDF(context.Background(), contractID, "2026-02")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if got != nil {
+		t.Fatalf("expected no bytes on error, got %d bytes", len(got))
+	}
+	se, ok := err.(*client.SorolensError)
+	if !ok {
+		t.Fatalf("expected *SorolensError, got %T", err)
+	}
+	if se.Status != http.StatusInternalServerError {
+		t.Errorf("Status: got %d, want 500", se.Status)
+	}
+}
+
+// TestGetContractReportPDFWrongContentTypeErrors covers a 200 response whose
+// body is not actually a PDF (e.g. a JSON envelope returned with the wrong
+// status): the client must reject it rather than hand back a non-PDF body.
+func TestGetContractReportPDFWrongContentTypeErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"not": "a pdf"})
+	}))
+	defer srv.Close()
+
+	c := client.New(srv.URL, 5*time.Second)
+	got, err := c.GetContractReportPDF(context.Background(), "CAAA", "2026-02")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if got != nil {
+		t.Fatalf("expected no bytes on error, got %d bytes", len(got))
 	}
 }
 

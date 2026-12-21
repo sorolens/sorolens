@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"time"
@@ -9,6 +10,9 @@ import (
 	"github.com/sorolens/sorolens/cli/internal/format"
 	"github.com/spf13/cobra"
 )
+
+// pdfMagic is the signature every valid PDF file starts with.
+var pdfMagic = []byte("%PDF-")
 
 var reportCmd = &cobra.Command{
 	Use:   "report [contract-id]",
@@ -25,7 +29,10 @@ month is used.`,
   sorolens report CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --month 2026-02
 
   # Output in machine-readable JSON format
-  sorolens report CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --month 2026-02 --json`,
+  sorolens report CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --month 2026-02 --json
+
+  # Save the report as a PDF instead of printing it
+  sorolens report CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA --pdf ./report.pdf`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runReport,
 }
@@ -33,11 +40,15 @@ month is used.`,
 var (
 	reportMonth    string
 	reportContract string
+	reportPDFPath  string
+	reportForce    bool
 )
 
 func init() {
 	reportCmd.Flags().StringVar(&reportMonth, "month", "", "Reporting month in YYYY-MM format (UTC)")
 	reportCmd.Flags().StringVar(&reportContract, "contract", "", "Contract ID (alternative to positional argument)")
+	reportCmd.Flags().StringVar(&reportPDFPath, "pdf", "", "Save the report as a PDF to this file path instead of printing it")
+	reportCmd.Flags().BoolVar(&reportForce, "force", false, "Overwrite the --pdf destination if it already exists")
 	rootCmd.AddCommand(reportCmd)
 }
 
@@ -73,6 +84,10 @@ func runReport(cmd *cobra.Command, args []string) error {
 		}
 	} else {
 		month = time.Now().UTC().Format("2006-01")
+	}
+
+	if reportPDFPath != "" {
+		return runReportPDF(cmd, c, contractID, month)
 	}
 
 	stop := startSpinner(fmt.Sprintf("Fetching report for %s (%s)...", contractID, month))
@@ -121,5 +136,45 @@ func runReport(cmd *cobra.Command, args []string) error {
 		{"Signed", signedStr},
 	}
 	fmt.Println(format.RenderKeyValue(pairs))
+	return nil
+}
+
+// runReportPDF fetches the monthly report as a PDF and saves it to
+// reportPDFPath. The destination is never overwritten silently: an existing
+// file is left untouched unless --force is given. If the API call fails
+// (for example with a JSON error envelope), nothing is written to disk — the
+// file is only created once the full, verified PDF body is in hand.
+func runReportPDF(cmd *cobra.Command, c *client.Client, contractID, month string) error {
+	if !reportForce {
+		if _, err := os.Stat(reportPDFPath); err == nil {
+			return fmt.Errorf("%s already exists: pass --force to overwrite it", reportPDFPath)
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("check %s: %w", reportPDFPath, err)
+		}
+	}
+
+	stop := startSpinner(fmt.Sprintf("Fetching PDF report for %s (%s)...", contractID, month))
+	body, err := c.GetContractReportPDF(cmd.Context(), contractID, month)
+	stop()
+	if err != nil {
+		return fmt.Errorf("get contract report pdf: %w", err)
+	}
+	if !bytes.HasPrefix(body, pdfMagic) {
+		return fmt.Errorf("response does not look like a PDF (missing %q signature)", pdfMagic)
+	}
+
+	if err := writeFileAtomic(reportPDFPath, body); err != nil {
+		return fmt.Errorf("save pdf: %w", err)
+	}
+
+	if globalConfig.JSON {
+		return format.PrintJSON(map[string]any{
+			"contract_id": contractID,
+			"month":       month,
+			"path":        reportPDFPath,
+			"bytes":       len(body),
+		})
+	}
+	fmt.Printf("Saved SLA report for %s (%s) to %s (%d bytes)\n", contractID, month, reportPDFPath, len(body))
 	return nil
 }
