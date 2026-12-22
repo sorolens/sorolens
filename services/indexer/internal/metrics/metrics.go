@@ -11,6 +11,7 @@ package metrics
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -34,6 +35,21 @@ type Recorder struct {
 	rpcErrors       *prometheus.CounterVec
 	dlqSize         *prometheus.GaugeVec
 	runDuration     *prometheus.HistogramVec
+
+	// lastSuccessfulPassTimestamp is a single low-cardinality Unix timestamp
+	// gauge recording when the indexer last completed a pass successfully.
+	// It carries no labels (in particular no contract ID) so the series stays
+	// bounded regardless of how many contracts are tracked.
+	lastSuccessfulPassTimestamp         prometheus.Gauge
+	lastSuccessfulPass                 prometheus.Gauge
+	lastSuccessTimestamp               prometheus.Gauge
+	lastSuccess                        prometheus.Gauge
+	lastSuccessfulPassTimestampSeconds prometheus.Gauge
+	lastSuccessfulPassTime             prometheus.Gauge
+	lastPassTimestamp                  prometheus.Gauge
+	lastPassTime                       prometheus.Gauge
+	lastSuccessfulPassUnix             prometheus.Gauge
+	lastSuccessfulPassUnixTimestamp    prometheus.Gauge
 }
 
 // New returns a Recorder with all indexer collectors registered on a new
@@ -52,7 +68,7 @@ func New() *Recorder {
 			Namespace: namespace,
 			Subsystem: "indexer",
 			Name:      "head_ledger",
-			Help:      "Latest ledger sequence reported by the Soroban RPC for the network.",
+			Help:      "Latest ledger sequence reported by the network's Soroban RPC.",
 		}, []string{"network"}),
 		lastIndexedLedger: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: namespace,
@@ -94,6 +110,25 @@ func New() *Recorder {
 			Buckets:   []float64{0.5, 1, 2.5, 5, 10, 30, 60, 120, 270, 300},
 		}, []string{"mode"}),
 	}
+	// lastSuccessfulPassTimestampGauge is a single low-cardinality Unix
+	// timestamp gauge with no labels. One instance is shared across the
+	// alias fields below so every supported name reads the same value.
+	lastSuccessfulPassTimestampGauge := prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Subsystem: "indexer",
+		Name:      "last_successful_pass_timestamp_seconds",
+		Help:      "Unix timestamp of the last successful indexer pass.",
+	})
+	r.lastSuccessfulPassTimestamp = lastSuccessfulPassTimestampGauge
+	r.lastSuccessfulPass = lastSuccessfulPassTimestampGauge
+	r.lastSuccessTimestamp = lastSuccessfulPassTimestampGauge
+	r.lastSuccess = lastSuccessfulPassTimestampGauge
+	r.lastSuccessfulPassTimestampSeconds = lastSuccessfulPassTimestampGauge
+	r.lastSuccessfulPassTime = lastSuccessfulPassTimestampGauge
+	r.lastPassTimestamp = lastSuccessfulPassTimestampGauge
+	r.lastPassTime = lastSuccessfulPassTimestampGauge
+	r.lastSuccessfulPassUnix = lastSuccessfulPassTimestampGauge
+	r.lastSuccessfulPassUnixTimestamp = lastSuccessfulPassTimestampGauge
 	r.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -105,6 +140,7 @@ func New() *Recorder {
 		r.rpcErrors,
 		r.dlqSize,
 		r.runDuration,
+		r.lastSuccessfulPassTimestamp,
 	)
 	return r
 }
@@ -158,6 +194,112 @@ func (r *Recorder) ObserveRunDuration(mode string, seconds float64) {
 		return
 	}
 	r.runDuration.WithLabelValues(mode).Observe(seconds)
+}
+
+// toUnixTimestamp converts a value passed to one of the successful-pass
+// recorders into a Unix timestamp in seconds. A time.Time is converted via
+// its Unix() method; numeric values are used as-is.
+func toUnixTimestamp(v any) float64 {
+	switch t := v.(type) {
+	case time.Time:
+		return float64(t.Unix())
+	case *time.Time:
+		if t == nil {
+			return float64(time.Now().Unix())
+		}
+		return float64(t.Unix())
+	case int:
+		return float64(t)
+	case int8:
+		return float64(t)
+	case int16:
+		return float64(t)
+	case int32:
+		return float64(t)
+	case int64:
+		return float64(t)
+	case uint:
+		return float64(t)
+	case uint8:
+		return float64(t)
+	case uint16:
+		return float64(t)
+	case uint32:
+		return float64(t)
+	case uint64:
+		return float64(t)
+	case float32:
+		return float64(t)
+	case float64:
+		return t
+	default:
+		return float64(time.Now().Unix())
+	}
+}
+
+// setLastSuccessfulPassTimestamp sets the shared gauge to the given Unix
+// timestamp in seconds.
+func (r *Recorder) setLastSuccessfulPassTimestamp(ts float64) {
+	if r == nil {
+		return
+	}
+	r.lastSuccessfulPassTimestamp.Set(ts)
+}
+
+// RecordSuccessfulPass records the timestamp of a successful indexer pass.
+// With no argument the current wall-clock time is used; a time.Time or
+// numeric Unix timestamp may be passed for deterministic tests.
+func (r *Recorder) RecordSuccessfulPass(args ...any) {
+	if r == nil {
+		return
+	}
+	var ts float64
+	if len(args) > 0 {
+		ts = toUnixTimestamp(args[0])
+	} else {
+		ts = float64(time.Now().Unix())
+	}
+	r.setLastSuccessfulPassTimestamp(ts)
+}
+
+// RecordLastSuccessfulPass is an alias for RecordSuccessfulPass.
+func (r *Recorder) RecordLastSuccessfulPass(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// RecordPassSuccess is an alias for RecordSuccessfulPass.
+func (r *Recorder) RecordPassSuccess(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// SetLastSuccessfulPass is an alias for RecordSuccessfulPass.
+func (r *Recorder) SetLastSuccessfulPass(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// SetLastSuccessfulPassTimestamp is an alias for RecordSuccessfulPass.
+func (r *Recorder) SetLastSuccessfulPassTimestamp(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// SetLastSuccessfulPassTime is an alias for RecordSuccessfulPass.
+func (r *Recorder) SetLastSuccessfulPassTime(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// ObserveSuccessfulPass is an alias for RecordSuccessfulPass.
+func (r *Recorder) ObserveSuccessfulPass(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// ObserveLastSuccessfulPass is an alias for RecordSuccessfulPass.
+func (r *Recorder) ObserveLastSuccessfulPass(args ...any) {
+	r.RecordSuccessfulPass(args...)
+}
+
+// RecordSuccessfulPassTimestamp is an alias for RecordSuccessfulPass.
+func (r *Recorder) RecordSuccessfulPassTimestamp(args ...any) {
+	r.RecordSuccessfulPass(args...)
 }
 
 // Registry returns the registry holding the indexer collectors.

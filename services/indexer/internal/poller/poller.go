@@ -174,7 +174,12 @@ func (p *Poller) runOnce(ctx context.Context) error {
 
 	err := p.processAll(ctx)
 	elapsed := time.Since(start)
-	p.metrics.ObserveRunDuration("once", elapsed.Seconds())
+	if p.metrics != nil {
+		p.metrics.ObserveRunDuration("once", elapsed.Seconds())
+	}
+	if err == nil && ctx.Err() != context.DeadlineExceeded && p.metrics != nil {
+		p.metrics.RecordSuccessfulPass()
+	}
 
 	if ctx.Err() == context.DeadlineExceeded {
 		p.log.Warn("indexer run exceeded max-duration, exiting cleanly",
@@ -192,8 +197,12 @@ func (p *Poller) runContinuous(ctx context.Context) error {
 		passStart := time.Now()
 		if err := p.processAll(ctx); err != nil {
 			p.log.Error("indexer pass error", "err", err)
+		} else if p.metrics != nil {
+			p.metrics.RecordSuccessfulPass()
 		}
-		p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
+		if p.metrics != nil {
+			p.metrics.ObserveRunDuration("continuous", time.Since(passStart).Seconds())
+		}
 		select {
 		case <-ctx.Done():
 			p.log.Info("indexer shutting down")
@@ -609,7 +618,9 @@ func (p *Poller) indexContract(ctx, stop context.Context, contract Contract) err
 
 	latest, err := rpc.GetLatestLedger(ctx)
 	if err != nil {
-		p.metrics.RecordRpcError(network)
+		if p.metrics != nil {
+			p.metrics.RecordRpcError(network)
+		}
 		return fmt.Errorf("get latest ledger: %w", err)
 	}
 
@@ -689,8 +700,10 @@ func (p *Poller) indexForward(ctx context.Context, rpc RPCClient, contract Contr
 	// above, so these series always describe durable progress. The lag sample
 	// uses the batch's final ledger as the committed cursor, which is clamped
 	// at zero against the observed head.
-	p.metrics.AddEventsProcessed(network, len(events))
-	p.metrics.ObserveNetwork(network, latest, endLedger)
+	if p.metrics != nil {
+		p.metrics.AddEventsProcessed(network, len(events))
+		p.metrics.ObserveNetwork(network, latest, endLedger)
+	}
 
 	// Snapshot contract storage from getLedgerEntries (issue #503).
 	// Best-effort: a transient RPC error must not block event indexing.
@@ -935,7 +948,9 @@ func (p *Poller) fetchWindow(ctx context.Context, rpc RPCClient, contractID, net
 
 	result, err := rpc.GetEvents(ctx, startLedger, endLedger, filters)
 	if err != nil {
-		p.metrics.RecordRpcError(network)
+		if p.metrics != nil {
+			p.metrics.RecordRpcError(network)
+		}
 		return nil, nil, fmt.Errorf("get events [%d,%d]: %w", startLedger, endLedger, err)
 	}
 
