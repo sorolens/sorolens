@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,90 @@ func TestAlertsListCommandSuccess(t *testing.T) {
 	}
 	if !strings.Contains(out, "critical") {
 		t.Errorf("output missing severity, got:\n%s", out)
+	}
+}
+
+func TestAlertsListCommandContractScoping(t *testing.T) {
+	const contractID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const contractPath = "/api/v1/watchdog/contracts/" + contractID + "/alerts"
+
+	var (
+		mu       sync.Mutex
+		lastPath string
+	)
+	record := func(p string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lastPath = p
+	}
+	pathSeen := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return lastPath
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record(r.URL.Path)
+		var msg string
+		switch r.URL.Path {
+		case contractPath:
+			if got := r.URL.Query().Get("severity"); got != "critical" {
+				t.Errorf("severity query param: got %q, want critical", got)
+			}
+			if got := r.URL.Query().Get("limit"); got != "7" {
+				t.Errorf("limit query param: got %q, want 7", got)
+			}
+			msg = "Scoped alert"
+		case "/api/v1/watchdog/alerts":
+			msg = "Global alert"
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(client.AlertsResponse{
+			Alerts: []client.ContractAlert{{
+				ContractID: contractID,
+				Severity:   "critical",
+				Message:    msg,
+				Ledger:     12345,
+				Timestamp:  time.Date(2026, 2, 15, 10, 30, 0, 0, time.UTC),
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	// A scoped request must use the per-contract route and keep severity and limit.
+	rootCmd.SetArgs([]string{
+		"alerts", "list", "--api-url", srv.URL, "--no-color",
+		"--contract", contractID, "--severity", "critical", "--limit", "7",
+	})
+	out, err := captureOutput(t, func() error {
+		return rootCmd.Execute()
+	})
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if got := pathSeen(); got != contractPath {
+		t.Errorf("scoped request path = %q, want %q", got, contractPath)
+	}
+	if !strings.Contains(out, "Scoped alert") {
+		t.Errorf("output missing scoped alert, got:\n%s", out)
+	}
+
+	// Without --contract the global route must be used unchanged.
+	rootCmd.SetArgs([]string{"alerts", "list", "--api-url", srv.URL, "--no-color"})
+	out, err = captureOutput(t, func() error {
+		return rootCmd.Execute()
+	})
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if got := pathSeen(); got != "/api/v1/watchdog/alerts" {
+		t.Errorf("unscoped request path = %q, want /api/v1/watchdog/alerts", got)
+	}
+	if !strings.Contains(out, "Global alert") {
+		t.Errorf("output missing global alert, got:\n%s", out)
 	}
 }
 

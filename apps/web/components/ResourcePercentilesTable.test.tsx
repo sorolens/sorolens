@@ -7,9 +7,9 @@ expect.extend(matchers);
 afterEach(cleanup);
 
 const percentiles = {
-  cpu_insn: { p50: 120000, p95: 340000, p99: 800000 },
-  mem_byte: { p50: 4096, p95: 16384, p99: 65536 },
-  fee: { p50: 150, p95: 420.4, p99: 1100 },
+  cpu_insn: { p50: 120000, p95: 340000, p99: 800000, sample_count: 12 },
+  mem_byte: { p50: 4096, p95: 16384, p99: 65536, sample_count: 12 },
+  fee: { p50: 150, p95: 420.4, p99: 1100, sample_count: 12 },
 };
 
 describe("ResourcePercentilesTable", () => {
@@ -32,6 +32,40 @@ describe("ResourcePercentilesTable", () => {
     const fee = screen.getByRole("row", { name: /Fee/ });
     expect(within(fee).getByText("420")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Memory/ })).toBeInTheDocument();
+  });
+
+  it("explains each percentile column in plain language", () => {
+    render(
+      <ResourcePercentilesTable
+        percentiles={percentiles}
+        invocationCount={12}
+        windowLabel="7d"
+      />
+    );
+
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p50 50% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p95 95% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", {
+        name: /p99 99% of invocations at or below this value/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/instructions, bytes, or stroops/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not an average or a maximum/)).toBeInTheDocument();
+    // The explanations sit alongside the values, which stay unchanged.
+    const cpu = screen.getByRole("row", { name: /CPU/ });
+    expect(within(cpu).getByText("120,000")).toBeInTheDocument();
+    expect(within(cpu).getByText("800,000")).toBeInTheDocument();
   });
 
   it("renders nothing when the API omits percentiles", () => {

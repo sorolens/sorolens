@@ -7,11 +7,16 @@ import (
 	"time"
 )
 
-// PercentileValues holds the p50, p95 and p99 of one resource metric.
+// PercentileValues holds the p50, p95 and p99 of one resource metric, and how
+// many observations they were computed from.
 type PercentileValues struct {
 	P50 float64
 	P95 float64
 	P99 float64
+	// SampleCount is the number of invocations with a value for this metric
+	// in the window. It is zero when there were none, and the percentiles are
+	// then zero too.
+	SampleCount int64
 }
 
 // ResourcePercentiles summarises per-invocation resource usage over a time
@@ -25,7 +30,9 @@ type ResourcePercentiles struct {
 
 // GetContractResourcePercentiles computes every percentile in one aggregate
 // query over the same window GetContractStats uses. percentile_cont ignores
-// NULL metrics, so invocations missing a resource value do not skew the result.
+// NULL metrics, so invocations missing a resource value do not skew the result;
+// COUNT(column) skips the same NULLs, so each sample count matches the values
+// its percentiles were computed from.
 func (s *postgresStore) GetContractResourcePercentiles(ctx context.Context, contractID, window string) (ResourcePercentiles, error) {
 	row := s.pool.QueryRow(ctx, `
 		SELECT
@@ -37,7 +44,10 @@ func (s *postgresStore) GetContractResourcePercentiles(ctx context.Context, cont
 			COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY mem_byte::float8), 0)::float8,
 			COALESCE(percentile_cont(0.50) WITHIN GROUP (ORDER BY resource_fee_charged::float8), 0)::float8,
 			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY resource_fee_charged::float8), 0)::float8,
-			COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY resource_fee_charged::float8), 0)::float8
+			COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY resource_fee_charged::float8), 0)::float8,
+			COUNT(cpu_insn),
+			COUNT(mem_byte),
+			COUNT(resource_fee_charged)
 		FROM invocations
 		WHERE contract_id = $1 AND ledger_closed_at >= NOW() - $2::interval`,
 		contractID, windowToInterval(window),
@@ -47,6 +57,7 @@ func (s *postgresStore) GetContractResourcePercentiles(ctx context.Context, cont
 		&rp.CPUInsn.P50, &rp.CPUInsn.P95, &rp.CPUInsn.P99,
 		&rp.MemByte.P50, &rp.MemByte.P95, &rp.MemByte.P99,
 		&rp.Fee.P50, &rp.Fee.P95, &rp.Fee.P99,
+		&rp.CPUInsn.SampleCount, &rp.MemByte.SampleCount, &rp.Fee.SampleCount,
 	); err != nil {
 		return ResourcePercentiles{}, fmt.Errorf("contract resource percentiles: %w", err)
 	}
@@ -93,9 +104,10 @@ func percentileValues(values []float64) PercentileValues {
 	}
 	sort.Float64s(values)
 	return PercentileValues{
-		P50: interpolatedPercentile(values, 0.50),
-		P95: interpolatedPercentile(values, 0.95),
-		P99: interpolatedPercentile(values, 0.99),
+		P50:         interpolatedPercentile(values, 0.50),
+		P95:         interpolatedPercentile(values, 0.95),
+		P99:         interpolatedPercentile(values, 0.99),
+		SampleCount: int64(len(values)),
 	}
 }
 

@@ -107,14 +107,15 @@ Ask in the [Sorolens Discord](https://discord.gg/D9jATUezYX): setup and code que
 1. [Quick Start](#quick-start-run-sorolens-locally)
 2. [Prerequisite versions](#prerequisite-versions)
 3. [Local setup per package](#local-setup-per-package)
-4. [How to claim an issue](#how-to-claim-an-issue)
-5. [Branch naming](#branch-naming)
-6. [Commit format](#commit-format)
-7. [PR checklist](#pr-checklist)
-8. [Running tests](#running-tests)
-9. [Documentation](#documentation)
-10. [Release process](#release-process)
-11. [Walkthrough: adding a new XDR type decoder](#walkthrough-adding-a-new-xdr-type-decoder)
+4. [Where a contribution belongs: monorepo, CLI, or SDK](#where-a-contribution-belongs-monorepo-cli-or-sdk)
+5. [How to claim an issue](#how-to-claim-an-issue)
+6. [Branch naming](#branch-naming)
+7. [Commit format](#commit-format)
+8. [PR checklist](#pr-checklist)
+9. [Running tests](#running-tests)
+10. [Documentation](#documentation)
+11. [Release process](#release-process)
+12. [Walkthrough: adding a new XDR type decoder](#walkthrough-adding-a-new-xdr-type-decoder)
 
 See also: [MAINTAINER.md](MAINTAINER.md) for maintainer responsibilities and process, and the [new-decoder issue template](.github/ISSUE_TEMPLATE/new-decoder.yml) for proposing a new decoder.
 
@@ -221,6 +222,51 @@ cargo test
 # To build the WASM:
 cargo build --target wasm32v1-none --release
 ```
+
+---
+
+## Where a contribution belongs: monorepo, CLI, or SDK
+
+Sorolens code lives in three places, and the issue you pick decides which
+repository receives the pull request:
+
+| Change targets | Open the issue and PR in | Example tasks |
+| --- | --- | --- |
+| This monorepo (`apps/api`, `services/indexer`, `contracts/`, `docs/`, `packages/xdr`, `packages/go-client`, …) | `sorolens/sorolens`, branch off `main` | a new API route, an indexer sharding rule, a docs page, an XDR decoder, a regenerated Go client |
+| The Go CLI (`cli/`) | `sorolens/sorolens-cli` | a new `sorolens` subcommand, a CLI-only flag, a command's output format |
+| The TypeScript SDK (`packages/typescript-sdk/`) | `sorolens/sorolens-sdk` | a new `SorolensClient` method, a poller helper, an edge-runtime fix |
+
+### Follow the issue source path
+
+Open the issue where the code lives, not where you happen to work. Before you
+start:
+
+1. **Search for duplicates** — check open and closed issues and open pull
+   requests in that repository so the same work is not claimed twice.
+2. **Claim it** — comment "I'd like to work on this" and wait for a
+   maintainer to assign it; do not open a pull request for an issue assigned
+   to someone else (see [How to claim an issue](#how-to-claim-an-issue)).
+3. **Ask for a maintainer handoff before changing repos** — if you realize
+   the work belongs in a different repository (for example, a CLI flag that
+   needs a new API route), ask a maintainer in the issue thread or in Discord
+   `#help` to move or re-scope it, rather than opening duplicate claims in
+   both repositories.
+
+### Examples
+
+| Task | Where it belongs | Where to open the PR |
+| --- | --- | --- |
+| Regenerate the Go client from `docs/openapi.yaml` with `oapi-codegen` in `packages/go-client` | Monorepo Go client task | `sorolens/sorolens`, targeting `main` |
+| Add a `sorolens watchdog` flag that changes command output | Standalone CLI task | `sorolens/sorolens-cli`, targeting `main` |
+| Add paginated `listInvocations` to `@sorolens/sdk` in `packages/typescript-sdk` | Issue scoped to `packages/typescript-sdk` | `sorolens/sorolens-sdk`, targeting `main` |
+
+### Avoid duplicate claims
+
+Check an issue's assignee and its linked pull requests before you start. If
+no issue exists for what you want to do, open one first and describe the plan
+— that avoids duplicate work. When you open the pull request, target `main`
+of the repository that owns the code and include `Closes #<issue-number>` in
+the description.
 
 ---
 

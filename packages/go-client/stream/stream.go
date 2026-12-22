@@ -439,21 +439,14 @@ func (s *Stream) dispatch(name, id *string, data *strings.Builder) error {
 		s.suppressedReplays.Add(1)
 		return nil
 	}
-	// Record the id before handing the event over, so a consumer that has
-	// received it never reads an older LastEventID. If delivery is cancelled,
-	// put the previous id back: the event was never delivered.
-	var prevID string
-	if ev.ID != "" {
-		prevID = s.remember(ev.ID)
-	}
 	select {
 	case <-s.ctx.Done():
-		if ev.ID != "" {
-			s.restoreLastID(ev.ID, prevID)
-		}
 		return context.Canceled
 	case s.events <- ev:
 		s.acceptedEvents.Add(1)
+	}
+	if ev.ID != "" {
+		s.remember(ev.ID)
 	}
 	return nil
 }
@@ -465,11 +458,9 @@ func (s *Stream) alreadySeen(id string) bool {
 	return ok
 }
 
-// remember records id as the last delivered event and returns the previous one.
-func (s *Stream) remember(id string) (prev string) {
+func (s *Stream) remember(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev = s.lastID
 	s.lastID = id
 	if _, ok := s.seen[id]; ok {
 		return
@@ -480,17 +471,6 @@ func (s *Stream) remember(id string) (prev string) {
 		oldest := s.order[0]
 		s.order = s.order[1:]
 		delete(s.seen, oldest)
-	}
-	return prev
-}
-
-// restoreLastID undoes remember's lastID update for an event that was not
-// delivered, unless something newer has been recorded since.
-func (s *Stream) restoreLastID(id, prev string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.lastID == id {
-		s.lastID = prev
 	}
 }
 

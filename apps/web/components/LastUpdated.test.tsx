@@ -3,9 +3,10 @@
  * most dashboard pages show, plus a check that the (app) layout renders it.
  */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@/lib/i18n";
 import { recordLastUpdated, resetLastUpdated } from "@/lib/lastUpdated";
 import { LastUpdated } from "./LastUpdated";
 
@@ -38,11 +39,14 @@ vi.mock("@/components/AppShortcuts", () => ({
 describe("LastUpdated", () => {
   beforeEach(() => {
     resetLastUpdated();
+    localStorage.clear();
   });
 
   afterEach(() => {
     cleanup();
     resetLastUpdated();
+    localStorage.clear();
+    vi.useRealTimers();
   });
 
   it("shows a placeholder before any data has been fetched", () => {
@@ -50,6 +54,8 @@ describe("LastUpdated", () => {
     const el = screen.getByTestId("last-updated");
     expect(el.dataset.state).toBe("pending");
     expect(el.textContent).toContain("Last updated");
+    expect(el.querySelector("time")).toBeNull();
+    expect(el.textContent).not.toContain("Invalid Date");
   });
 
   it("shows the fetch time, relative age, and resource once data arrives", () => {
@@ -94,6 +100,72 @@ describe("LastUpdated", () => {
       new Date(second).toISOString()
     );
   });
+
+  it("shows the absolute timestamp using the selected locale preference", async () => {
+    localStorage.setItem("sorolens_locale", "es");
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    render(
+      <LocaleProvider>
+        <LastUpdated />
+      </LocaleProvider>
+    );
+
+    act(() => {
+      recordLastUpdated("watchdog", at);
+    });
+
+    const time = screen.getByTestId("last-updated").querySelector("time");
+    const expected = new Intl.DateTimeFormat("es", {
+      dateStyle: "medium",
+      timeStyle: "medium",
+      timeZone: "UTC",
+    }).format(new Date(at));
+
+    expect(time?.getAttribute("datetime")).toBe(new Date(at).toISOString());
+    await waitFor(() => expect(time?.textContent).toBe(expected));
+  });
+
+  it("keeps the fixed timestamp exact while the relative label advances", () => {
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+    vi.useFakeTimers();
+    vi.setSystemTime(at);
+
+    render(<LastUpdated />);
+    act(() => {
+      recordLastUpdated("watchdog", at);
+    });
+
+    const el = screen.getByTestId("last-updated");
+    const time = el.querySelector("time");
+    expect(el.textContent).toContain("just now");
+    const exactIso = new Date(at).toISOString();
+    const exactLabel = time?.textContent;
+    expect(time?.getAttribute("datetime")).toBe(exactIso);
+
+    act(() => {
+      vi.advanceTimersByTime(5 * 60_000);
+    });
+
+    expect(el.textContent).toContain("5m ago");
+    expect(time?.getAttribute("datetime")).toBe(exactIso);
+    expect(time?.textContent).toBe(exactLabel);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE])(
+    "renders no invalid date for unusable timestamp %s",
+    (invalid) => {
+      render(<LastUpdated />);
+      act(() => {
+        recordLastUpdated("watchdog", invalid);
+      });
+
+      const el = screen.getByTestId("last-updated");
+      expect(el.dataset.state).toBe("pending");
+      expect(el.querySelector("time")).toBeNull();
+      expect(el.textContent).toContain("Last updated");
+      expect(el.textContent).not.toContain("Invalid Date");
+    }
+  );
 });
 
 describe("AppLayout footer", () => {

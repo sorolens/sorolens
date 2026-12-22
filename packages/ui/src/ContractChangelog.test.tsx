@@ -1,6 +1,6 @@
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, it, expect } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 expect.extend(matchers);
 
@@ -37,6 +37,12 @@ const sampleEntries: ContractVersionEntry[] = [
 ];
 
 describe("ContractChangelog", () => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+  });
   it("renders all changelog entries", () => {
     render(
       <ContractChangelog contractId={CONTRACT_ID} entries={sampleEntries} />
@@ -105,5 +111,55 @@ describe("ContractChangelog", () => {
       <ContractChangelog contractId={CONTRACT_ID} entries={singleEntry} />
     );
     expect(screen.queryByText("Verified source")).not.toBeInTheDocument();
+  });
+
+  it("copies the full hash for the targeted entry and skips missing hashes", async () => {
+    const sharedPrefix = "aabbccdd";
+    const fullA = `${sharedPrefix}${"11".repeat(28)}`;
+    const fullB = `${sharedPrefix}${"22".repeat(28)}`;
+    const entries: ContractVersionEntry[] = [
+      {
+        id: 1,
+        contract_id: CONTRACT_ID,
+        wasm_hash: fullA,
+        first_seen_ledger: 100_000,
+        recorded_at: "2026-07-01T10:00:00Z",
+      },
+      {
+        id: 2,
+        contract_id: CONTRACT_ID,
+        wasm_hash: fullB,
+        first_seen_ledger: 200_000,
+        recorded_at: "2026-08-15T14:30:00Z",
+      },
+      {
+        id: 3,
+        contract_id: CONTRACT_ID,
+        wasm_hash: "",
+        first_seen_ledger: 300_000,
+        recorded_at: "2026-09-15T14:30:00Z",
+      },
+    ];
+
+    render(<ContractChangelog contractId={CONTRACT_ID} entries={entries} />);
+
+    const copyButtons = screen.getAllByRole("button", { name: /Copy full Wasm hash/i });
+    // Two entries share visible prefix but have distinct copy controls; missing hash has none.
+    expect(copyButtons).toHaveLength(2);
+
+    const copyA = copyButtons.find((btn) => btn.closest("dd")?.textContent?.includes(fullA));
+    const copyB = copyButtons.find((btn) => btn.closest("dd")?.textContent?.includes(fullB));
+    expect(copyA).toBeDefined();
+    expect(copyB).toBeDefined();
+
+    fireEvent.click(copyA!);
+
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(fullA);
+    });
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalledWith(fullB);
+    expect(copyA).toHaveTextContent("Copied");
+    expect(copyB).not.toHaveTextContent("Copied");
+    expect(screen.queryByRole("button", { name: "Copy full Wasm hash " })).not.toBeInTheDocument();
   });
 });

@@ -4,6 +4,15 @@ import { useState } from "react";
 import { ApiError, getContractSnapshot } from "@/lib/api";
 import type { ContractSnapshot } from "@/lib/types";
 
+/** How many recent successful ledger lookups are offered for reuse. */
+const MAX_RECENT_LEDGERS = 5;
+
+interface RecentLedgers {
+  contractId: string;
+  /** Newest first, without duplicates. */
+  ledgers: number[];
+}
+
 interface SnapshotPanelProps {
   contractId: string;
   /** Latest indexed ledger, used to prefill the scrubber. */
@@ -22,6 +31,28 @@ export function SnapshotPanel({
   const [snapshot, setSnapshot] = useState<ContractSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Successful lookups for this contract, kept in memory only so ledgers can
+  // be compared without retyping them.
+  const [recent, setRecent] = useState<RecentLedgers>({
+    contractId,
+    ledgers: [],
+  });
+  if (recent.contractId !== contractId) {
+    // A different contract starts with an empty list.
+    setRecent({ contractId, ledgers: [] });
+  }
+
+  const rememberLedger = (forContract: string, n: number) => {
+    setRecent((prev) => ({
+      // Tagged with the contract it was asked for, so a lookup that finishes
+      // after the contract changed is cleared by the check above.
+      contractId: forContract,
+      ledgers: [n, ...prev.ledgers.filter((l) => l !== n)].slice(
+        0,
+        MAX_RECENT_LEDGERS
+      ),
+    }));
+  };
 
   const handleLoad = async () => {
     const n = Number(ledger);
@@ -31,8 +62,10 @@ export function SnapshotPanel({
     }
     setLoading(true);
     setError(null);
+    const requestedFor = contractId;
     try {
-      setSnapshot(await getContractSnapshot(contractId, n));
+      setSnapshot(await getContractSnapshot(requestedFor, n));
+      rememberLedger(requestedFor, n);
     } catch (err) {
       setSnapshot(null);
       setError(
@@ -87,6 +120,32 @@ export function SnapshotPanel({
           </span>
         )}
       </div>
+
+      {recent.contractId === contractId && recent.ledgers.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-text-secondary)]">
+          <span id="snapshot-recent-label">Recent ledgers</span>
+          <ul
+            aria-labelledby="snapshot-recent-label"
+            className="flex flex-wrap gap-1.5"
+          >
+            {recent.ledgers.map((n) => (
+              <li key={n}>
+                <button
+                  type="button"
+                  aria-label={`Use ledger ${n}`}
+                  onClick={() => {
+                    setLedger(String(n));
+                    setError(null);
+                  }}
+                  className="rounded-md border border-[var(--color-border)] px-2 py-0.5 font-mono text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-accent)]"
+                >
+                  {n.toLocaleString()}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {error && (
         <p

@@ -76,15 +76,24 @@ func TestGetContractResourcePercentilesPostgres(t *testing.T) {
 	if err := s.BatchInsertInvocations(ctx, invocations); err != nil {
 		t.Fatalf("BatchInsertInvocations: %v", err)
 	}
+	// An invocation with no resource values is not an observation: it must
+	// change neither the percentiles nor the sample counts.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO invocations (tx_hash, contract_id, network, ledger, ledger_closed_at, status)
+		VALUES ('percentile-tx-null', $1, 'testnet', 103, $2, 'SUCCESS')`,
+		contractID, now.Add(-time.Hour),
+	); err != nil {
+		t.Fatalf("insert invocation without resource values: %v", err)
+	}
 
 	got, err := s.GetContractResourcePercentiles(ctx, contractID, "24h")
 	if err != nil {
 		t.Fatalf("24h window: %v", err)
 	}
 	want := store.ResourcePercentiles{
-		CPUInsn: store.PercentileValues{P50: 5100, P95: 9600, P99: 10000},
-		MemByte: store.PercentileValues{P50: 510, P95: 960, P99: 1000},
-		Fee:     store.PercentileValues{P50: 51, P95: 96, P99: 100},
+		CPUInsn: store.PercentileValues{P50: 5100, P95: 9600, P99: 10000, SampleCount: 101},
+		MemByte: store.PercentileValues{P50: 510, P95: 960, P99: 1000, SampleCount: 101},
+		Fee:     store.PercentileValues{P50: 51, P95: 96, P99: 100, SampleCount: 101},
 	}
 	assertPercentiles(t, "cpu_insn", got.CPUInsn, want.CPUInsn)
 	assertPercentiles(t, "mem_byte", got.MemByte, want.MemByte)
@@ -97,12 +106,16 @@ func TestGetContractResourcePercentilesPostgres(t *testing.T) {
 	if wider.CPUInsn.P99 <= got.CPUInsn.P99 {
 		t.Errorf("7d p99 = %v, want it above the 24h p99 %v", wider.CPUInsn.P99, got.CPUInsn.P99)
 	}
+	if wider.CPUInsn.SampleCount != 102 {
+		t.Errorf("7d cpu_insn sample count = %d, want 102", wider.CPUInsn.SampleCount)
+	}
 }
 
 func assertPercentiles(t *testing.T, metric string, got, want store.PercentileValues) {
 	t.Helper()
 	const tolerance = 1e-6
-	if math.Abs(got.P50-want.P50) > tolerance || math.Abs(got.P95-want.P95) > tolerance || math.Abs(got.P99-want.P99) > tolerance {
+	if math.Abs(got.P50-want.P50) > tolerance || math.Abs(got.P95-want.P95) > tolerance || math.Abs(got.P99-want.P99) > tolerance ||
+		got.SampleCount != want.SampleCount {
 		t.Errorf("%s = %+v, want %+v", metric, got, want)
 	}
 }

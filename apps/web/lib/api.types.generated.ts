@@ -1960,6 +1960,7 @@ export interface paths {
       parameters: {
         query?: {
           query?: string;
+          scope?: "public" | "workspace";
         };
         header?: never;
         path?: never;
@@ -1974,6 +1975,7 @@ export interface paths {
           };
           content?: never;
         };
+        422: components["responses"]["InvalidInput"];
       };
     };
     put?: never;
@@ -2673,7 +2675,7 @@ export interface paths {
     };
     /**
      * Get a contract's parsed SEP-48 interface spec
-     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet.
+     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
      */
     get: operations["getContractSpec"];
     put?: never;
@@ -3705,6 +3707,12 @@ export interface components {
       p95: number;
       /** Format: double */
       p99: number;
+      /**
+       * Format: int64
+       * @description Number of invocations in the window with a value for this metric, which the percentiles were computed from. 0 when there were none, in which case every percentile is 0 as well.
+       * @example 3
+       */
+      sample_count: number;
     };
     /** @description Per-invocation resource usage percentiles over the requested window. Returned by the contract stats endpoint; every value is 0 when the window has no invocations. */
     ResourcePercentiles: {
@@ -4541,6 +4549,11 @@ export interface components {
        *     Returns 0 when no health checks were recorded in the window.
        */
       uptime_pct: number;
+      /**
+       * Format: date-time
+       * @description Optional UTC endpoint timestamp used to anchor the window when specified.
+       */
+      as_of?: string;
     };
     ContractUpgrade: {
       contract_id: string;
@@ -7963,6 +7976,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: components["parameters"]["V2Limit"];
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -7983,6 +7998,7 @@ export interface operations {
         };
       };
       404: components["responses"]["Error"];
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -8097,7 +8113,10 @@ export interface operations {
   };
   v2ContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -8116,6 +8135,7 @@ export interface operations {
           "application/json": Record<string, never>;
         };
       };
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -9794,7 +9814,7 @@ export interface operations {
       /** @description Versioned contract snapshot export */
       200: {
         headers: {
-          /** @description attachment; filename="<contract_id>-snapshot.json" */
+          /** @description attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown) */
           "Content-Disposition"?: string;
           /** @description gzip when the client advertises Accept-Encoding gzip. */
           "Content-Encoding"?: string;
@@ -9813,6 +9833,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: number;
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -9835,6 +9857,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -9904,7 +9927,10 @@ export interface operations {
   };
   getContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -9933,6 +9959,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -10014,7 +10041,10 @@ export interface operations {
   };
   getContractSpec: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only the contract ID, Wasm hash and parse time; omit the spec tree. */
+        metadata?: boolean;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10204,6 +10234,8 @@ export interface operations {
       query?: {
         /** @description Time window over which to compute uptime (default 24h). */
         window?: "24h" | "7d" | "30d";
+        /** @description Optional RFC 3339 UTC endpoint for the window calculation (defaults to now). */
+        as_of?: string;
       };
       header?: never;
       path: {
@@ -10311,6 +10343,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal). */
+        status_class?: "2xx" | "3xx" | "4xx" | "5xx" | "none";
       };
       header?: never;
       path: {
@@ -10335,6 +10369,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["ForbiddenRole"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };

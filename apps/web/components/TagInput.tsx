@@ -1,13 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 // Mirrors the API's tag validation: 1-32 chars, a-z/0-9/-/_ and must start
 // with a letter or digit.
+const MAX_TAG_LENGTH = 32;
 const TAG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 const INVALID_TAG_MESSAGE =
   "Tags use 1-32 characters: a-z, 0-9, - and _, starting with a letter or digit.";
+
+const TOO_LONG_TAG_MESSAGE = `Tags can be at most ${MAX_TAG_LENGTH} characters long.`;
+
+function duplicateTagMessage(tag: string): string {
+  return `"${tag}" is already a tag on this contract.`;
+}
+
+/**
+ * Why a proposed tag is refused, using the same rules as the API, or null when
+ * it can be added. Expects a trimmed, lower-cased tag.
+ */
+function tagRejectionReason(tag: string, tags: string[]): string | null {
+  if (tag.length > MAX_TAG_LENGTH) return TOO_LONG_TAG_MESSAGE;
+  if (!TAG_RE.test(tag)) return INVALID_TAG_MESSAGE;
+  if (tags.includes(tag)) return duplicateTagMessage(tag);
+  return null;
+}
 
 interface TagInputProps {
   /** Current tags for the contract. */
@@ -39,18 +57,21 @@ export function TagInput({
 }: TagInputProps) {
   const [value, setValue] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
+  const messageId = useId();
 
   const commit = () => {
     const tag = value.trim().toLowerCase();
     if (!tag) return;
-    if (!TAG_RE.test(tag)) {
-      setInputError(INVALID_TAG_MESSAGE);
+    // A refused tag stays in the input, with focus, so it can be corrected.
+    // Duplicates are refused here too rather than bounced off the API.
+    const reason = tagRejectionReason(tag, tags);
+    if (reason) {
+      setInputError(reason);
       return;
     }
     setInputError(null);
     setValue("");
-    // Adding an existing tag is a no-op; don't bounce it off the API.
-    if (!tags.includes(tag)) onAdd(tag);
+    onAdd(tag);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -98,6 +119,8 @@ export function TagInput({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           aria-label="Add tag"
+          aria-invalid={inputError ? true : undefined}
+          aria-describedby={message ? messageId : undefined}
           autoComplete="off"
           spellCheck={false}
           className="min-w-[8rem] flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-secondary)] focus:border-[var(--color-accent)] focus:outline-none"
@@ -105,7 +128,9 @@ export function TagInput({
       </div>
       {message && (
         <p
+          id={messageId}
           role="alert"
+          data-testid="tag-input-message"
           className="mt-1.5 text-xs text-[var(--color-danger-text)]"
         >
           {message}

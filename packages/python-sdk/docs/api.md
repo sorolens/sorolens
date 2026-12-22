@@ -22,4 +22,6 @@
 
 ::: sorolens.exceptions.ValidationError
 
+::: sorolens.exceptions.ValidationDetail
+
 ::: sorolens.exceptions.RateLimitError

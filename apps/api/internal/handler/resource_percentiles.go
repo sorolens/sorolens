@@ -6,6 +6,8 @@ type percentileValuesResponse struct {
 	P50 float64 `json:"p50"`
 	P95 float64 `json:"p95"`
 	P99 float64 `json:"p99"`
+	// SampleCount is how many observations the percentiles were computed from.
+	SampleCount int64 `json:"sample_count"`
 }
 
 type resourcePercentilesResponse struct {
@@ -23,7 +25,7 @@ type contractStatsDetailResponse struct {
 }
 
 func percentileValuesFromStore(v store.PercentileValues) percentileValuesResponse {
-	return percentileValuesResponse{P50: v.P50, P95: v.P95, P99: v.P99}
+	return percentileValuesResponse{P50: v.P50, P95: v.P95, P99: v.P99, SampleCount: v.SampleCount}
 }
 
 func resourcePercentilesFromStore(rp store.ResourcePercentiles) resourcePercentilesResponse {

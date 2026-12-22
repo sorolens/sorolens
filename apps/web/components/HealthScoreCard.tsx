@@ -6,6 +6,10 @@ import type { HealthScoreResponse } from "@/lib/types";
 import { HealthScoreHistory } from "./HealthScoreHistory";
 import { HEALTH_COMPONENTS } from "@/lib/healthScore";
 
+function isAvailableScore(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 interface HealthScoreCardProps {
   contractId: string;
 }
@@ -94,22 +98,34 @@ export function HealthScoreCard({ contractId }: HealthScoreCardProps) {
           </span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-          {[
-            ["Uptime", c.uptime],
-            ["Error rate", c.error_rate],
-            ["Performance", c.performance],
-            ["Storage TTL", c.storage_ttl],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="flex justify-between text-[var(--color-text-secondary)]"
-            >
-              <span>{label}</span>
-              <span className="font-medium text-[var(--color-text-primary)]">
-                {value}
-              </span>
-            </div>
-          ))}
+          {HEALTH_COMPONENTS.map(({ key, label }) => {
+            const value = c[key];
+            const available = isAvailableScore(value);
+
+            return (
+              <div
+                key={key}
+                className="flex justify-between text-[var(--color-text-secondary)]"
+              >
+                <span>{label}</span>
+                {available ? (
+                  <span
+                    aria-label={`${label} score ${value}`}
+                    className="font-medium text-[var(--color-text-primary)]"
+                  >
+                    {value}
+                  </span>
+                ) : (
+                  <span
+                    aria-label={`${label} unavailable`}
+                    className="font-medium text-[var(--color-text-secondary)]"
+                  >
+                    Unavailable
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
         <div className="mt-2 text-xs text-[var(--color-text-secondary)]">
           {open ? "Hide" : "Show"} component breakdown
@@ -123,8 +139,7 @@ export function HealthScoreCard({ contractId }: HealthScoreCardProps) {
           <ul className="mt-3 space-y-3">
             {HEALTH_COMPONENTS.map(({ key, label, weight, explanation }) => {
               const value = c[key];
-              const available =
-                typeof value === "number" && Number.isFinite(value);
+              const available = isAvailableScore(value);
 
               return (
                 <li key={key} className="text-sm">
@@ -147,7 +162,13 @@ export function HealthScoreCard({ contractId }: HealthScoreCardProps) {
                       </p>
                     </>
                   ) : (
-                    <p>Component data unavailable.</p>
+                    <>
+                      <p>Component data unavailable.</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        Not yet measured — unlike a 0 score, no failing checks
+                        were recorded.
+                      </p>
+                    </>
                   )}
                 </li>
               );

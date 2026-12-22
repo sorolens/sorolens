@@ -17,11 +17,14 @@ class PercentileValues:
         p50 (float):
         p95 (float):
         p99 (float):
+        sample_count (int): Number of invocations in the window with a value for this metric, which the percentiles were
+            computed from. 0 when there were none, in which case every percentile is 0 as well. Example: 3.
     """
 
     p50: float
     p95: float
     p99: float
+    sample_count: int
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -31,6 +34,8 @@ class PercentileValues:
 
         p99 = self.p99
 
+        sample_count = self.sample_count
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -38,6 +43,7 @@ class PercentileValues:
                 "p50": p50,
                 "p95": p95,
                 "p99": p99,
+                "sample_count": sample_count,
             }
         )
 
@@ -52,10 +58,13 @@ class PercentileValues:
 
         p99 = d.pop("p99")
 
+        sample_count = d.pop("sample_count")
+
         percentile_values = cls(
             p50=p50,
             p95=p95,
             p99=p99,
+            sample_count=sample_count,
         )
 
         percentile_values.additional_properties = d

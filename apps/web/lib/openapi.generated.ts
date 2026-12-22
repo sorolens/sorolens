@@ -1993,6 +1993,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Page size (default 50, clamped to 200).",
             type: "integer",
           },
+          {
+            name: "wasm_hash",
+            in: "query",
+            required: false,
+            description:
+              "Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).",
+            type: "string",
+          },
         ],
       },
     },
@@ -2085,6 +2093,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Contract ID (starts with C).",
             type: "string",
+          },
+          {
+            name: "direction",
+            in: "query",
+            required: false,
+            description:
+              "Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).",
+            type: "string",
+            default: "both",
           },
         ],
       },
@@ -2594,6 +2611,12 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
         parameters: [
           {
             name: "query",
+            in: "query",
+            required: false,
+            type: "string",
+          },
+          {
+            name: "scope",
             in: "query",
             required: false,
             type: "string",
@@ -3251,6 +3274,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             type: "integer",
             default: "50",
           },
+          {
+            name: "wasm_hash",
+            in: "query",
+            required: false,
+            description:
+              "Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash).",
+            type: "string",
+          },
         ],
       },
     },
@@ -3315,6 +3346,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             description: "Contract ID (starts with C).",
             type: "string",
           },
+          {
+            name: "direction",
+            in: "query",
+            required: false,
+            description:
+              "Limit edges to direct callers (incoming), direct callees (outgoing), or both (default).",
+            type: "string",
+            default: "both",
+          },
         ],
       },
     },
@@ -3378,6 +3418,15 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: true,
             description: "Contract ID (starts with C).",
             type: "string",
+          },
+          {
+            name: "metadata",
+            in: "query",
+            required: false,
+            description:
+              "Return only the contract ID, Wasm hash and parse time; omit the spec tree.",
+            type: "string",
+            default: "false",
           },
         ],
       },
@@ -3505,6 +3554,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
               "Time window over which to compute uptime (default 24h).",
             type: "string",
           },
+          {
+            name: "as_of",
+            in: "query",
+            required: false,
+            description:
+              "Optional RFC 3339 UTC endpoint for the window calculation (defaults to now).",
+            type: "string",
+          },
         ],
       },
     },
@@ -3566,6 +3623,14 @@ export const generatedOpenApiDocument: OpenAPIDocument = {
             required: false,
             type: "integer",
             default: "50",
+          },
+          {
+            name: "status_class",
+            in: "query",
+            required: false,
+            description:
+              "Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal).",
+            type: "string",
           },
         ],
       },
