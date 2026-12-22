@@ -91,7 +91,18 @@ func runReport(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("get contract report pdf: %w", err)
 		}
-		if err := os.WriteFile(outPath, pdfBytes, 0o644); err != nil {
+		out, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return fmt.Errorf("create pdf report: %w", err)
+		}
+		_, writeErr := out.Write(pdfBytes)
+		closeErr := out.Close()
+		if writeErr != nil {
+			_ = os.Remove(outPath)
+			return fmt.Errorf("write pdf report: %w", writeErr)
+		}
+		if err := closeErr; err != nil {
+			_ = os.Remove(outPath)
 			return fmt.Errorf("write pdf report: %w", err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Saved PDF report to %s\n", outPath)
