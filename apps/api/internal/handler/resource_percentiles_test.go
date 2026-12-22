@@ -17,6 +17,8 @@ type percentileTriple struct {
 	P50 float64 `json:"p50"`
 	P95 float64 `json:"p95"`
 	P99 float64 `json:"p99"`
+	// A pointer so a missing field fails instead of reading as zero.
+	SampleCount *int64 `json:"sample_count"`
 }
 
 type resourcePercentilesBody struct {
@@ -52,6 +54,51 @@ func assertTriple(t *testing.T, metric string, got, want percentileTriple) {
 	if math.Abs(got.P50-want.P50) > tolerance || math.Abs(got.P95-want.P95) > tolerance || math.Abs(got.P99-want.P99) > tolerance {
 		t.Errorf("%s = %+v, want %+v", metric, got, want)
 	}
+}
+
+func assertSampleCount(t *testing.T, metric string, got percentileTriple, want int64) {
+	t.Helper()
+	if got.SampleCount == nil {
+		t.Fatalf("%s.sample_count missing", metric)
+	}
+	if *got.SampleCount != want {
+		t.Errorf("%s.sample_count = %d, want %d", metric, *got.SampleCount, want)
+	}
+}
+
+// TestContractStatsResourcePercentilesSampleCount checks that each percentile
+// reports how many observations it was computed from (#1010).
+func TestContractStatsResourcePercentilesSampleCount(t *testing.T) {
+	now := time.Now().UTC()
+	ms := store.NewMockStore()
+	invocations := []store.Invocation{
+		{TxHash: "a", ContractID: invocationContractID, LedgerClosedAt: now.Add(-time.Hour), Status: "SUCCESS", CPUInsn: 100, MemByte: 10, ResourceFeeCharged: 1},
+		{TxHash: "b", ContractID: invocationContractID, LedgerClosedAt: now.Add(-2 * time.Hour), Status: "SUCCESS", CPUInsn: 200, MemByte: 20, ResourceFeeCharged: 2},
+		{TxHash: "c", ContractID: invocationContractID, LedgerClosedAt: now.Add(-3 * time.Hour), Status: "SUCCESS", CPUInsn: 300, MemByte: 30, ResourceFeeCharged: 3},
+		// Neither counts towards the 24h window of this contract.
+		{TxHash: "old", ContractID: invocationContractID, LedgerClosedAt: now.Add(-72 * time.Hour), Status: "SUCCESS", CPUInsn: 400, MemByte: 40, ResourceFeeCharged: 4},
+		{TxHash: "other", ContractID: "C_OTHER", LedgerClosedAt: now.Add(-time.Hour), Status: "SUCCESS", CPUInsn: 500, MemByte: 50, ResourceFeeCharged: 5},
+	}
+	if err := ms.BatchInsertInvocations(nil, invocations); err != nil {
+		t.Fatal(err)
+	}
+
+	got := getResourcePercentiles(t, ms, "?window=24h").ResourcePercentiles
+	assertSampleCount(t, "cpu_insn", got.CPUInsn, 3)
+	assertSampleCount(t, "mem_byte", got.MemByte, 3)
+	assertSampleCount(t, "fee", got.Fee, 3)
+	assertTriple(t, "cpu_insn", got.CPUInsn, percentileTriple{P50: 200, P95: 290, P99: 298})
+
+	wider := getResourcePercentiles(t, ms, "?window=7d").ResourcePercentiles
+	assertSampleCount(t, "cpu_insn", wider.CPUInsn, 4)
+}
+
+func TestContractStatsResourcePercentilesSampleCountEmptyWindow(t *testing.T) {
+	got := getResourcePercentiles(t, store.NewMockStore(), "?window=24h").ResourcePercentiles
+	assertSampleCount(t, "cpu_insn", got.CPUInsn, 0)
+	assertSampleCount(t, "mem_byte", got.MemByte, 0)
+	assertSampleCount(t, "fee", got.Fee, 0)
+	assertTriple(t, "cpu_insn", got.CPUInsn, percentileTriple{})
 }
 
 func TestContractStatsResourcePercentiles(t *testing.T) {

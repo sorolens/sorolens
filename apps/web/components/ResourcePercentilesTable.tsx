@@ -1,4 +1,4 @@
-import type { PercentileValues, ResourcePercentiles } from "@/lib/types";
+import type { ResourcePercentiles } from "@/lib/types";
 
 interface Props {
   percentiles?: ResourcePercentiles;
@@ -17,9 +17,11 @@ const METRICS: {
   { key: "fee", label: "Fee", unit: "stroops" },
 ];
 
-const COLUMNS: (keyof PercentileValues)[] = ["p50", "p95", "p99"];
+type PercentileColumn = "p50" | "p95" | "p99";
 
-const COLUMN_GUIDE: Record<keyof PercentileValues, string> = {
+const COLUMNS: PercentileColumn[] = ["p50", "p95", "p99"];
+
+const COLUMN_GUIDE: Record<PercentileColumn, string> = {
   p50: "50% of invocations at or below this value",
   p95: "95% of invocations at or below this value",
   p99: "99% of invocations at or below this value",

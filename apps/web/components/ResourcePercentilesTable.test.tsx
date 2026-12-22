@@ -7,9 +7,9 @@ expect.extend(matchers);
 afterEach(cleanup);
 
 const percentiles = {
-  cpu_insn: { p50: 120000, p95: 340000, p99: 800000 },
-  mem_byte: { p50: 4096, p95: 16384, p99: 65536 },
-  fee: { p50: 150, p95: 420.4, p99: 1100 },
+  cpu_insn: { p50: 120000, p95: 340000, p99: 800000, sample_count: 12 },
+  mem_byte: { p50: 4096, p95: 16384, p99: 65536, sample_count: 12 },
+  fee: { p50: 150, p95: 420.4, p99: 1100, sample_count: 12 },
 };
 
 describe("ResourcePercentilesTable", () => {
