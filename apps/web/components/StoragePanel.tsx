@@ -60,6 +60,21 @@ function getUrgency(ledgersUntilExpiry: number | null): {
 
 const severityOrder = { danger: 0, warning: 1, safe: 2, unknown: 3 };
 
+export function formatStorageAge(
+  currentLedger: number,
+  lastModifiedLedger: number | null
+): string {
+  if (
+    currentLedger <= 0 ||
+    lastModifiedLedger == null ||
+    lastModifiedLedger < 0 ||
+    lastModifiedLedger > currentLedger
+  ) {
+    return "-";
+  }
+  return (currentLedger - lastModifiedLedger).toLocaleString();
+}
+
 function StorageRow({
   entry,
   currentLedger,
@@ -119,9 +134,7 @@ function StorageRow({
         </div>
       </td>
       <td className="px-4 py-3 text-right font-mono text-xs text-[var(--color-text-secondary)]">
-        {entry.last_modified_ledger != null
-          ? (currentLedger - entry.last_modified_ledger).toLocaleString()
-          : "-"}
+        {formatStorageAge(currentLedger, entry.last_modified_ledger)}
       </td>
     </tr>
   );
