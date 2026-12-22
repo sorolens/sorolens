@@ -42,14 +42,14 @@ export default async function StorageDiffPage({
       <div className="flex flex-col gap-1">
         <Link
           href={`/contracts/${encodeURIComponent(id)}`}
-          className="text-sm text-blue-600 hover:underline dark:text-blue-400"
+          className="text-sm text-[var(--color-accent-text)] hover:underline"
         >
           Back to contract
         </Link>
-        <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">
+        <h1 className="text-2xl font-semibold text-[var(--color-text-primary)]">
           Storage Diff
         </h1>
-        <p className="break-all font-mono text-xs text-gray-500 dark:text-gray-400">
+        <p className="break-all font-mono text-xs text-[var(--color-text-secondary)]">
           {id}
         </p>
       </div>

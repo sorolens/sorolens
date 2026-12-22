@@ -15,6 +15,9 @@
 :root[data-theme="light"],
 :root {
   color-scheme: light;
+  --color-bg-muted: var(--color-bg);
+  --color-primary: var(--color-accent);
+  --color-surface-elevated: var(--color-bg-card);
 
   /* Surfaces */
   --color-bg-page: #f8fafc;
@@ -102,6 +105,9 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --color-bg-muted: var(--color-bg);
+  --color-primary: var(--color-accent);
+  --color-surface-elevated: var(--color-bg-card);
 
   /* Surfaces */
   --color-bg-page: #11111b;

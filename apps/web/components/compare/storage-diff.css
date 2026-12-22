@@ -1,0 +1,58 @@
+.storage-diff {
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+}
+.storage-diff > div:not(.overflow-auto) {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.storage-diff :is(input, select, button) {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.7rem;
+}
+.storage-diff input[type="number"] {
+  width: 8rem;
+}
+.storage-diff button:enabled:hover {
+  background: var(--color-bg-hover);
+}
+.storage-diff button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
+  background: var(--color-accent-bg);
+}
+.storage-diff button:disabled {
+  opacity: 0.5;
+}
+.storage-diff [role="alert"] {
+  color: var(--color-danger-text);
+}
+.storage-diff [role="status"] {
+  color: var(--color-warning-text);
+  margin-block: 0.5rem;
+}
+.storage-diff article {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 0.65rem 1rem;
+  white-space: nowrap;
+  overflow: auto;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-card);
+}
+.storage-diff article:hover {
+  background: var(--color-bg-hover);
+}
+.storage-diff b {
+  color: var(--color-accent-text);
+  text-transform: capitalize;
+}
+.storage-diff article span:last-child {
+  margin-left: 1rem;
+  color: var(--color-text-secondary);
+}
