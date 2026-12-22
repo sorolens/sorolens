@@ -535,6 +535,8 @@ paths:
           headers:
             X-Cache:
               $ref: "#/components/headers/XCache"
+            X-Approximate-Totals:
+              $ref: "#/components/headers/XApproximateTotals"
           content:
             application/json:
               schema:
@@ -3000,6 +3002,8 @@ paths:
           headers:
             X-Cache:
               $ref: "#/components/headers/XCache"
+            X-Approximate-Totals:
+              $ref: "#/components/headers/XApproximateTotals"
           content:
             application/json:
               schema:
@@ -7753,6 +7757,13 @@ components:
       schema:
         type: string
         enum: [HIT, MISS]
+    XApproximateTotals:
+      description: |
+        Whether the totals in the body are estimates (`true`) or exact
+        (`false`). Mirrors the `approximate` body field. Sent on successful
+        global stats responses only, including cached ones.
+      schema:
+        type: boolean
 
 
   responses:
