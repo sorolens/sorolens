@@ -195,7 +195,7 @@ func New(h *handler.Handler, maxBodyBytes int64) http.Handler {
 		get := func(pattern string, fn http.HandlerFunc) { r.With(scope).Get(pattern, fn) }
 
 		// Stats
-		r.With(scope, cacheStats).Get("/stats/global", h.GlobalStats)
+		r.With(scope, handler.ApproximateTotals, cacheStats).Get("/stats/global", h.GlobalStats)
 
 		// Live dashboard feeds (#139): the newest events across all tracked
 		// contracts, and per-contract events-per-minute buckets for the
@@ -518,7 +518,7 @@ func New(h *handler.Handler, maxBodyBytes int64) http.Handler {
 		r.Get("/exports/{id}/download", h.DownloadExport)
 
 		// Stats
-		r.With(scope, cacheStats).Get("/stats/global", h.V2GlobalStats)
+		r.With(scope, handler.ApproximateTotals, cacheStats).Get("/stats/global", h.V2GlobalStats)
 
 		// Contracts
 		r.With(scope).Post("/contracts/validate", h.V2ValidateContract)

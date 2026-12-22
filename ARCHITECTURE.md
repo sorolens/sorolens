@@ -1034,6 +1034,11 @@ configured.
 
 Network-wide summary across all tracked contracts.
 
+Successful responses carry `X-Approximate-Totals: true|false`, mirroring the
+`approximate` body field: `true` means the totals are estimates. The header is
+also sent on cache hits and on `GET /api/v2/stats/global`, and is absent from
+error responses.
+
 **Response `200`:**
 
 ```json

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `sorolens snapshot --summary` prints only the storage and event counts of the current snapshot, with no storage rows. It supports structured output and cannot be combined with `--ledger` (#1020).
+- `GET /api/v1/stats/global` and `GET /api/v2/stats/global` send an `X-Approximate-Totals: true|false` header mirroring the `approximate` body field, on cached responses too. Error responses do not carry it (#1012).
 - Go client: the offline `examples/pagination` sample now shows how to checkpoint a listing safely. It reads whole pages with `NextPage`, saves `NextCursor` only after a page is processed, and resumes with a fresh `IterateContracts` from that token, printing the IDs before and after the checkpoint and asserting neither gaps nor duplicates. A regression test also shows that a cursor saved mid-page skips records (#1063).
 - Python SDK: `ValidationError.details` returns the field-level problems of a 422 response as a read-only tuple of `ValidationDetail(field, message, code)`, in response order, so scripts can show validation feedback without parsing the exception string. Plain-text, empty and unstructured bodies give `()` instead of raising (#1062).
 - Indexer shard coordinator: `Coordinator.PlanRebalance` previews the next rebalance without writing, listing each shard's old owner, proposed owner and reason (`unowned`, `owner_stale`, `owner_departed`) plus the live and stale workers, so operators can estimate worker movement before changing capacity. `Rebalance` now applies the same deterministic plan, so a preview and a real rebalance of the same state produce the same moves (#1036).

@@ -5019,6 +5019,12 @@ export interface components {
      *     (default 30s) and are purged by writes to the same resource.
      */
     XCache: "HIT" | "MISS";
+    /**
+     * @description Whether the totals in the body are estimates (`true`) or exact
+     *     (`false`). Mirrors the `approximate` body field. Sent on successful
+     *     global stats responses only, including cached ones.
+     */
+    XApproximateTotals: boolean;
   };
   pathItems: never;
 }
@@ -5404,6 +5410,7 @@ export interface operations {
       200: {
         headers: {
           "X-Cache": components["headers"]["XCache"];
+          "X-Approximate-Totals": components["headers"]["XApproximateTotals"];
           [name: string]: unknown;
         };
         content: {
@@ -7463,6 +7470,7 @@ export interface operations {
       200: {
         headers: {
           "X-Cache": components["headers"]["XCache"];
+          "X-Approximate-Totals": components["headers"]["XApproximateTotals"];
           [name: string]: unknown;
         };
         content: {
