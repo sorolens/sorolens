@@ -84,6 +84,8 @@ func setupDoctor(t *testing.T) {
 	t.Setenv("SOROLENS_OUTPUT", "")
 	t.Setenv("SOROLENS_OUTPUT_FORMAT", "")
 	t.Setenv("NO_COLOR", "1")
+	oldCheck := doctorCheckName
+	t.Cleanup(func() { doctorCheckName = oldCheck })
 	oldTransport, oldNow := doctorTransport, doctorNow
 	t.Cleanup(func() { doctorTransport, doctorNow = oldTransport, oldNow })
 }
@@ -170,6 +172,45 @@ func TestDoctorAllChecksPass(t *testing.T) {
 	}
 	if strings.Contains(out, doctorTestKey) {
 		t.Fatal("API key leaked into --json output")
+	}
+}
+
+func TestDoctorCheckSelectorRunsPrerequisitesOnly(t *testing.T) {
+	setupDoctor(t)
+	srv := httptest.NewServer(newMockAPI().handler())
+	defer srv.Close()
+
+	rep, out, err := runDoctorJSON(t, "--api-url", srv.URL, "--api-key", doctorTestKey, "--check", checkAuth)
+	if err != nil {
+		t.Fatalf("doctor failed: %v\n%s", err, out)
+	}
+	want := []string{checkConfig, checkReach, checkAuth}
+	if len(rep.Checks) != len(want) {
+		t.Fatalf("selected check returned %d checks, want %d: %+v", len(rep.Checks), len(want), rep.Checks)
+	}
+	for i, check := range rep.Checks {
+		if check.Name != want[i] {
+			t.Fatalf("check %d is %q, want %q", i, check.Name, want[i])
+		}
+	}
+}
+
+func TestDoctorUnknownCheckIsUsageError(t *testing.T) {
+	setupDoctor(t)
+	_, err := runDoctorCmd(t, "--check", "nope")
+	if err == nil || !strings.Contains(err.Error(), "choose one of") {
+		t.Fatalf("unknown check error = %v, want a usage error listing valid choices", err)
+	}
+}
+
+func TestDoctorHelpListsCheckChoices(t *testing.T) {
+	setupDoctor(t)
+	out, err := runDoctorCmd(t, "--help")
+	if err != nil {
+		t.Fatalf("doctor help failed: %v", err)
+	}
+	if !strings.Contains(out, "valid choices: config, reachability, tls, auth, version, clock") {
+		t.Fatalf("doctor help does not list check choices:\n%s", out)
 	}
 }
 
@@ -533,3 +574,4 @@ func TestParseSemver(t *testing.T) {
 		t.Fatal("compareSemver ordering")
 	}
 }
+

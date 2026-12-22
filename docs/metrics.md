@@ -178,6 +178,7 @@ unnamed RPC client, the value is `default`.
 | `sorolens_indexer_rpc_errors_total`       | Counter   | `network` | Soroban RPC call failures.                                                                                                                                                                       |
 | `sorolens_indexer_dlq_size`               | Gauge     | `network` | Number of events parked in the dead-letter queue.                                                                                                                                                |
 | `sorolens_indexer_run_duration_seconds`   | Histogram | `mode`    | Duration of a full indexer pass (`once` or `continuous`).                                                                                                                                        |
+| `sorolens_indexer_last_successful_pass_timestamp_seconds` | Gauge | – | Unix timestamp of the last successful indexer pass.                                                                                                                                           |
 
 Notes:
 

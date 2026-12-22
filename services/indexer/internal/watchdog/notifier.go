@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sorolens/sorolens/services/indexer/internal/webhooksig"
 )
@@ -174,6 +175,12 @@ const (
 	discordColorCritical = 0xE5484D
 	discordColorWarning  = 0xF5A524
 	discordColorInfo     = 0x3B82F6
+
+	discordMaxDescription = 4000
+	discordMaxFieldValue  = 1024
+	discordMaxFields      = 25
+	discordMaxEmbedChars  = 6000
+	discordContFieldName  = "Continued"
 )
 
 func discordColor(severity string) int {
@@ -187,23 +194,118 @@ func discordColor(severity string) int {
 	}
 }
 
+// takeRuneChunk extracts up to maxRunes from runes, preferring a newline or
+// space boundary in the second half of the chunk when available.
+func takeRuneChunk(runes []rune, maxRunes int) (string, []rune) {
+	if len(runes) <= maxRunes {
+		return string(runes), nil
+	}
+	cut := maxRunes
+	half := maxRunes / 2
+	for i := maxRunes - 1; i >= half; i-- {
+		if runes[i] == '\n' {
+			cut = i + 1
+			break
+		}
+	}
+	if cut == maxRunes {
+		for i := maxRunes - 1; i >= half; i-- {
+			if runes[i] == ' ' {
+				cut = i + 1
+				break
+			}
+		}
+	}
+	return string(runes[:cut]), runes[cut:]
+}
+
+// formatDiscordDescriptionAndFields splits long alert messages across the
+// embed description and continuation fields while respecting Discord's
+// per-field and overall 6000-rune embed limits and keeping Unicode intact.
+func formatDiscordDescriptionAndFields(msg string, baseFields []any, baseRunes int) (string, []any) {
+	fields := append([]any(nil), baseFields...)
+	budget := discordMaxEmbedChars - baseRunes
+	if budget <= 0 {
+		return "", fields
+	}
+
+	runes := []rune(msg)
+	descLimit := discordMaxDescription
+	if budget < descLimit {
+		descLimit = budget
+	}
+	if len(runes) <= descLimit {
+		return msg, fields
+	}
+
+	desc, rest := takeRuneChunk(runes, descLimit)
+	budget -= utf8.RuneCountInString(desc)
+
+	contNameRunes := utf8.RuneCountInString(discordContFieldName)
+	for len(rest) > 0 && len(fields) < discordMaxFields {
+		avail := budget - contNameRunes
+		if avail <= 1 {
+			break
+		}
+		limit := discordMaxFieldValue
+		if avail < limit {
+			limit = avail
+		}
+		chunk, next := takeRuneChunk(rest, limit)
+		fields = append(fields, map[string]any{
+			"name":  discordContFieldName,
+			"value": chunk,
+		})
+		budget -= contNameRunes + utf8.RuneCountInString(chunk)
+		rest = next
+	}
+
+	// Mark omitted text if the message still exceeded the overall embed budget.
+	if len(rest) > 0 {
+		if len(fields) > len(baseFields) {
+			last := fields[len(fields)-1].(map[string]any)
+			valRunes := []rune(last["value"].(string))
+			if len(valRunes) >= 1 {
+				last["value"] = string(valRunes[:len(valRunes)-1]) + "…"
+			}
+		} else {
+			descRunes := []rune(desc)
+			if len(descRunes) >= 1 {
+				desc = string(descRunes[:len(descRunes)-1]) + "…"
+			}
+		}
+	}
+
+	return desc, fields
+}
+
 // discordPayload is a Discord webhook message with one embed.
 func discordPayload(a Alert) map[string]any {
+	title := truncate(fmt.Sprintf("%s alert", a.Severity), 256)
+	footerText := "Sorolens watchdog"
+	baseFields := []any{
+		map[string]any{"name": "Contract", "value": "`" + a.ContractID + "`"},
+		map[string]any{"name": "Severity", "value": a.Severity, "inline": true},
+		map[string]any{"name": "Ledger", "value": fmt.Sprintf("%d", a.Ledger), "inline": true},
+	}
+	baseRunes := utf8.RuneCountInString(title) + utf8.RuneCountInString(footerText) +
+		utf8.RuneCountInString("Contract") + utf8.RuneCountInString("`"+a.ContractID+"`") +
+		utf8.RuneCountInString("Severity") + utf8.RuneCountInString(a.Severity) +
+		utf8.RuneCountInString("Ledger") + utf8.RuneCountInString(fmt.Sprintf("%d", a.Ledger))
+
+	description, fields := formatDiscordDescriptionAndFields(a.Message, baseFields, baseRunes)
+
 	return map[string]any{
 		"username": "Sorolens",
 		"embeds": []any{
 			map[string]any{
-				"title":       truncate(fmt.Sprintf("%s alert", a.Severity), 256),
-				"description": truncate(a.Message, 4000),
+				"title":       title,
+				"description": description,
 				"url":         explorerURL(a),
 				"color":       discordColor(a.Severity),
 				"timestamp":   a.Timestamp.UTC().Format(time.RFC3339),
-				"fields": []any{
-					map[string]any{"name": "Contract", "value": "`" + a.ContractID + "`"},
-					map[string]any{"name": "Severity", "value": a.Severity, "inline": true},
-					map[string]any{"name": "Ledger", "value": fmt.Sprintf("%d", a.Ledger), "inline": true},
-				},
-				"footer": map[string]any{"text": "Sorolens watchdog"},
+				"fields":      fields,
+				"footer":      map[string]any{"text": footerText},
 			},
 		},
 	}

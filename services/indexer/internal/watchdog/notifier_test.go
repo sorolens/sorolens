@@ -337,3 +337,51 @@ func TestDispatchSkipsMaintenanceWindow(t *testing.T) {
 		t.Fatal("alert inside maintenance window must not be dispatched")
 	}
 }
+
+func TestDiscordPayloadLongMultibyteAndUnbrokenLine(t *testing.T) {
+	// Short alert retains its current 3-field layout.
+	short := criticalAlert()
+	short.Message = "short alert"
+	shortPayload := discordPayload(short)
+	shortEmbed := shortPayload["embeds"].([]any)[0].(map[string]any)
+	if shortEmbed["description"].(string) != "short alert" {
+		t.Fatalf("expected short description unchanged, got %q", shortEmbed["description"])
+	}
+	if len(shortEmbed["fields"].([]any)) != 3 {
+		t.Fatalf("expected 3 fields for short alert, got %d", len(shortEmbed["fields"].([]any)))
+	}
+
+	// Long multibyte + unbroken line (> 6000 runes) must stay bounded, valid UTF-8,
+	// and mark omitted text.
+	longAlert := criticalAlert()
+	longAlert.Message = strings.Repeat("🚨", 2500) + "\n" + strings.Repeat("x", 4500)
+	payload := discordPayload(longAlert)
+	embed := payload["embeds"].([]any)[0].(map[string]any)
+
+	desc := embed["description"].(string)
+	if len([]rune(desc)) > discordMaxDescription {
+		t.Fatalf("description exceeds %d runes: %d", discordMaxDescription, len([]rune(desc)))
+	}
+	fields := embed["fields"].([]any)
+	if len(fields) <= 3 || len(fields) > discordMaxFields {
+		t.Fatalf("expected continuation fields within 4..%d, got %d", discordMaxFields, len(fields))
+	}
+
+	totalRunes := len([]rune(embed["title"].(string))) + len([]rune(desc)) +
+		len([]rune(embed["footer"].(map[string]any)["text"].(string)))
+	for _, f := range fields {
+		fm := f.(map[string]any)
+		val := fm["value"].(string)
+		if len([]rune(val)) > discordMaxFieldValue {
+			t.Fatalf("field %q exceeds %d runes: %d", fm["name"], discordMaxFieldValue, len([]rune(val)))
+		}
+		totalRunes += len([]rune(fm["name"].(string))) + len([]rune(val))
+	}
+	if totalRunes > discordMaxEmbedChars {
+		t.Fatalf("total embed runes %d exceeds %d", totalRunes, discordMaxEmbedChars)
+	}
+	lastVal := fields[len(fields)-1].(map[string]any)["value"].(string)
+	if !strings.HasSuffix(lastVal, "…") {
+		t.Fatalf("expected omitted text marker on last field, got %q", lastVal)
+	}
+}

@@ -24,11 +24,16 @@ config        config file, active profile, API URL and where the API key comes f
 
 .PP
 API keys and tokens never appear in the output, so the report is safe to
-paste into an issue. Use --json for a stable machine-readable report. The
-command exits with status 1 when any check fails.
+paste into an issue. Use --check to run one check and its prerequisites, or
+--json for a stable machine-readable report. The command exits with status 1
+when any check fails.
 
 
 .SH OPTIONS
+\fB--check\fP=""
+	Run only this check and its prerequisites (valid choices: config, reachability, tls, auth, version, clock)
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for doctor
 
@@ -78,6 +83,7 @@ command exits with status 1 when any check fails.
 .EX
   sorolens doctor
   sorolens doctor --profile prod
+  sorolens doctor --check auth
   sorolens doctor --json
 .EE
 

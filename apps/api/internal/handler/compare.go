@@ -35,6 +35,7 @@ type compareContractEntry struct {
 	HealthScore      *int32               `json:"health_score"`
 	HealthComponents *healthComponents    `json:"health_components,omitempty"`
 	LastSyncedLedger uint32               `json:"last_synced_ledger"`
+	LedgerLag        *uint32              `json:"ledger_lag,omitempty"`
 	EventVolume      []compareVolumePoint `json:"event_volume"`
 	// Error is set when one contract's lookups failed while the rest of the
 	// comparison still succeeded. A single bad contract never fails the whole
@@ -123,7 +124,34 @@ func (h *Handler) CompareContracts(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_freshness")), "true") {
+		applyCompareFreshness(entries)
+	}
+
 	writeJSON(w, http.StatusOK, compareResponse{Window: window, Contracts: entries})
+}
+
+// applyCompareFreshness computes per-contract ledger_lag relative to the
+// freshest comparable contract on the same network, leaving unknown sync
+// points (LastSyncedLedger == 0 or Error != "") unset.
+func applyCompareFreshness(entries []compareContractEntry) {
+	maxByNetwork := make(map[string]uint32)
+	for _, e := range entries {
+		if e.Error != "" || e.LastSyncedLedger == 0 || e.Network == "" {
+			continue
+		}
+		if cur, ok := maxByNetwork[e.Network]; !ok || e.LastSyncedLedger > cur {
+			maxByNetwork[e.Network] = e.LastSyncedLedger
+		}
+	}
+	for i := range entries {
+		e := &entries[i]
+		if e.Error != "" || e.LastSyncedLedger == 0 || e.Network == "" {
+			continue
+		}
+		lag := maxByNetwork[e.Network] - e.LastSyncedLedger
+		e.LedgerLag = &lag
+	}
 }
 
 // compareOne gathers every comparison metric for a single contract. Lookup

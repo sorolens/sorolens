@@ -58,6 +58,24 @@ const (
 	checkClock   = "clock"
 )
 
+var doctorCheckNames = []string{
+	checkConfig,
+	checkReach,
+	checkTLS,
+	checkAuth,
+	checkVersion,
+	checkClock,
+}
+
+var doctorCheckDependencies = map[string][]string{
+	checkConfig:  nil,
+	checkReach:   {checkConfig},
+	checkTLS:     {checkConfig, checkReach},
+	checkAuth:    {checkConfig, checkReach},
+	checkVersion: {checkConfig, checkReach},
+	checkClock:   {checkConfig, checkReach},
+}
+
 type doctorCheck struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
@@ -95,6 +113,7 @@ func (e errDoctorFailed) Error() string {
 var (
 	doctorTransport http.RoundTripper
 	doctorNow       = time.Now
+	doctorCheckName string
 )
 
 // doctorConfigErr holds the error applyConfig returned, if any. doctor never
@@ -116,12 +135,22 @@ not passing:
   clock         local clock skew against the server's Date header
 
 API keys and tokens never appear in the output, so the report is safe to
-paste into an issue. Use --json for a stable machine-readable report. The
-command exits with status 1 when any check fails.`,
+paste into an issue. Use --check to run one check and its prerequisites, or
+--json for a stable machine-readable report. The command exits with status 1
+when any check fails.`,
 	Example: `  sorolens doctor
   sorolens doctor --profile prod
+  sorolens doctor --check auth
   sorolens doctor --json`,
 	Args: cobra.NoArgs,
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		if doctorCheckName != "" {
+			if _, err := doctorCheckPlan(doctorCheckName); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
 	// doctor diagnoses a broken configuration, so it must not stop on the
 	// error the root pre-run would return for it.
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
@@ -136,6 +165,7 @@ command exits with status 1 when any check fails.`,
 
 func init() {
 	rootCmd.AddCommand(doctorCmd)
+	doctorCmd.Flags().StringVar(&doctorCheckName, "check", "", fmt.Sprintf("Run only this check and its prerequisites (valid choices: %s)", strings.Join(doctorCheckNames, ", ")))
 }
 
 // applyDoctorFallbackConfig resolves the API URL, key and output format the
@@ -162,7 +192,7 @@ func applyDoctorFallbackConfig(cmd *cobra.Command) {
 }
 
 func runDoctor(cmd *cobra.Command, _ []string) error {
-	report := diagnose(cmd.Context())
+	report := diagnose(cmd.Context(), doctorCheckName)
 	if globalConfig.JSON {
 		if err := format.PrintJSON(report); err != nil {
 			return err
@@ -196,7 +226,7 @@ type probeResult struct {
 	rtt    time.Duration
 }
 
-func diagnose(ctx context.Context) doctorReport {
+func diagnose(ctx context.Context, selected string) doctorReport {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -211,25 +241,45 @@ func diagnose(ctx context.Context) doctorReport {
 		run.client.Timeout = 10 * time.Second
 	}
 
-	urlOK := run.checkConfig()
-	if urlOK {
-		run.checkReachability()
-	} else {
-		run.skip(checkReach, "API URL is invalid")
-		run.skip(checkTLS, "API URL is invalid")
+	checks := map[string]bool{}
+	for _, name := range doctorCheckPlanOrAll(selected) {
+		checks[name] = true
 	}
-	if run.healthy != nil {
-		run.checkAuth()
-		run.checkVersion()
-		run.checkClock()
-	} else {
+
+	urlOK := true
+	if checks[checkConfig] {
+		urlOK = run.checkConfig()
+	}
+	if checks[checkReach] {
+		if urlOK {
+			run.checkReachability(checks[checkTLS])
+		} else {
+			run.skip(checkReach, "API URL is invalid")
+			if checks[checkTLS] {
+				run.skip(checkTLS, "API URL is invalid")
+			}
+		}
+	}
+	if run.healthy == nil {
 		reason := "the API is not reachable"
 		if !urlOK {
 			reason = "API URL is invalid"
 		}
-		run.skip(checkAuth, reason)
-		run.skip(checkVersion, reason)
-		run.skip(checkClock, reason)
+		for _, name := range []string{checkAuth, checkVersion, checkClock} {
+			if checks[name] {
+				run.skip(name, reason)
+			}
+		}
+	} else {
+		if checks[checkAuth] {
+			run.checkAuth()
+		}
+		if checks[checkVersion] {
+			run.checkVersion()
+		}
+		if checks[checkClock] {
+			run.checkClock()
+		}
 	}
 
 	profile := globalConfig.Profile
@@ -255,6 +305,34 @@ func diagnose(ctx context.Context) doctorReport {
 	}
 	report.OK = report.Summary.Fail == 0
 	return report
+}
+
+func doctorCheckPlan(selected string) ([]string, error) {
+	if selected == "" {
+		return append([]string(nil), doctorCheckNames...), nil
+	}
+	if _, ok := doctorCheckDependencies[selected]; !ok {
+		return nil, fmt.Errorf("invalid value %q for --check: choose one of %s", selected, strings.Join(doctorCheckNames, ", "))
+	}
+	wanted := map[string]bool{selected: true}
+	for _, name := range doctorCheckDependencies[selected] {
+		wanted[name] = true
+	}
+	plan := make([]string, 0, len(wanted))
+	for _, name := range doctorCheckNames {
+		if wanted[name] {
+			plan = append(plan, name)
+		}
+	}
+	return plan, nil
+}
+
+func doctorCheckPlanOrAll(selected string) []string {
+	plan, err := doctorCheckPlan(selected)
+	if err != nil {
+		return append([]string(nil), doctorCheckNames...)
+	}
+	return plan
 }
 
 func (r *doctorRun) add(name, status, message, hint string) {
@@ -384,14 +462,14 @@ func (r *doctorRun) get(path string, withKey bool) (*probeResult, error) {
 	}, nil
 }
 
-func (r *doctorRun) checkReachability() {
+func (r *doctorRun) checkReachability(runTLS bool) {
 	res, err := r.get("/health", false)
 	if err != nil {
 		r.add(checkReach, doctorFail, "Cannot reach "+redactURL(r.base.String())+": "+describeNetErr(err)+".", reachHint(err))
-		if isTLSError(err) {
+		if runTLS && isTLSError(err) {
 			r.add(checkTLS, doctorFail, "TLS handshake failed: "+describeNetErr(err)+".",
 				"Check that the server certificate is valid for "+r.base.Hostname()+" and issued by a trusted CA; on a private CA, add it to the system trust store.")
-		} else {
+		} else if runTLS {
 			r.skip(checkTLS, "the API is not reachable")
 		}
 		return
@@ -405,7 +483,9 @@ func (r *doctorRun) checkReachability() {
 	} else {
 		r.add(checkReach, doctorPass, fmt.Sprintf("API answered GET /health with HTTP %d in %s.", res.status, latency), "")
 	}
-	r.checkTLS(res)
+	if runTLS {
+		r.checkTLS(res)
+	}
 }
 
 func (r *doctorRun) checkTLS(res *probeResult) {
@@ -747,3 +827,4 @@ func compareSemver(a, b semver) int {
 	}
 	return 0
 }
+
