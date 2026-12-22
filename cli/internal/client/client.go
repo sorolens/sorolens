@@ -56,22 +56,24 @@ type ListEventsOpts struct {
 type ListContractsOpts struct {
 	Network string
 	Status  string
-	Limit  int
-	Cursor string
+	Limit   int
+	Cursor  string
 }
 
 // ListInvocationsOpts holds optional filters for listing invocations.
 type ListInvocationsOpts struct {
-	Status string
-	Fn     string
-	Limit  int
-	Cursor string
+	Status          string
+	Fn              string
+	FailureCategory string
+	Limit           int
+	Cursor          string
 }
 
 // ListAlertsOpts holds optional filters for listing watchdog alerts.
 type ListAlertsOpts struct {
-	Severity string
-	Limit    int
+	ContractID string
+	Severity   string
+	Limit      int
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
@@ -166,12 +168,30 @@ func (c *Client) ListEvents(ctx context.Context, contractID string, opts ListEve
 	return out, err
 }
 
-// GetStorage fetches all storage entries for a contract (first page, limit 200).
+// GetStorage fetches all storage entries for a contract, following next_cursor
+// until the last page. It returns no entries if any page fails or the API
+// repeats a cursor, so a partial list is never mistaken for a complete one.
 func (c *Client) GetStorage(ctx context.Context, contractID string) ([]StorageEntry, error) {
-	path := "/api/v1/contracts/" + contractID + "/storage?limit=200"
-	var out StorageResponse
-	err := c.do(ctx, http.MethodGet, path, nil, &out)
-	return out.Storage, err
+	q := url.Values{}
+	q.Set("limit", "200")
+	seen := map[string]bool{}
+	var entries []StorageEntry
+	for page := 1; ; page++ {
+		var out StorageResponse
+		path := "/api/v1/contracts/" + contractID + "/storage?" + q.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+			return nil, fmt.Errorf("storage page %d: %w", page, err)
+		}
+		entries = append(entries, out.Storage...)
+		if out.NextCursor == "" {
+			return entries, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("storage page %d: API repeated cursor %q, stopping to avoid a loop", page, out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		q.Set("cursor", out.NextCursor)
+	}
 }
 
 // ListContracts fetches a paginated list of tracked contracts.
@@ -208,6 +228,9 @@ func (c *Client) ListInvocations(ctx context.Context, contractID string, opts Li
 		// The per-contract endpoint filters on function_name (docs/openapi.yaml);
 		// only the global /api/v1/invocations list uses the short "fn".
 		q.Set("function_name", opts.Fn)
+	}
+	if opts.FailureCategory != "" {
+		q.Set("failure_category", opts.FailureCategory)
 	}
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))
@@ -249,6 +272,9 @@ func (c *Client) ListAlerts(ctx context.Context, opts ListAlertsOpts) (AlertsRes
 		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
 	path := "/api/v1/watchdog/alerts"
+	if opts.ContractID != "" {
+		path = "/api/v1/watchdog/contracts/" + url.PathEscape(opts.ContractID) + "/alerts"
+	}
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}

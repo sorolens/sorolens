@@ -716,7 +716,8 @@ impl WatchdogContract {
         let total = registry.len();
         let mut page = Vec::new(&env);
         if start < total {
-            for i in start..core::cmp::min(start + limit, total) {
+            let end = start.saturating_add(limit).min(total);
+            for i in start..end {
                 if let Some(id) = registry.get(i) {
                     let key = DataKey::Health(id.clone());
                     if let Some(record) = env.storage().persistent().get::<_, ContractHealth>(&key)
@@ -1216,8 +1217,8 @@ mod test {
     use super::*;
     use soroban_sdk::{
         symbol_short,
-        testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Ledger},
-        Env, IntoVal, String as SString,
+        testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Events as _, Ledger},
+        xdr, Env, Event as _, FromVal, IntoVal, String as SString,
     };
 
     fn setup(env: &Env) -> (Address, WatchdogContractClient<'_>) {
@@ -1431,6 +1432,44 @@ mod test {
         assert_eq!(record.last_check, 1_700_000_500);
     }
 
+    // ---- successive status reports keep immutable registration fields (#1071) ---
+
+    #[test]
+    fn successive_equal_status_reports_advance_last_check_only() {
+        let env = Env::default();
+        let registered_at = 1_700_020_000u64;
+        set_timestamp(&env, registered_at);
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        let monitored = Address::generate(&env);
+        let interval = 90u64;
+        client.register_contract(&owner, &monitored, &symbol_short!("svc"), &interval);
+
+        let metadata = SString::from_str(&env, "ok");
+        let first_check = registered_at + 45;
+        set_timestamp(&env, first_check);
+        client.report_status(&owner, &monitored, &HealthStatus::Healthy, &metadata);
+
+        let first = client.get_status(&monitored);
+        assert_eq!(first.last_check, first_check);
+        assert_eq!(first.registered_at, registered_at);
+        assert_eq!(first.owner, owner);
+        assert_eq!(first.check_interval, interval);
+
+        // Same status reported later: only last_check moves with the ledger clock.
+        let second_check = first_check + 300;
+        set_timestamp(&env, second_check);
+        client.report_status(&owner, &monitored, &HealthStatus::Healthy, &metadata);
+
+        let second = client.get_status(&monitored);
+        assert_eq!(second.last_check, second_check);
+        assert_eq!(second.status, HealthStatus::Healthy);
+        assert_eq!(second.name, symbol_short!("svc"));
+        assert_eq!(second.registered_at, registered_at);
+        assert_eq!(second.owner, owner);
+        assert_eq!(second.check_interval, interval);
+    }
+
     #[test]
     #[should_panic(expected = "only admin or owner")]
     fn non_owner_cannot_report_status() {
@@ -1545,6 +1584,50 @@ mod test {
     }
 
     #[test]
+    fn get_alerts_since_strict_boundary_with_simultaneous_alerts() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        let monitored = Address::generate(&env);
+        client.register_contract(&owner, &monitored, &symbol_short!("svc"), &60u64);
+
+        // Two peers share one ledger timestamp; a third alert lands later.
+        for (ts, msg) in [(200u64, "peer-a"), (200, "peer-b"), (300, "later")] {
+            set_timestamp(&env, ts);
+            client.report_alert(
+                &owner,
+                &monitored,
+                &AlertSeverity::Warning,
+                &SString::from_str(&env, msg),
+            );
+        }
+
+        // Immediately before the shared timestamp: both peers are included,
+        // in report order, followed by the later alert.
+        let before = client.get_alerts_since(&monitored, &199u64);
+        assert_eq!(before.len(), 3);
+        assert_eq!(before.get(0).unwrap().timestamp, 200);
+        assert_eq!(
+            before.get(0).unwrap().message,
+            SString::from_str(&env, "peer-a")
+        );
+        assert_eq!(before.get(1).unwrap().timestamp, 200);
+        assert_eq!(
+            before.get(1).unwrap().message,
+            SString::from_str(&env, "peer-b")
+        );
+        assert_eq!(before.get(2).unwrap().timestamp, 300);
+        assert_eq!(before, client.get_alerts(&monitored));
+
+        // At the shared timestamp: both peers are excluded (strictly greater
+        // than) and only the later alert is retained.
+        let at = client.get_alerts_since(&monitored, &200u64);
+        assert_eq!(at.len(), 1);
+        assert_eq!(at.get(0).unwrap().timestamp, 300);
+        assert_eq!(at.get(0).unwrap().message, SString::from_str(&env, "later"));
+    }
+
+    #[test]
     fn get_alerts_since_unknown_contract_returns_empty() {
         let env = Env::default();
         let (_admin, client) = setup(&env);
@@ -1623,6 +1706,36 @@ mod test {
 
         // Test beyond end page
         let (page, total) = client.get_monitored_page(&10, &5);
+        assert_eq!(page.len(), 0);
+        assert_eq!(total, 5);
+    }
+
+    #[test]
+    fn get_monitored_page_clamps_bounds_to_remaining_entries() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        for _ in 0u32..5u32 {
+            let id = Address::generate(&env);
+            client.register_contract(&owner, &id, &symbol_short!("test"), &60u64);
+        }
+        let all = client.get_all_monitored();
+
+        // A maximum limit from a nonzero start must not overflow the page end;
+        // it returns exactly the records remaining from `start`.
+        let (page, total) = client.get_monitored_page(&2, &u32::MAX);
+        assert_eq!(total, 5);
+        assert_eq!(page.len(), 3);
+        for i in 0u32..page.len() {
+            assert_eq!(
+                page.get(i).unwrap().contract_id,
+                all.get(i + 2).unwrap().contract_id
+            );
+        }
+
+        // A zero limit and a start beyond the registry both yield an empty page
+        // while preserving the original total.
+        let (page, total) = client.get_monitored_page(&10, &0);
         assert_eq!(page.len(), 0);
         assert_eq!(total, 5);
     }
@@ -1804,18 +1917,18 @@ mod test {
         let prop_id = client.set_admin_set(&admin, &admins, &2u32);
         let prop = client.get_proposal(&prop_id);
         assert_eq!(prop.approvals.len(), 1);
-        assert_eq!(prop.executed, true);
+        assert!(prop.executed);
 
         assert_eq!(client.admin_set().unwrap().threshold, 2);
 
         let pause_prop_id = client.propose_pause(&a1);
         let pause_prop = client.get_proposal(&pause_prop_id);
-        assert_eq!(pause_prop.executed, false);
+        assert!(!pause_prop.executed);
 
         client.approve_proposal(&a2, &pause_prop_id);
         let pause_prop_after = client.get_proposal(&pause_prop_id);
-        assert_eq!(pause_prop_after.executed, true);
-        assert_eq!(client.is_paused(), true);
+        assert!(pause_prop_after.executed);
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2349,5 +2462,561 @@ mod test {
 
         client.deregister_contract(&owner, &monitored);
         assert_eq!(client.get_policy(&monitored), None);
+    }
+
+    // ---- alert retention across the 100-entry cap (#1066) ------------------
+
+    #[test]
+    fn alert_retention_cap_and_chronological_reads_preserve_isolation() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+        let primary = Address::generate(&env);
+        let other = Address::generate(&env);
+
+        set_timestamp(&env, 10);
+        client.register_contract(&owner, &primary, &symbol_short!("primary"), &60u64);
+        client.register_contract(&owner, &other, &symbol_short!("other"), &60u64);
+
+        // Seed an independent alert history on `other` that must remain untouched.
+        let mut other_expected: std::vec::Vec<Alert> = std::vec::Vec::new();
+        for (ts, severity, msg) in [
+            (50u64, AlertSeverity::Info, "other-1"),
+            (150u64, AlertSeverity::Critical, "other-2"),
+        ] {
+            set_timestamp(&env, ts);
+            let message = SString::from_str(&env, msg);
+            client.report_alert(&owner, &other, &severity, &message);
+            other_expected.push(Alert {
+                contract_id: other.clone(),
+                severity,
+                message,
+                timestamp: ts,
+            });
+        }
+
+        let severity_for = |seq: u32| match seq % 3 {
+            0 => AlertSeverity::Critical,
+            1 => AlertSeverity::Info,
+            _ => AlertSeverity::Warning,
+        };
+        let ts_for = |seq: u32| 1_000u64 + u64::from(seq) * 10;
+
+        let mut primary_expected: std::vec::Vec<Alert> = std::vec::Vec::new();
+        let record_numbered_alert = |reference: &mut std::vec::Vec<Alert>, seq: u32| {
+            let ts = ts_for(seq);
+            let severity = severity_for(seq);
+            let label = std::format!("alert-{seq}");
+            let message = SString::from_str(&env, &label);
+            set_timestamp(&env, ts);
+            client.report_alert(&owner, &primary, &severity, &message);
+
+            reference.push(Alert {
+                contract_id: primary.clone(),
+                severity,
+                message,
+                timestamp: ts,
+            });
+            if reference.len() > MAX_ALERTS_PER_CONTRACT as usize {
+                reference.remove(0);
+            }
+        };
+
+        let assert_matches_reference = |actual: Vec<Alert>, expected: &[Alert]| {
+            assert_eq!(actual.len() as usize, expected.len());
+            for (idx, exp) in expected.iter().enumerate() {
+                assert_eq!(actual.get(idx as u32).unwrap(), *exp);
+            }
+        };
+
+        // Fill right up to the 100-entry retention cap (entries 1..=100).
+        for seq in 1..=MAX_ALERTS_PER_CONTRACT {
+            record_numbered_alert(&mut primary_expected, seq);
+        }
+
+        assert_eq!(primary_expected.len(), MAX_ALERTS_PER_CONTRACT as usize);
+        let at_cap = client.get_alerts(&primary);
+        assert_matches_reference(at_cap, &primary_expected);
+        assert_eq!(
+            primary_expected.first().unwrap().message,
+            SString::from_str(&env, "alert-1")
+        );
+        assert_eq!(
+            primary_expected.last().unwrap().message,
+            SString::from_str(&env, "alert-100")
+        );
+
+        // Verify chronological `get_alerts_since` reads at the cap boundary.
+        assert_matches_reference(client.get_alerts_since(&primary, &0u64), &primary_expected);
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(1)),
+            &primary_expected[1..],
+        );
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(95)),
+            &primary_expected[95..],
+        );
+        assert_eq!(client.get_alerts_since(&primary, &ts_for(100)).len(), 0);
+
+        // Entry 101 must evict entry 1 while retaining entries 2..=101 in order.
+        record_numbered_alert(&mut primary_expected, MAX_ALERTS_PER_CONTRACT + 1);
+        assert_eq!(primary_expected.len(), MAX_ALERTS_PER_CONTRACT as usize);
+        assert_eq!(
+            primary_expected.first().unwrap().message,
+            SString::from_str(&env, "alert-2")
+        );
+        assert_eq!(
+            primary_expected.last().unwrap().message,
+            SString::from_str(&env, "alert-101")
+        );
+
+        assert_matches_reference(client.get_alerts(&primary), &primary_expected);
+        assert_matches_reference(client.get_alerts_since(&primary, &0u64), &primary_expected);
+        // Entry 1 was evicted, so asking since entry 1's timestamp returns all 100 retained alerts.
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(1)),
+            &primary_expected,
+        );
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(2)),
+            &primary_expected[1..],
+        );
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(98)),
+            &primary_expected[97..],
+        );
+
+        // Additional entries continue evicting oldest alerts in FIFO order.
+        record_numbered_alert(&mut primary_expected, MAX_ALERTS_PER_CONTRACT + 2);
+        record_numbered_alert(&mut primary_expected, MAX_ALERTS_PER_CONTRACT + 3);
+        assert_eq!(
+            primary_expected.first().unwrap().message,
+            SString::from_str(&env, "alert-4")
+        );
+        assert_eq!(
+            primary_expected.last().unwrap().message,
+            SString::from_str(&env, "alert-103")
+        );
+        assert_matches_reference(client.get_alerts(&primary), &primary_expected);
+        assert_matches_reference(
+            client.get_alerts_since(&primary, &ts_for(100)),
+            &primary_expected[97..],
+        );
+
+        // The neighbouring contract's alert history remains completely isolated.
+        assert_matches_reference(client.get_alerts(&other), &other_expected);
+        assert_matches_reference(client.get_alerts_since(&other, &0u64), &other_expected);
+        assert_matches_reference(
+            client.get_alerts_since(&other, &50u64),
+            &other_expected[1..],
+        );
+    }
+
+    // ---- deregistration and clean re-registration lifecycle (#1067) --------
+
+    #[test]
+    fn deregister_and_reregister_yields_clean_health_and_preserves_neighbour() {
+        let env = Env::default();
+        let (admin, client) = setup(&env);
+        let original_owner = Address::generate(&env);
+        let new_owner = Address::generate(&env);
+        let neighbour_owner = Address::generate(&env);
+        let returning = Address::generate(&env);
+        let neighbour = Address::generate(&env);
+
+        // Initial registration at an earlier ledger.
+        env.ledger().with_mut(|li| {
+            li.sequence_number = 100;
+            li.timestamp = 1_700_000_000;
+        });
+        client.register_contract(
+            &original_owner,
+            &returning,
+            &symbol_short!("svc_v1"),
+            &60u64,
+        );
+        client.register_contract(
+            &neighbour_owner,
+            &neighbour,
+            &symbol_short!("peer"),
+            &120u64,
+        );
+
+        // Mutate status, alert history, and policy before deregistration.
+        env.ledger().with_mut(|li| {
+            li.sequence_number = 110;
+            li.timestamp = 1_700_000_250;
+        });
+        client.report_status(
+            &original_owner,
+            &returning,
+            &HealthStatus::Degraded,
+            &SString::from_str(&env, "elevated errors"),
+        );
+        client.report_alert(
+            &original_owner,
+            &returning,
+            &AlertSeverity::Critical,
+            &SString::from_str(&env, "outage"),
+        );
+        client.set_policy(&admin, &returning, &policy(&env, &original_owner));
+
+        client.report_status(
+            &neighbour_owner,
+            &neighbour,
+            &HealthStatus::Custom(SString::from_str(&env, "warming")),
+            &SString::from_str(&env, "steady"),
+        );
+        client.report_alert(
+            &neighbour_owner,
+            &neighbour,
+            &AlertSeverity::Info,
+            &SString::from_str(&env, "peer-heartbeat"),
+        );
+
+        let neighbour_health_before = client.get_status(&neighbour);
+        let neighbour_alerts_before = client.get_alerts(&neighbour);
+
+        // Deregister the returning contract and confirm removal from registry and reads.
+        env.ledger().with_mut(|li| {
+            li.sequence_number = 120;
+            li.timestamp = 1_700_000_500;
+        });
+        client.deregister_contract(&original_owner, &returning);
+
+        assert_eq!(client.get_monitored_count(), 1);
+        assert!(client.try_get_status(&returning).is_err());
+        assert_eq!(client.get_alerts(&returning).len(), 0);
+        assert_eq!(client.get_policy(&returning), None);
+
+        // Re-register the same address at a later ledger with fresh metadata.
+        let rereg_ts = 1_700_005_000u64;
+        env.ledger().with_mut(|li| {
+            li.sequence_number = 250;
+            li.timestamp = rereg_ts;
+        });
+        client.register_contract(&new_owner, &returning, &symbol_short!("svc_v2"), &300u64);
+
+        let expected_fresh = ContractHealth {
+            contract_id: returning.clone(),
+            name: symbol_short!("svc_v2"),
+            owner: new_owner.clone(),
+            status: HealthStatus::Healthy,
+            last_check: rereg_ts,
+            check_interval: 300,
+            registered_at: rereg_ts,
+        };
+
+        // Individual read models reflect a clean health record with fresh metadata.
+        assert_eq!(client.get_status(&returning), expected_fresh);
+        assert_eq!(client.get_alerts(&returning).len(), 0);
+        assert_eq!(client.get_policy(&returning), None);
+        assert!(client
+            .try_report_status(
+                &original_owner,
+                &returning,
+                &HealthStatus::Unresponsive,
+                &SString::from_str(&env, "stale-owner"),
+            )
+            .is_err());
+
+        // Registry contains exactly one entry for the returning address and keeps the neighbour unchanged.
+        assert_eq!(client.get_monitored_count(), 2);
+        let all = client.get_all_monitored();
+        assert_eq!(all.len(), 2);
+        let (page, total) = client.get_monitored_page(&0, &10);
+        assert_eq!(total, 2);
+        assert_eq!(page, all);
+
+        let returning_matches: std::vec::Vec<ContractHealth> = all
+            .iter()
+            .filter(|entry| entry.contract_id == returning)
+            .collect();
+        assert_eq!(returning_matches.len(), 1);
+        assert_eq!(returning_matches[0], expected_fresh);
+
+        let neighbour_matches: std::vec::Vec<ContractHealth> = all
+            .iter()
+            .filter(|entry| entry.contract_id == neighbour)
+            .collect();
+        assert_eq!(neighbour_matches.len(), 1);
+        assert_eq!(neighbour_matches[0], neighbour_health_before);
+        assert_eq!(client.get_status(&neighbour), neighbour_health_before);
+        assert_eq!(client.get_alerts(&neighbour), neighbour_alerts_before);
+    }
+
+    // ---- mixed positional batch policy lookups (#1068) ---------------------
+
+    #[test]
+    fn get_policies_batch_preserves_positions_and_rejects_oversized() {
+        let env = Env::default();
+        let (admin, client) = setup(&env);
+        let owner_a = Address::generate(&env);
+        let owner_b = Address::generate(&env);
+        let owner_c = Address::generate(&env);
+
+        let configured_a = Address::generate(&env);
+        let configured_b = Address::generate(&env);
+        let configured_c = Address::generate(&env);
+        let registered_unconfigured = Address::generate(&env);
+        let unknown_unconfigured = Address::generate(&env);
+
+        client.register_contract(&owner_a, &configured_a, &symbol_short!("pol_a"), &60u64);
+        client.register_contract(&owner_b, &configured_b, &symbol_short!("pol_b"), &120u64);
+        client.register_contract(&owner_c, &configured_c, &symbol_short!("pol_c"), &180u64);
+        client.register_contract(
+            &owner_a,
+            &registered_unconfigured,
+            &symbol_short!("no_pol"),
+            &60u64,
+        );
+
+        let policy_a = MonitoringPolicy {
+            warning_threshold: 2,
+            critical_threshold: 5,
+            expected_interval: 60,
+            owner: owner_a.clone(),
+        };
+        let policy_b = MonitoringPolicy {
+            warning_threshold: 4,
+            critical_threshold: 12,
+            expected_interval: 300,
+            owner: owner_b.clone(),
+        };
+        let policy_c = MonitoringPolicy {
+            warning_threshold: 1,
+            critical_threshold: 1,
+            expected_interval: MAX_POLICY_INTERVAL,
+            owner: owner_c.clone(),
+        };
+
+        client.set_policy(&admin, &configured_a, &policy_a);
+        client.set_policy(&admin, &configured_b, &policy_b);
+        client.set_policy(&admin, &configured_c, &policy_c);
+
+        // Lower boundary: empty batch returns an empty vector.
+        let empty = client.get_policies_batch(&Vec::new(&env));
+        assert_eq!(empty.len(), 0);
+
+        // Upper boundary (MAX_BATCH_SIZE = 20): mix configured, unconfigured,
+        // unknown, and repeated addresses across all 20 slots.
+        let pattern: [(Address, Option<MonitoringPolicy>); 10] = [
+            (configured_a.clone(), Some(policy_a.clone())),
+            (registered_unconfigured.clone(), None),
+            (configured_b.clone(), Some(policy_b.clone())),
+            (unknown_unconfigured.clone(), None),
+            (configured_a.clone(), Some(policy_a.clone())),
+            (configured_c.clone(), Some(policy_c.clone())),
+            (unknown_unconfigured.clone(), None),
+            (configured_b.clone(), Some(policy_b.clone())),
+            (registered_unconfigured.clone(), None),
+            (configured_c.clone(), Some(policy_c.clone())),
+        ];
+
+        let mut request: Vec<Address> = Vec::new(&env);
+        let mut expected: std::vec::Vec<Option<MonitoringPolicy>> = std::vec::Vec::new();
+        for _ in 0..2 {
+            for (addr, pol) in &pattern {
+                request.push_back(addr.clone());
+                expected.push(pol.clone());
+            }
+        }
+        assert_eq!(request.len(), MAX_BATCH_SIZE);
+
+        let batch = client.get_policies_batch(&request);
+        assert_eq!(batch.len(), MAX_BATCH_SIZE);
+        for idx in 0..MAX_BATCH_SIZE {
+            let slot_addr = request.get(idx).unwrap();
+            let slot_val = batch.get(idx).unwrap();
+            assert_eq!(slot_val, expected[idx as usize]);
+            assert_eq!(slot_val, client.get_policy(&slot_addr));
+        }
+
+        // Oversized request (MAX_BATCH_SIZE + 1) fails with Error::BatchSizeInvalid
+        // and leaves stored policies untouched.
+        let mut oversized = request.clone();
+        oversized.push_back(configured_a.clone());
+        assert_eq!(oversized.len(), MAX_BATCH_SIZE + 1);
+
+        let err: soroban_sdk::Error = Error::BatchSizeInvalid.into();
+        assert_eq!(client.try_get_policies_batch(&oversized), Err(Ok(err)));
+
+        assert_eq!(client.get_policy(&configured_a), Some(policy_a));
+        assert_eq!(client.get_policy(&configured_b), Some(policy_b));
+        assert_eq!(client.get_policy(&configured_c), Some(policy_c));
+        assert_eq!(client.get_policy(&registered_unconfigured), None);
+        assert_eq!(client.get_policy(&unknown_unconfigured), None);
+    }
+
+    // ---- partial batch registration event order (#1069) --------------------
+
+    #[test]
+    fn partial_batch_registration_emits_only_successful_events_in_order() {
+        let env = Env::default();
+        let batch_ts = 1_700_010_000u64;
+        set_timestamp(&env, batch_ts);
+        let (_admin, client) = setup(&env);
+        let owner = Address::generate(&env);
+
+        let first = Address::generate(&env);
+        let zero_interval = Address::generate(&env);
+        let second = Address::generate(&env);
+        let third = Address::generate(&env);
+
+        let mut registrations: Vec<Registration> = Vec::new(&env);
+        // 0: valid
+        registrations.push_back(Registration {
+            contract_id: first.clone(),
+            name: symbol_short!("svc_1"),
+            check_interval: 60,
+        });
+        // 1: duplicate of row 0
+        registrations.push_back(Registration {
+            contract_id: first.clone(),
+            name: symbol_short!("dup_1"),
+            check_interval: 90,
+        });
+        // 2: rejected zero interval
+        registrations.push_back(Registration {
+            contract_id: zero_interval.clone(),
+            name: symbol_short!("zero"),
+            check_interval: 0,
+        });
+        // 3: valid
+        registrations.push_back(Registration {
+            contract_id: second.clone(),
+            name: symbol_short!("svc_2"),
+            check_interval: 120,
+        });
+        // 4: duplicate of row 3
+        registrations.push_back(Registration {
+            contract_id: second.clone(),
+            name: symbol_short!("dup_2"),
+            check_interval: 120,
+        });
+        // 5: valid
+        registrations.push_back(Registration {
+            contract_id: third.clone(),
+            name: symbol_short!("svc_3"),
+            check_interval: 180,
+        });
+
+        let results = client.register_contracts_batch(&owner, &registrations);
+        let captured = env.events().all().filter_by_contract(&client.address);
+
+        assert_eq!(results.len(), 6);
+        assert_eq!(results.get(0).unwrap(), BatchResult::Success);
+        assert_eq!(
+            results.get(1).unwrap(),
+            BatchResult::Skipped(SString::from_str(&env, "contract already registered"))
+        );
+        assert_eq!(
+            results.get(2).unwrap(),
+            BatchResult::Skipped(SString::from_str(
+                &env,
+                "check interval must be greater than zero",
+            ))
+        );
+        assert_eq!(results.get(3).unwrap(), BatchResult::Success);
+        assert_eq!(
+            results.get(4).unwrap(),
+            BatchResult::Skipped(SString::from_str(&env, "contract already registered"))
+        );
+        assert_eq!(results.get(5).unwrap(), BatchResult::Success);
+
+        // Build expected addresses and XDR events from the successful return positions.
+        let mut successful_ids: std::vec::Vec<Address> = std::vec::Vec::new();
+        let mut expected_events: std::vec::Vec<xdr::ContractEvent> = std::vec::Vec::new();
+        for idx in 0..results.len() {
+            if results.get(idx).unwrap() == BatchResult::Success {
+                let reg = registrations.get(idx).unwrap();
+                successful_ids.push(reg.contract_id.clone());
+                expected_events.push(
+                    ContractRegistered {
+                        contract_id: reg.contract_id,
+                        name: reg.name,
+                        owner: owner.clone(),
+                        timestamp: batch_ts,
+                    }
+                    .to_xdr(&env, &client.address),
+                );
+            }
+        }
+        assert_eq!(
+            successful_ids,
+            std::vec![first.clone(), second.clone(), third.clone()]
+        );
+
+        // Decode emitted ContractRegistered events and verify exact order and uniqueness.
+        let registered_topic = Symbol::new(&env, "contract_registered");
+        let mut decoded_ids: std::vec::Vec<Address> = std::vec::Vec::new();
+        for event in captured.events() {
+            let xdr::ContractEventBody::V0(v0) = &event.body;
+            assert_eq!(v0.topics.len(), 2);
+            let topic_name = Symbol::from_val(&env, &v0.topics[0]);
+            assert_eq!(topic_name, registered_topic);
+            let emitted_contract_id = Address::from_val(&env, &v0.topics[1]);
+            decoded_ids.push(emitted_contract_id);
+        }
+
+        assert_eq!(decoded_ids, successful_ids);
+        assert!(!decoded_ids.contains(&zero_interval));
+        assert_eq!(captured, expected_events);
+
+        // Registry count and contents match only the successful rows.
+        assert_eq!(client.get_monitored_count(), successful_ids.len() as u32);
+        let monitored = client.get_all_monitored();
+        assert_eq!(monitored.len(), successful_ids.len() as u32);
+        for (idx, expected_id) in successful_ids.iter().enumerate() {
+            assert_eq!(monitored.get(idx as u32).unwrap().contract_id, *expected_id);
+        }
+        assert!(client.try_get_status(&zero_interval).is_err());
+
+        // Follow-up batch with a pre-existing duplicate and a rejected interval
+        // emits only the single newly accepted address.
+        let fourth = Address::generate(&env);
+        let follow_up_ts = batch_ts + 60;
+        set_timestamp(&env, follow_up_ts);
+        let mut follow_up: Vec<Registration> = Vec::new(&env);
+        follow_up.push_back(Registration {
+            contract_id: first.clone(),
+            name: symbol_short!("pre_dup"),
+            check_interval: 60,
+        });
+        follow_up.push_back(Registration {
+            contract_id: zero_interval.clone(),
+            name: symbol_short!("zero_2"),
+            check_interval: 0,
+        });
+        follow_up.push_back(Registration {
+            contract_id: fourth.clone(),
+            name: symbol_short!("svc_4"),
+            check_interval: 240,
+        });
+
+        let follow_up_results = client.register_contracts_batch(&owner, &follow_up);
+        let follow_up_events = env.events().all().filter_by_contract(&client.address);
+
+        assert_eq!(follow_up_results.len(), 3);
+        assert!(matches!(
+            follow_up_results.get(0).unwrap(),
+            BatchResult::Skipped(_)
+        ));
+        assert!(matches!(
+            follow_up_results.get(1).unwrap(),
+            BatchResult::Skipped(_)
+        ));
+        assert_eq!(follow_up_results.get(2).unwrap(), BatchResult::Success);
+        assert_eq!(
+            follow_up_events,
+            std::vec![ContractRegistered {
+                contract_id: fourth.clone(),
+                name: symbol_short!("svc_4"),
+                owner: owner.clone(),
+                timestamp: follow_up_ts,
+            }
+            .to_xdr(&env, &client.address)]
+        );
+        assert_eq!(client.get_monitored_count(), 4);
     }
 }

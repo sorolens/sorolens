@@ -246,21 +246,32 @@ export class SorolensClient {
 
   /**
    * `GET /api/v1/alerts?flat=true` — the raw alert feed, newest first.
-   * Optionally scoped to one contract.
+   * Optionally scoped to one contract. The configured network is sent as
+   * `network` so the feed matches the selected network; an unset network is
+   * omitted and the API answers across networks.
    *
-   * @param {{ contractId?: string, limit?: number }} [options]
-   * @returns {Promise<Array<Record<string, any>>>}
+   * Exposes the response cursor so callers can read past the first page.
+   *
+   * @param {{ contractId?: string, limit?: number, cursor?: string }} [options]
+   * @returns {Promise<{ alerts: Array<Record<string, any>>, nextCursor: string, next_cursor: string }>}
    */
-  async listAlertsFlat({ contractId = "", limit = 100 } = {}) {
+  async listAlertsFlat({ contractId = "", limit = 100, cursor = "" } = {}) {
     const payload = await this.request("GET", "/api/v1/alerts", {
       params: {
         flat: "true",
         limit: String(limit),
+        ...(cursor ? { cursor } : {}),
         ...(contractId ? { contract_id: contractId } : {}),
+        ...(this.network ? { network: this.network } : {}),
       },
     });
     const alerts = (payload && payload.alerts) || [];
-    return Array.isArray(alerts) ? alerts : [];
+    const nextCursor = (payload && payload.next_cursor) || "";
+    return {
+      alerts: Array.isArray(alerts) ? alerts : [],
+      nextCursor,
+      next_cursor: nextCursor,
+    };
   }
 
   /**

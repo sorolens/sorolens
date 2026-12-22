@@ -22,6 +22,7 @@ def _get_kwargs(
     network: ListContractStorageNetwork | Unset = UNSET,
     durability: ListContractStorageDurability | Unset = UNSET,
     status: ListContractStorageStatus | Unset = UNSET,
+    expiring_within: int | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -47,6 +48,8 @@ def _get_kwargs(
         json_status = status.value
 
     params["status"] = json_status
+
+    params["expiring_within"] = expiring_within
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -105,6 +108,7 @@ def sync_detailed(
     network: ListContractStorageNetwork | Unset = UNSET,
     durability: ListContractStorageDurability | Unset = UNSET,
     status: ListContractStorageStatus | Unset = UNSET,
+    expiring_within: int | Unset = UNSET,
 ) -> Response[Error | ListContractStorageResponse200]:
     """List contract storage entries
 
@@ -115,6 +119,7 @@ def sync_detailed(
         network (ListContractStorageNetwork | Unset):
         durability (ListContractStorageDurability | Unset):
         status (ListContractStorageStatus | Unset):
+        expiring_within (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -131,6 +136,7 @@ def sync_detailed(
         network=network,
         durability=durability,
         status=status,
+        expiring_within=expiring_within,
     )
 
     response = client.get_httpx_client().request(
@@ -149,6 +155,7 @@ def sync(
     network: ListContractStorageNetwork | Unset = UNSET,
     durability: ListContractStorageDurability | Unset = UNSET,
     status: ListContractStorageStatus | Unset = UNSET,
+    expiring_within: int | Unset = UNSET,
 ) -> Error | ListContractStorageResponse200 | None:
     """List contract storage entries
 
@@ -159,6 +166,7 @@ def sync(
         network (ListContractStorageNetwork | Unset):
         durability (ListContractStorageDurability | Unset):
         status (ListContractStorageStatus | Unset):
+        expiring_within (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -176,6 +184,7 @@ def sync(
         network=network,
         durability=durability,
         status=status,
+        expiring_within=expiring_within,
     ).parsed
 
 
@@ -188,6 +197,7 @@ async def asyncio_detailed(
     network: ListContractStorageNetwork | Unset = UNSET,
     durability: ListContractStorageDurability | Unset = UNSET,
     status: ListContractStorageStatus | Unset = UNSET,
+    expiring_within: int | Unset = UNSET,
 ) -> Response[Error | ListContractStorageResponse200]:
     """List contract storage entries
 
@@ -198,6 +208,7 @@ async def asyncio_detailed(
         network (ListContractStorageNetwork | Unset):
         durability (ListContractStorageDurability | Unset):
         status (ListContractStorageStatus | Unset):
+        expiring_within (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -214,6 +225,7 @@ async def asyncio_detailed(
         network=network,
         durability=durability,
         status=status,
+        expiring_within=expiring_within,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -230,6 +242,7 @@ async def asyncio(
     network: ListContractStorageNetwork | Unset = UNSET,
     durability: ListContractStorageDurability | Unset = UNSET,
     status: ListContractStorageStatus | Unset = UNSET,
+    expiring_within: int | Unset = UNSET,
 ) -> Error | ListContractStorageResponse200 | None:
     """List contract storage entries
 
@@ -240,6 +253,7 @@ async def asyncio(
         network (ListContractStorageNetwork | Unset):
         durability (ListContractStorageDurability | Unset):
         status (ListContractStorageStatus | Unset):
+        expiring_within (int | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -258,5 +272,6 @@ async def asyncio(
             network=network,
             durability=durability,
             status=status,
+            expiring_within=expiring_within,
         )
     ).parsed

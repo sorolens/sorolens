@@ -16,10 +16,15 @@ import type { ContractForecastSeries } from "@/lib/types";
 
 const HORIZONS = [7, 14, 30, 90] as const;
 const METRICS = [
-  { key: "fees", label: "Fees" },
-  { key: "invocations", label: "Invocations" },
-  { key: "events", label: "Events" },
+  { key: "fees", label: "Fees", unit: "stroops" },
+  { key: "invocations", label: "Invocations", unit: "invocations" },
+  { key: "events", label: "Events", unit: "events" },
 ] as const;
+
+/** A missing bound must not read as zero. */
+function formatValue(value: number | null | undefined): string {
+  return Number.isFinite(value) ? value!.toLocaleString() : "Not available";
+}
 
 interface Props {
   contractId: string;
@@ -31,6 +36,7 @@ export function ContractForecastChart({ contractId }: Props) {
   const [series, setSeries] = useState<ContractForecastSeries | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +67,10 @@ export function ContractForecastChart({ contractId }: Props) {
   const selectedMetric = METRICS.find((item) => item.key === metric)!;
   const chartData = series?.points.map((point) => ({
     ...point,
-    confidence: Math.max(0, point.upper - point.lower),
+    confidence:
+      Number.isFinite(point.lower) && Number.isFinite(point.upper)
+        ? Math.max(0, point.upper - point.lower)
+        : null,
   }));
 
   return (
@@ -197,6 +206,67 @@ export function ContractForecastChart({ contractId }: Props) {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+      )}
+
+      {!loading && !error && Boolean(chartData?.length) && (
+        <details
+          open={tableOpen}
+          onToggle={(event) => setTableOpen(event.currentTarget.open)}
+          className="mt-3"
+        >
+          <summary className="cursor-pointer text-sm text-[var(--color-text-secondary)]">
+            Forecast data table
+          </summary>
+          <div className="mt-2 max-h-72 overflow-auto rounded-lg bg-[var(--color-bg-card)]">
+            <table className="w-full text-sm">
+              <caption className="px-4 py-2 text-left text-xs text-[var(--color-text-secondary)]">
+                {selectedMetric.label} forecast in {selectedMetric.unit},{" "}
+                {horizon}-day horizon
+              </caption>
+              <thead>
+                <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                  <th scope="col" className="px-4 py-2 text-left font-medium">
+                    Date
+                  </th>
+                  {["Estimate", "Lower limit", "Upper limit"].map((heading) => (
+                    <th
+                      key={heading}
+                      scope="col"
+                      className="px-4 py-2 text-right font-medium"
+                    >
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {chartData!.map((point) => (
+                  <tr
+                    key={point.date}
+                    className="border-b border-[var(--color-border)] last:border-b-0"
+                  >
+                    <th
+                      scope="row"
+                      className="px-4 py-2 text-left font-mono text-xs font-normal"
+                    >
+                      {point.date}
+                    </th>
+                    {[point.value, point.lower, point.upper].map(
+                      (value, index) => (
+                        <td
+                          key={index}
+                          className="px-4 py-2 text-right font-mono text-xs"
+                        >
+                          {formatValue(value)}
+                        </td>
+                      )
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       )}
     </section>
   );

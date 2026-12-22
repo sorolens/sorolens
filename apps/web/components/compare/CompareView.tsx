@@ -43,6 +43,7 @@ export function CompareView({
   const [entries, setEntries] = useState<CompareContractEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [baselineId, setBaselineId] = useState("");
 
   // Tracked contracts that populate the picker.
   useEffect(() => {
@@ -107,6 +108,9 @@ export function CompareView({
   }, [selectedIds, timeWindow]);
 
   const columns = entries;
+  const baselineEntry =
+    columns.find((entry) => entry.id === baselineId) ?? null;
+  const activeBaselineId = baselineEntry ? baselineEntry.id : "";
 
   return (
     <div className="space-y-8">
@@ -188,9 +192,40 @@ export function CompareView({
       )}
 
       {!loading && !error && columns.length >= 2 && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <label
+            htmlFor="compare-baseline"
+            className="text-sm font-medium text-[var(--color-text-primary)]"
+          >
+            Baseline contract
+          </label>
+          <select
+            id="compare-baseline"
+            data-testid="compare-baseline-select"
+            value={activeBaselineId}
+            onChange={(event) => setBaselineId(event.target.value)}
+            className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-card)] px-3 py-1.5 text-sm text-[var(--color-text-primary)]"
+          >
+            <option value="">No baseline</option>
+            {columns.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label || entry.id}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {!loading && !error && columns.length >= 2 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {columns.map((entry) => (
-            <CompareColumn key={entry.id} entry={entry} entries={columns} />
+            <CompareColumn
+              key={entry.id}
+              entry={entry}
+              entries={columns}
+              baseline={baselineEntry}
+              isBaseline={entry.id === activeBaselineId}
+            />
           ))}
         </div>
       )}

@@ -76,13 +76,20 @@ export function useLiveFeed(
   const seen = useRef<Set<string>>(new Set());
   const isFirstLoad = useRef(true);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const active = useRef(false);
+  const request = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    if (!active.current || navigator.onLine === false || request.current)
+      return;
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const [recent, activity] = await Promise.all([
-        getRecentEvents(TICKER_SIZE),
-        getLiveActivity(minutes),
+        getRecentEvents(TICKER_SIZE, controller.signal),
+        getLiveActivity(minutes, controller.signal),
       ]);
+      if (controller.signal.aborted || !active.current) return;
 
       const incoming = recent.events ?? [];
       const fresh = incoming.filter((e) => !seen.current.has(e.id));
@@ -115,15 +122,22 @@ export function useLiveFeed(
       setLastUpdated(new Date());
       setError(null);
     } catch (err) {
+      if (controller.signal.aborted || !active.current) return;
       // Keep the last good data on screen; a wall display should degrade to
       // stale rather than blank.
       setError(err instanceof Error ? err.message : "Failed to load live data");
+      // Cancel the other half of the polling batch if one request failed.
+      controller.abort();
     } finally {
-      setLoading(false);
+      if (request.current === controller) {
+        request.current = null;
+        if (active.current) setLoading(false);
+      }
     }
   }, [minutes]);
 
   useEffect(() => {
+    active.current = true;
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -132,14 +146,20 @@ export function useLiveFeed(
     };
 
     const start = () => {
-      if (timer !== null) return;
+      if (
+        timer !== null ||
+        navigator.onLine === false ||
+        document.visibilityState !== "visible"
+      )
+        return;
       tick();
       timer = setInterval(tick, refreshMs);
     };
     const stop = () => {
-      if (timer === null) return;
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
       timer = null;
+      request.current?.abort();
+      request.current = null;
     };
 
     const onVisibility = () => {
@@ -149,11 +169,16 @@ export function useLiveFeed(
 
     if (document.visibilityState === "visible") start();
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", start);
+    window.addEventListener("offline", stop);
 
     return () => {
       cancelled = true;
+      active.current = false;
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", start);
+      window.removeEventListener("offline", stop);
       if (highlightTimer.current) clearTimeout(highlightTimer.current);
     };
   }, [load, refreshMs]);

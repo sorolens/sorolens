@@ -210,5 +210,48 @@ it("explains when uptime data is missing", async () => {
   );
 
   expect(screen.getByText("Component data unavailable.")).toBeVisible();
+  expect(
+    screen.getByText(
+      /not yet measured — unlike a 0 score, no failing checks were recorded/i
+    )
+  ).toBeVisible();
   expect(screen.queryByLabelText("Uptime component score")).toBeNull();
+});
+
+it("renders missing, zero, and positive components with distinct accessible text", async () => {
+  const score = healthScore({
+    score: 52,
+    components: {
+      uptime: undefined as unknown as number,
+      error_rate: 0,
+      performance: 88,
+      storage_ttl: 90,
+    },
+  });
+  getContractHealthScore.mockResolvedValue(score);
+  render(<HealthScoreCard contractId="C1" />);
+
+  expect(await screen.findByLabelText("Uptime unavailable")).toHaveTextContent(
+    "Unavailable"
+  );
+  expect(screen.getByLabelText("Error rate score 0")).toHaveTextContent("0");
+  expect(screen.getByLabelText("Performance score 88")).toHaveTextContent("88");
+
+  fireEvent.click(
+    screen.getByRole("button", { name: /show component breakdown/i })
+  );
+
+  expect(screen.getByText("Component data unavailable.")).toBeVisible();
+  expect(screen.queryByLabelText("Uptime component score")).toBeNull();
+  expect(screen.getByLabelText("Error rate component score")).toHaveAttribute(
+    "value",
+    "0"
+  );
+  expect(screen.getByText("0 of 25 points")).toBeVisible();
+  expect(screen.getByLabelText("Performance component score")).toHaveAttribute(
+    "value",
+    "88"
+  );
+  expect(screen.getByText("17.6 of 20 points")).toBeVisible();
+  expect(screen.getByText("52")).toBeVisible();
 });

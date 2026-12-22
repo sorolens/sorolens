@@ -1,5 +1,8 @@
 //! Contract SLA reports and monthly history.
 
+use std::fmt;
+use std::str::FromStr;
+
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
@@ -7,6 +10,88 @@ use crate::client::ClientConfig;
 use crate::error::Error;
 use crate::macros::endpoints;
 use crate::request::{contract_id, RequestSpec};
+
+/// Validated calendar month in `YYYY-MM` format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct YearMonth {
+    year: u16,
+    month: u8,
+}
+
+impl YearMonth {
+    /// Creates a new `YearMonth` after validating `year` (`0..=9999`) and `month` (`1..=12`).
+    pub fn new(year: u16, month: u8) -> Result<Self, Error> {
+        if year > 9999 {
+            return Err(Error::InvalidRequest(format!(
+                "year must be between 0 and 9999, got {year}"
+            )));
+        }
+        if !(1..=12).contains(&month) {
+            return Err(Error::InvalidRequest(format!(
+                "month must be between 1 and 12, got {month}"
+            )));
+        }
+        Ok(Self { year, month })
+    }
+
+    /// Returns the 4-digit year.
+    pub const fn year(self) -> u16 {
+        self.year
+    }
+
+    /// Returns the 1-based month (`1..=12`).
+    pub const fn month(self) -> u8 {
+        self.month
+    }
+}
+
+impl fmt::Display for YearMonth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}-{:02}", self.year, self.month)
+    }
+}
+
+impl FromStr for YearMonth {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let bytes = s.as_bytes();
+        if bytes.len() != 7 || bytes[4] != b'-' {
+            return Err(Error::InvalidRequest(format!(
+                "expected YYYY-MM calendar month, got {s:?}"
+            )));
+        }
+        let year_str = &s[..4];
+        let month_str = &s[5..];
+        if !year_str.bytes().all(|b| b.is_ascii_digit())
+            || !month_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(Error::InvalidRequest(format!(
+                "expected YYYY-MM calendar month, got {s:?}"
+            )));
+        }
+        let year: u16 = year_str
+            .parse()
+            .map_err(|_| Error::InvalidRequest(format!("invalid year in {s:?}")))?;
+        let month: u8 = month_str
+            .parse()
+            .map_err(|_| Error::InvalidRequest(format!("invalid month in {s:?}")))?;
+        Self::new(year, month)
+    }
+}
+
+impl serde::Serialize for YearMonth {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for YearMonth {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        s.parse().map_err(serde::de::Error::custom)
+    }
+}
 
 /// SLA metrics for one calendar month.
 #[derive(Debug, Clone, Deserialize)]
@@ -75,9 +160,10 @@ pub(crate) fn report_request(
     id: &str,
     month: Option<&str>,
 ) -> Result<RequestSpec, Error> {
+    let validated_month = month.map(str::parse::<YearMonth>).transpose()?;
     Ok(
         RequestSpec::get(format!("/api/v1/reports/{}", contract_id(id)?))
-            .query_opt("month", month)
+            .query_opt("month", validated_month)
             .query_opt("format", Some("json")),
     )
 }
@@ -248,4 +334,45 @@ endpoints! {
 
     /// Unsubscribes using an email-link token and returns the plain-text confirmation as bytes.
     fn unsubscribe_report(token: &str) -> Vec<u8> = unsubscribe_request;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn year_month_january_and_december_round_trip() {
+        let jan: YearMonth = "2026-01".parse().expect("january should parse");
+        assert_eq!(jan.year(), 2026);
+        assert_eq!(jan.month(), 1);
+        assert_eq!(jan.to_string(), "2026-01");
+        let jan_json = serde_json::to_string(&jan).expect("serialize jan");
+        assert_eq!(jan_json, "\"2026-01\"");
+        assert_eq!(serde_json::from_str::<YearMonth>(&jan_json).unwrap(), jan);
+
+        let dec = YearMonth::new(2026, 12).expect("december should construct");
+        assert_eq!(dec.to_string(), "2026-12");
+        let dec_json = serde_json::to_string(&dec).expect("serialize dec");
+        assert_eq!(dec_json, "\"2026-12\"");
+        assert_eq!(serde_json::from_str::<YearMonth>(&dec_json).unwrap(), dec);
+    }
+
+    #[test]
+    fn invalid_months_fail_locally_in_report_request() {
+        let config = ClientConfig::default();
+        for bad in ["2026-00", "2026-13", "2026-1", "202601", "abcd-01", ""] {
+            assert!(
+                bad.parse::<YearMonth>().is_err(),
+                "expected {bad:?} to fail YearMonth::from_str"
+            );
+            assert!(
+                report_request(&config, "C123", Some(bad)).is_err(),
+                "expected {bad:?} to fail report_request locally"
+            );
+        }
+        assert!(YearMonth::new(2026, 0).is_err());
+        assert!(YearMonth::new(2026, 13).is_err());
+        assert!(report_request(&config, "C123", Some("2026-01")).is_ok());
+        assert!(report_request(&config, "C123", None).is_ok());
+    }
 }

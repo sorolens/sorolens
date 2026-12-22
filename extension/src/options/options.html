@@ -121,11 +121,25 @@
               <span>Info</span>
             </label>
           </div>
+          <div class="preview-box" id="notification-preview" aria-live="polite">
+            <div class="preview-header">
+              <span class="preview-title">Local sample preview</span>
+              <span
+                class="preview-summary"
+                id="notification-preview-summary"
+              ></span>
+            </div>
+            <ul class="preview-list" id="notification-preview-list"></ul>
+            <p class="preview-empty" id="notification-preview-empty" hidden></p>
+          </div>
         </fieldset>
 
         <div class="actions">
           <button class="button primary" type="submit" id="save-button">
             Save
+          </button>
+          <button class="button" type="button" id="cancel-button">
+            Cancel
           </button>
           <button class="button" type="button" id="test-button">
             Test connection

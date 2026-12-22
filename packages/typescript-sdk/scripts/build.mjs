@@ -7,18 +7,18 @@ mkdirSync("dist/esm", { recursive: true });
 mkdirSync("dist/cjs", { recursive: true });
 
 const common = {
-  entryPoints: ["src/index.ts"],
+  entryPoints: ["src/index.ts", "src/testing.ts"],
   bundle: true,
   sourcemap: true,
   target: "es2022",
-  legalComments: "none",
+  legalComments: "inline",
   // "neutral" keeps the bundle free of Node shims; the code only uses Web APIs.
   platform: "neutral",
   mainFields: ["module", "main"],
 };
 
-await build({ ...common, format: "esm", outfile: "dist/esm/index.js" });
-await build({ ...common, format: "cjs", outfile: "dist/cjs/index.cjs" });
+await build({ ...common, format: "esm", outdir: "dist/esm" });
+await build({ ...common, format: "cjs", outdir: "dist/cjs", outExtension: { ".js": ".cjs" } });
 
 execFileSync(
   "node",

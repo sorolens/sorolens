@@ -13,9 +13,16 @@
       "import": "./dist/esm/index.js",
       "require": "./dist/cjs/index.cjs"
     },
+    "./testing": {
+      "types": "./dist/types/testing.d.ts",
+      "import": "./dist/esm/testing.js",
+      "require": "./dist/cjs/testing.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
+    "LICENSE-Apache-2.0.txt",
+    "THIRD_PARTY.md",
     "dist"
   ],
   "scripts": {

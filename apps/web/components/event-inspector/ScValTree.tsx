@@ -1,6 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { decode, type DecodedScVal, type DecodedMapEntry } from "@sorolens/xdr";
 
 interface ScValTreeProps {
@@ -41,51 +48,267 @@ function getTypeColor(type: string): string {
   }
 }
 
-export function ScValTree({
-  label,
-  xdr,
-  decoded: initialDecoded,
-  path,
-  defaultExpanded = true,
-}: ScValTreeProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [copiedPath, setCopiedPath] = useState(false);
-  const [copiedValue, setCopiedValue] = useState(false);
-
-  // If xdr is provided, decode it using @sorolens/xdr
-  let scVal: DecodedScVal;
-  let isDecodeError = false;
-
+/** Decodes a node's input the same way for rendering and for search. */
+function resolveScVal(
+  xdr: string | undefined,
+  initialDecoded: unknown
+): { scVal: DecodedScVal; isDecodeError: boolean } {
   if (xdr) {
     try {
-      scVal = decode(xdr);
-      if (scVal.type === "error") {
-        isDecodeError = true;
-      }
+      const scVal = decode(xdr);
+      return { scVal, isDecodeError: scVal.type === "error" };
     } catch {
-      isDecodeError = true;
-      scVal = {
-        type: "error",
-        value: null,
-        human: "<decode_error>",
+      return {
+        scVal: { type: "error", value: null, human: "<decode_error>" },
+        isDecodeError: true,
       };
     }
-  } else if (
+  }
+  if (
     initialDecoded &&
     typeof initialDecoded === "object" &&
     "type" in initialDecoded
   ) {
-    scVal = initialDecoded as DecodedScVal;
-    if (scVal.type === "error") {
-      isDecodeError = true;
-    }
-  } else {
-    scVal = {
+    const scVal = initialDecoded as DecodedScVal;
+    return { scVal, isDecodeError: scVal.type === "error" };
+  }
+  return {
+    scVal: {
       type: typeof initialDecoded,
       value: initialDecoded,
       human: String(initialDecoded ?? ""),
-    };
+    },
+    isDecodeError: false,
+  };
+}
+
+function vecItemsOf(scVal: DecodedScVal): DecodedScVal[] {
+  return scVal.type === "vec" && Array.isArray(scVal.value)
+    ? (scVal.value as DecodedScVal[])
+    : [];
+}
+
+function mapEntriesOf(scVal: DecodedScVal): DecodedMapEntry[] {
+  return scVal.type === "map" && Array.isArray(scVal.value)
+    ? (scVal.value as DecodedMapEntry[])
+    : [];
+}
+
+interface SearchMatch {
+  /** Path of the matching scalar node (a map key or any other leaf). */
+  path: string;
+  /** Paths of the containers that must be open for the match to show. */
+  ancestors: string[];
+}
+
+/**
+ * Every scalar whose value contains the query (case-insensitive), in the order
+ * the tree renders them. Map keys are scalars too, so this finds keys and
+ * values alike, and two equal values at different paths are separate matches.
+ */
+function findMatches(
+  scVal: DecodedScVal,
+  path: string,
+  query: string,
+  ancestors: string[] = [],
+  out: SearchMatch[] = []
+): SearchMatch[] {
+  if (scVal.type === "vec" || scVal.type === "map") {
+    const inside = [...ancestors, path];
+    vecItemsOf(scVal).forEach((item, idx) =>
+      findMatches(item, `${path}[${idx}]`, query, inside, out)
+    );
+    mapEntriesOf(scVal).forEach((entry, idx) => {
+      findMatches(entry.key, `${path}[${idx}].key`, query, inside, out);
+      findMatches(entry.value, `${path}[${idx}].value`, query, inside, out);
+    });
+  } else if (
+    String(scVal.human ?? "")
+      .toLowerCase()
+      .includes(query)
+  ) {
+    out.push({ path, ancestors });
   }
+  return out;
+}
+
+interface TreeState {
+  isExpanded: (path: string, fallback: boolean) => boolean;
+  toggle: (path: string, fallback: boolean) => void;
+  matchPaths: Set<string>;
+  activePath: string | null;
+}
+
+const TreeContext = createContext<TreeState | null>(null);
+
+/**
+ * A decoded ScVal tree. The root owns the expansion state of every node and a
+ * local search over keys and scalar values: matches are stepped through with
+ * next and previous, their ancestors are opened while the query is set, and
+ * clearing the query restores the expansion the user had chosen by hand.
+ */
+export function ScValTree({
+  label,
+  xdr,
+  decoded,
+  path,
+  defaultExpanded = true,
+}: ScValTreeProps) {
+  const parent = useContext(TreeContext);
+  // Manual expansion by path. A path with no entry uses its default.
+  const [manual, setManual] = useState<Map<string, boolean>>(new Map());
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const { scVal, isDecodeError } = useMemo(
+    () => resolveScVal(xdr, decoded),
+    [xdr, decoded]
+  );
+  const normalizedQuery = query.trim().toLowerCase();
+  const matches = useMemo(
+    () =>
+      normalizedQuery && !isDecodeError
+        ? findMatches(scVal, path, normalizedQuery)
+        : [],
+    [scVal, path, normalizedQuery, isDecodeError]
+  );
+  const active = matches.length
+    ? matches[Math.min(activeIndex, matches.length - 1)]
+    : null;
+
+  // Nested trees join the root's state instead of starting their own.
+  if (parent) {
+    return (
+      <ScValNode
+        label={label}
+        xdr={xdr}
+        scVal={scVal}
+        isDecodeError={isDecodeError}
+        path={path}
+        defaultExpanded={defaultExpanded}
+      />
+    );
+  }
+
+  const forced = new Set(matches.flatMap((match) => match.ancestors));
+  const state: TreeState = {
+    isExpanded: (nodePath, fallback) =>
+      forced.has(nodePath) || (manual.get(nodePath) ?? fallback),
+    toggle: (nodePath, fallback) =>
+      setManual((prev) => {
+        const next = new Map(prev);
+        next.set(nodePath, !(prev.get(nodePath) ?? fallback));
+        return next;
+      }),
+    matchPaths: new Set(matches.map((match) => match.path)),
+    activePath: active?.path ?? null,
+  };
+
+  const step = (delta: number) => {
+    if (!matches.length) return;
+    setActiveIndex(
+      (current) =>
+        (Math.min(current, matches.length - 1) + delta + matches.length) %
+        matches.length
+    );
+  };
+  const searchable =
+    !isDecodeError && (scVal.type === "vec" || scVal.type === "map");
+
+  return (
+    <TreeContext.Provider value={state}>
+      {searchable && (
+        <div
+          role="search"
+          className="mb-2 flex items-center gap-2 font-mono text-xs"
+        >
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                step(e.shiftKey ? -1 : 1);
+              }
+            }}
+            placeholder="Search keys and values"
+            aria-label={`Search ${label}`}
+            className="min-w-0 flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1"
+          />
+          <span
+            aria-live="polite"
+            className="shrink-0 text-[11px] text-[var(--color-text-muted)]"
+          >
+            {normalizedQuery
+              ? matches.length
+                ? `${matches.indexOf(active!) + 1} of ${matches.length}`
+                : "No matches"
+              : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            disabled={matches.length === 0}
+            aria-label="Previous match"
+            className="rounded px-1.5 py-0.5 disabled:opacity-40"
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            onClick={() => step(1)}
+            disabled={matches.length === 0}
+            aria-label="Next match"
+            className="rounded px-1.5 py-0.5 disabled:opacity-40"
+          >
+            ↓
+          </button>
+        </div>
+      )}
+      <ScValNode
+        label={label}
+        xdr={xdr}
+        scVal={scVal}
+        isDecodeError={isDecodeError}
+        path={path}
+        defaultExpanded={defaultExpanded}
+      />
+    </TreeContext.Provider>
+  );
+}
+
+interface ScValNodeProps {
+  label: string;
+  xdr?: string;
+  scVal: DecodedScVal;
+  isDecodeError: boolean;
+  path: string;
+  defaultExpanded: boolean;
+}
+
+function ScValNode({
+  label,
+  xdr,
+  scVal,
+  isDecodeError,
+  path,
+  defaultExpanded,
+}: ScValNodeProps) {
+  const tree = useContext(TreeContext)!;
+  const expanded = tree.isExpanded(path, defaultExpanded);
+  const isMatch = tree.matchPaths.has(path);
+  const isActive = tree.activePath === path;
+  const [copiedPath, setCopiedPath] = useState(false);
+  const [copiedValue, setCopiedValue] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isActive) rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [isActive]);
 
   const handleCopyPath = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -159,14 +382,8 @@ export function ScValTree({
   }
 
   const isContainer = scVal.type === "vec" || scVal.type === "map";
-  const vecItems =
-    scVal.type === "vec" && Array.isArray(scVal.value)
-      ? (scVal.value as DecodedScVal[])
-      : [];
-  const mapEntries =
-    scVal.type === "map" && Array.isArray(scVal.value)
-      ? (scVal.value as DecodedMapEntry[])
-      : [];
+  const vecItems = vecItemsOf(scVal);
+  const mapEntries = mapEntriesOf(scVal);
 
   return (
     <div
@@ -174,10 +391,19 @@ export function ScValTree({
       className="font-mono text-xs leading-relaxed"
     >
       <div
+        ref={rowRef}
+        data-match={isMatch ? (isActive ? "active" : "match") : undefined}
+        aria-current={isActive ? "true" : undefined}
         className={`group flex items-center gap-2 rounded px-2 py-1 transition-colors hover:bg-white/5 ${
           isContainer ? "cursor-pointer" : ""
+        } ${
+          isActive
+            ? "bg-[var(--color-warning-bg)] ring-1 ring-[var(--color-warning-border)]"
+            : isMatch
+              ? "bg-[var(--color-warning-bg)]/50"
+              : ""
         }`}
-        onClick={() => isContainer && setExpanded(!expanded)}
+        onClick={() => isContainer && tree.toggle(path, defaultExpanded)}
       >
         {isContainer ? (
           <span

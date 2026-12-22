@@ -16,6 +16,9 @@ Sorolens watchdog system for monitored contracts.
   # Filter alerts by severity
   sorolens alerts list --severity critical
 
+  # Limit alerts to one contract
+  sorolens alerts list --contract <contract-id>
+
   # Output in machine-readable JSON format
   sorolens alerts list --json
 ```

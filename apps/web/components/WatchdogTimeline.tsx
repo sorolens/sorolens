@@ -14,6 +14,9 @@ interface TimelineSegment {
   color: string;
   weight: number;
   checks: HealthCheck[];
+  start: string;
+  end: string;
+  ongoing: boolean;
 }
 
 function timeOf(iso: string): number {
@@ -61,6 +64,9 @@ function buildSegments(checks: HealthCheck[]): TimelineSegment[] {
       color: healthColor(run[0].status),
       weight: Number.isFinite(duration) && duration > 0 ? duration : averageGap,
       checks: run,
+      start: run[0].timestamp,
+      end: run[run.length - 1].timestamp,
+      ongoing: index === runs.length - 1,
     };
   });
 }
@@ -157,6 +163,54 @@ export function WatchdogTimeline({ checks }: WatchdogTimelineProps) {
           ))}
         </ul>
       </figcaption>
+
+      <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-secondary)]">
+          Status periods
+        </h3>
+        <ol
+          data-testid="timeline-status-list"
+          aria-label="Health status periods"
+          className="mt-2 space-y-1.5 text-xs"
+        >
+          {segments.map((segment) => (
+            <li
+              key={segment.key}
+              data-testid="timeline-status-entry"
+              data-status={segment.status}
+              data-ongoing={segment.ongoing ? "true" : "false"}
+              className="flex flex-wrap items-center gap-2 rounded border border-[var(--color-border)] px-2 py-1.5"
+            >
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] px-2 py-0.5">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: segment.color }}
+                />
+                {segment.status}
+              </span>
+              <span className="tabular-nums text-[var(--color-text-secondary)]">
+                {formatTimestamp(segment.start)}
+                {segment.start === segment.end
+                  ? ""
+                  : ` → ${formatTimestamp(segment.end)}`}
+              </span>
+              <span className="tabular-nums text-[var(--color-text-secondary)]">
+                {segment.checks.length}{" "}
+                {segment.checks.length === 1 ? "check" : "checks"}
+              </span>
+              {segment.ongoing && (
+                <span
+                  data-testid="timeline-ongoing"
+                  className="ml-auto rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--color-warning-text)]"
+                >
+                  Ongoing
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
 
       {transitions.length > 0 && (
         <div className="mt-4 border-t border-[var(--color-border)] pt-3">

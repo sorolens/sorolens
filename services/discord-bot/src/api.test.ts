@@ -197,6 +197,56 @@ describe("SorolensApi.listAlerts", () => {
   });
 });
 
+describe("SorolensApi.listAlertsPage", () => {
+  it("passes limit and cursor query params and preserves alert id and nextCursor", async () => {
+    const { api, calls } = apiWith({
+      alerts: [
+        {
+          id: 42,
+          contract_id: CONTRACT,
+          severity: "Warning",
+          message: "High CPU",
+          ledger: 2000,
+          tx_hash: "cafebabe",
+          timestamp: "2026-01-03T00:00:00Z",
+        },
+      ],
+      next_cursor: "cursor_page_2",
+    });
+
+    const page = await api.listAlertsPage(CONTRACT, {
+      limit: 5,
+      cursor: "cursor_page_1",
+    });
+
+    expect(calls[0].url).toBe(
+      `https://api.sorolens.test/api/v1/watchdog/contracts/${CONTRACT}/alerts?limit=5&cursor=cursor_page_1`
+    );
+    expect(page).toEqual({
+      alerts: [
+        {
+          id: 42,
+          contractId: CONTRACT,
+          severity: "Warning",
+          message: "High CPU",
+          ledger: 2000,
+          txHash: "cafebabe",
+          timestamp: "2026-01-03T00:00:00Z",
+        },
+      ],
+      nextCursor: "cursor_page_2",
+    });
+  });
+
+  it("returns null nextCursor when exhausted", async () => {
+    const { api } = apiWith({ alerts: [], next_cursor: "" });
+    expect(await api.listAlertsPage(CONTRACT)).toEqual({
+      alerts: [],
+      nextCursor: null,
+    });
+  });
+});
+
 describe("SorolensApi watchlist", () => {
   it("adds a contract with the user id header", async () => {
     const { api, calls } = apiWith({ in_watchlist: true });

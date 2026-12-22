@@ -145,6 +145,7 @@ from ._generated.models import (
     RegisterContractBodyNetwork,
     ReportSubscription,
     RequeueFailedEventResponse200,
+    StorageEntry,
     StreamContractEventsResponse200,
     WatchdogStats,
     Watchlist,
@@ -487,6 +488,42 @@ class _Invocations(_SyncResource):
 
 
 class _Storage(_SyncResource):
+    def iter(
+        self,
+        contract_id: str,
+        *,
+        limit: int | None = None,
+        network: str | None = None,
+        durability: str | None = None,
+        status: str | None = None,
+    ) -> Iterator[StorageEntry]:
+        """Yield every storage entry across all cursor pages, fetching each page lazily.
+
+        A page is requested only once the previous one is used up, and the walk
+        stops on the first empty ``next_cursor``. ``limit`` is the page size,
+        clamped to the server maximum of 200. ``durability``, ``network``,
+        ``status`` and ``limit`` are preserved on every subsequent page request.
+        If a request fails part-way, entries already yielded stay with the
+        caller and the error is raised on the next step; a repeated cursor
+        raises :class:`~sorolens.exceptions.PaginationError`.
+        """
+        cursor: str | None = None
+        limit = page_limit(limit)
+        cursors = CursorTracker()
+        while True:
+            page = self.list(
+                contract_id,
+                cursor=cursor,
+                limit=limit,
+                network=network,
+                durability=durability,
+                status=status,
+            )
+            yield from page.storage
+            cursor = cursors.advance(page.next_cursor)
+            if cursor is None:
+                return
+
     def list(
         self,
         contract_id: str,
@@ -1199,6 +1236,43 @@ class _AsyncInvocations(_AsyncResource):
 
 
 class _AsyncStorage(_AsyncResource):
+    async def iter(
+        self,
+        contract_id: str,
+        *,
+        limit: int | None = None,
+        network: str | None = None,
+        durability: str | None = None,
+        status: str | None = None,
+    ) -> AsyncIterator[StorageEntry]:
+        """Yield every storage entry across all cursor pages, fetching each page lazily.
+
+        A page is requested only once the previous one is used up, and the walk
+        stops on the first empty ``next_cursor``. ``limit`` is the page size,
+        clamped to the server maximum of 200. ``durability``, ``network``,
+        ``status`` and ``limit`` are preserved on every subsequent page request.
+        If a request fails part-way, entries already yielded stay with the
+        caller and the error is raised on the next step; a repeated cursor
+        raises :class:`~sorolens.exceptions.PaginationError`.
+        """
+        cursor: str | None = None
+        limit = page_limit(limit)
+        cursors = CursorTracker()
+        while True:
+            page = await self.list(
+                contract_id,
+                cursor=cursor,
+                limit=limit,
+                network=network,
+                durability=durability,
+                status=status,
+            )
+            for entry in page.storage:
+                yield entry
+            cursor = cursors.advance(page.next_cursor)
+            if cursor is None:
+                return
+
     async def list(
         self,
         contract_id: str,

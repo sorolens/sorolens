@@ -219,6 +219,71 @@ test("listWatchlist maps items to contract ids", async () => {
   }
 });
 
+test("listAlertsFlat sends the cursor and exposes the next cursor", async () => {
+  const fetchStub = installFetch(() =>
+    jsonResponse(200, {
+      alerts: [{ contract_id: CONTRACT_ID }],
+      next_cursor: "next-page",
+    })
+  );
+  try {
+    const page = await client().listAlertsFlat({
+      limit: 7,
+      cursor: "current-page",
+    });
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(fetchStub.calls[0].url.searchParams.get("flat"), "true");
+    assert.equal(fetchStub.calls[0].url.searchParams.get("limit"), "7");
+    assert.equal(
+      fetchStub.calls[0].url.searchParams.get("cursor"),
+      "current-page"
+    );
+    assert.equal(page.alerts.length, 1);
+    assert.equal(page.nextCursor, "next-page");
+    assert.equal(page.next_cursor, "next-page");
+  } finally {
+    fetchStub.restore();
+  }
+});
+
+for (const { label, network, expected } of [
+  { label: "mainnet", network: "mainnet", expected: "mainnet" },
+  { label: "testnet", network: "testnet", expected: "testnet" },
+  { label: "an unset network", network: "", expected: null },
+]) {
+  test(`listAlertsFlat sends the selected network for ${label} without changing other filters`, async () => {
+    const fetchStub = installFetch(() => jsonResponse(200, { alerts: [] }));
+    try {
+      await client({ network }).listAlertsFlat({
+        contractId: CONTRACT_ID,
+        limit: 25,
+        cursor: "page-2",
+      });
+      assert.equal(fetchStub.calls.length, 1);
+      const params = fetchStub.calls[0].url.searchParams;
+      assert.equal(params.get("network"), expected);
+      assert.equal(params.has("network"), expected !== null);
+      assert.equal(params.get("flat"), "true");
+      assert.equal(params.get("limit"), "25");
+      assert.equal(params.get("cursor"), "page-2");
+      assert.equal(params.get("contract_id"), CONTRACT_ID);
+      const keys = [...params.keys()].sort();
+      assert.deepEqual(
+        keys,
+        [
+          "contract_id",
+          "cursor",
+          "flat",
+          "limit",
+          ...(expected ? ["network"] : []),
+        ].sort()
+      );
+    } finally {
+      fetchStub.restore();
+    }
+  });
+}
+
 test("describeError explains the common HTTP failures", () => {
   assert.equal(
     describeError(new SorolensApiError("nope", { status: 401 })),

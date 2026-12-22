@@ -14,6 +14,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContractSnapshot, SnapshotStorageEntry } from "@/lib/types";
@@ -258,5 +259,137 @@ describe("SnapshotPanel", () => {
       ).toBeEnabled()
     );
     expect(screen.getByText("balance")).toBeVisible();
+  });
+
+  describe("recent ledger lookups (#978)", () => {
+    function recentList() {
+      return screen.queryByRole("list", { name: "Recent ledgers" });
+    }
+
+    function recentLedgers(): string[] {
+      const list = recentList();
+      if (!list) return [];
+      return within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent ?? "");
+    }
+
+    async function lookUp(input: HTMLInputElement, ledger: number) {
+      fireEvent.change(input, { target: { value: String(ledger) } });
+      fireEvent.click(screen.getByRole("button", { name: "View snapshot" }));
+      await waitFor(() =>
+        expect(mockGetContractSnapshot).toHaveBeenLastCalledWith(
+          CONTRACT_ID,
+          ledger
+        )
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "View snapshot" })
+        ).toBeEnabled()
+      );
+    }
+
+    it("shows no list before any lookup succeeds", () => {
+      renderPanel();
+      expect(recentList()).toBeNull();
+    });
+
+    it("lists successful lookups newest first without duplicates", async () => {
+      const { input } = renderPanel();
+
+      await lookUp(input, 1000);
+      await lookUp(input, 2000);
+      await lookUp(input, 1000);
+
+      expect(recentLedgers()).toEqual([
+        (1000).toLocaleString(),
+        (2000).toLocaleString(),
+      ]);
+    });
+
+    it("leaves failed lookups out of the list", async () => {
+      const { input } = renderPanel();
+
+      await lookUp(input, 1000);
+      mockGetContractSnapshot.mockRejectedValueOnce(
+        new ApiError(404, "No snapshot at that ledger")
+      );
+      await lookUp(input, 3000);
+
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(recentLedgers()).toEqual([(1000).toLocaleString()]);
+    });
+
+    it("keeps only the five most recent ledgers", async () => {
+      const { input } = renderPanel();
+
+      for (const ledger of [1, 2, 3, 4, 5, 6]) {
+        await lookUp(input, ledger);
+      }
+
+      expect(recentLedgers()).toEqual(["6", "5", "4", "3", "2"]);
+    });
+
+    it("refills the input from a recent ledger without loading it", async () => {
+      const { input } = renderPanel();
+
+      await lookUp(input, 1000);
+      await lookUp(input, 2000);
+      mockGetContractSnapshot.mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: "Use ledger 1000" }));
+
+      expect(input.value).toBe("1000");
+      expect(mockGetContractSnapshot).not.toHaveBeenCalled();
+    });
+
+    it("resets the list when the contract changes", async () => {
+      const { rerender } = render(
+        <SnapshotPanel contractId={CONTRACT_ID} currentLedger={12345} />
+      );
+      const input = screen.getByLabelText<HTMLInputElement>(
+        "Replay state at ledger"
+      );
+      await lookUp(input, 1000);
+      expect(recentLedgers()).toHaveLength(1);
+
+      const otherContract = `C${"B".repeat(55)}`;
+      rerender(
+        <SnapshotPanel contractId={otherContract} currentLedger={12345} />
+      );
+      expect(recentList()).toBeNull();
+
+      // Switching back does not bring the old list back either.
+      rerender(
+        <SnapshotPanel contractId={CONTRACT_ID} currentLedger={12345} />
+      );
+      expect(recentList()).toBeNull();
+    });
+
+    it("ignores a lookup that finishes after the contract changed", async () => {
+      const pending = deferred<ContractSnapshot>();
+      mockGetContractSnapshot.mockReturnValueOnce(pending.promise);
+      const { rerender } = render(
+        <SnapshotPanel contractId={CONTRACT_ID} currentLedger={12345} />
+      );
+      fireEvent.change(screen.getByLabelText("Replay state at ledger"), {
+        target: { value: "1000" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "View snapshot" }));
+
+      const otherContract = `C${"B".repeat(55)}`;
+      rerender(
+        <SnapshotPanel contractId={otherContract} currentLedger={12345} />
+      );
+      pending.resolve(snapshot());
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "View snapshot" })
+        ).toBeEnabled()
+      );
+
+      expect(recentList()).toBeNull();
+    });
   });
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -511,10 +512,7 @@ func (m *MockStore) ListEvents(_ context.Context, contractID, cursor string, lim
 		if cursor != "" && e.ID <= cursor {
 			continue
 		}
-		if f.Network != "" && e.Network != f.Network {
-			continue
-		}
-		if f.Type != "" && e.Type != f.Type {
+		if !matchesEventFilters(e, f) {
 			continue
 		}
 		if f.Topic != "" && !topicDecodedContains(e.TopicDecoded, f.Topic) {
@@ -907,11 +905,18 @@ func (m *MockStore) ListStorageEntries(_ context.Context, contractID, cursor str
 		if f.Network != "" && se.Network != f.Network {
 			continue
 		}
-		out = append(out, se)
-		if len(out) > limit {
-			break
+		if (f.Durability != "" && se.Durability != f.Durability) || (f.Status != "" && se.Status != f.Status) {
+			continue
 		}
+		if f.ExpiringWithin != nil {
+			current := int64(m.syncStates[contractID].LastLedger)
+			if current == 0 || se.Status != "live" || se.LiveUntilLedger <= 0 || se.LiveUntilLedger < current || se.LiveUntilLedger > current+int64(*f.ExpiringWithin) {
+				continue
+			}
+		}
+		out = append(out, se)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].KeyXDR < out[j].KeyXDR })
 	var nextCursor string
 	if len(out) > limit {
 		nextCursor = out[limit-1].KeyXDR
@@ -1824,9 +1829,19 @@ func (m *MockStore) GetContractToken(_ context.Context, contractID string) (Toke
 
 // ---- DeliveryStore ----------------------------------------------------------
 
-func (m *MockStore) ListDeliveries(_ context.Context, subscriptionID, cursor string, limit int) ([]WebhookDelivery, string, error) {
+func (m *MockStore) ListDeliveries(_ context.Context, subscriptionID, cursor string, limit int, statusClass DeliveryStatusClass) ([]WebhookDelivery, string, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
+	}
+	var min, max int
+	var hasRange bool
+	if statusClass != "" && statusClass != DeliveryStatusClassNone {
+		var ok bool
+		min, max, ok = deliveryStatusClassBounds(statusClass)
+		if !ok {
+			return nil, "", fmt.Errorf("list deliveries: unsupported status class %q", statusClass)
+		}
+		hasRange = true
 	}
 	var out []WebhookDelivery
 	for _, d := range m.deliveries {
@@ -1835,6 +1850,16 @@ func (m *MockStore) ListDeliveries(_ context.Context, subscriptionID, cursor str
 		}
 		if cursor != "" && d.ID >= cursor {
 			continue
+		}
+		switch {
+		case statusClass == DeliveryStatusClassNone:
+			if d.ResponseStatus != nil {
+				continue
+			}
+		case hasRange:
+			if d.ResponseStatus == nil || *d.ResponseStatus < min || *d.ResponseStatus > max {
+				continue
+			}
 		}
 		out = append(out, d)
 	}

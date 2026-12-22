@@ -15,7 +15,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StoragePanel } from "./StoragePanel";
+import {
+  formatStorageAge,
+  StoragePanel,
+  normalizeStorageEntries,
+} from "./StoragePanel";
 import type { StorageEntry } from "@/lib/types";
 
 afterEach(cleanup);
@@ -53,6 +57,20 @@ function renderedKeys(): string[] {
 }
 
 describe("StoragePanel", () => {
+  it.each([
+    ["missing sync ledger", 0, 900, "-"],
+    ["future modification", 1000, 1200, "-"],
+    ["equal ledgers", 1000, 1000, "0"],
+    ["positive age", 1000, 400, "600"],
+  ])(
+    "formats %s as %s",
+    (_name, currentLedger, lastModifiedLedger, expected) => {
+      expect(formatStorageAge(currentLedger, lastModifiedLedger)).toBe(
+        expected
+      );
+    }
+  );
+
   it("renders an empty state when there are no entries", () => {
     renderPanel([]);
 
@@ -176,5 +194,34 @@ describe("StoragePanel", () => {
     expect(screen.getByText(/Safe \(>7d\)/)).toBeVisible();
     expect(screen.getByText(/Warning \(2-7d\)/)).toBeVisible();
     expect(screen.getByText(/Danger \(<2d\)/)).toBeVisible();
+  });
+
+  it("derives ledgers_until_expiry from live_until_ledger and distinguishes unknown from safe", () => {
+    const rawV1 = [
+      entry({
+        key_decoded: "urgent-v1",
+        live_until_ledger: 1012,
+        ledgers_until_expiry: null,
+      }),
+    ];
+
+    const normalized = normalizeStorageEntries(rawV1, 1000);
+    expect(normalized[0].ledgers_until_expiry).toBe(12);
+
+    const { container, rerender } = render(
+      <StoragePanel entries={normalized} currentLedger={1000} />
+    );
+    expect(screen.getByText("12")).toBeVisible();
+    expect(
+      container.querySelector(".bg-\\[var\\(--color-danger\\)\\]")
+    ).not.toBeNull();
+
+    const unknownEntries = normalizeStorageEntries(rawV1, 0);
+    expect(unknownEntries[0].ledgers_until_expiry).toBeNull();
+
+    rerender(<StoragePanel entries={unknownEntries} currentLedger={0} />);
+    expect(
+      container.querySelector("tbody .bg-\\[var\\(--color-safe\\)\\]")
+    ).toBeNull();
   });
 });

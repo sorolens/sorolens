@@ -132,7 +132,7 @@ describe("csv export", () => {
   it("writes formatted transfers without thousands separators", () => {
     const csv = transfersToCsv([transfer({ amount: "12345678900000" })], 7);
     expect(csv.split("\n")[1]).toBe(
-      "transfer,GAAA,GBBB,1234567.89,abc,10,2026-07-03T08:00:00Z"
+      "transfer,GAAA,GBBB,1234567.89,abc,10,2026-07-03T08:00:00Z,1,12345678900000"
     );
   });
 

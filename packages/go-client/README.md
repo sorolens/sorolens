@@ -237,7 +237,7 @@ out of the box (`httptest` servers) and against a live API when
 
 | Example                                                          | Shows                                                                        |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [`examples/pagination`](examples/pagination/main.go)             | Walking every page with `IterateContracts` and the cursor helpers.           |
+| [`examples/pagination`](examples/pagination/main.go)             | Walking every page with `IterateContracts`, then checkpointing after a full page and resuming with a fresh iterator. |
 | [`examples/errors`](examples/errors/main.go)                     | 404 handling plus automatic retry/backoff recovery from a 429.               |
 | [`examples/sse`](examples/sse/main.go)                           | Streaming `GET /api/v1/stream/events` with reconnect and resume support.     |
 | [`examples/webhooks`](examples/webhooks/main.go)                 | Verifying `X-Sorolens-Signature` HMAC-SHA256 webhook deliveries.            |

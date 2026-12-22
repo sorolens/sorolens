@@ -141,6 +141,11 @@ func (h *Handler) listAlertsFlat(w http.ResponseWriter, r *http.Request) {
 		}
 		severity = canonical
 	}
+	from, to, ok := ledgerRangeQuery(r)
+	if !ok {
+		writeError(w, r, http.StatusUnprocessableEntity, CodeInvalidInput, "from and to must be positive integers and from must not exceed to")
+		return
+	}
 	alerts, next, err := h.Store.ListAlertsWithState(
 		r.Context(),
 		q.Get("contract_id"),
@@ -149,6 +154,7 @@ func (h *Handler) listAlertsFlat(w http.ResponseWriter, r *http.Request) {
 		q.Get("state"),
 		q.Get("cursor"),
 		pageLimitClamped(r, 100, 500),
+		store.AlertLedgerRange{From: from, To: to},
 	)
 	if err != nil {
 		if errors.Is(err, store.ErrInvalidCursor) {

@@ -37,6 +37,7 @@ import {
   formatHowToApply,
   remainingIssues,
   formatIssueList,
+  hasIssueRefCandidate,
   parseIssueList,
   processApplication,
   pruneStaleGrants,
@@ -95,7 +96,7 @@ export function registerAssignListener(client: Client, config: Config): void {
     if (message.author.bot || !message.inGuild()) return;
     if (message.guildId !== config.discordGuildId) return;
     // Cheap pre-filter before touching the database.
-    if (!message.content.includes("#")) return;
+    if (!hasIssueRefCandidate(message.content)) return;
     if (message.channelId !== getAssignSettings().channelId) return;
 
     try {

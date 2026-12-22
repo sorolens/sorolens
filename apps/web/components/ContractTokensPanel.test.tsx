@@ -189,6 +189,61 @@ describe("ContractTokensPanel", () => {
     vi.unstubAllGlobals();
   });
 
+  it("exports only the filtered transfers, in order, with exact values", async () => {
+    const huge = "170141183460469231731687303715884105727";
+    const from = `G${"A".repeat(55)}`;
+    mockTransfers.mockResolvedValue({
+      transfers: [
+        transfer("3", { from, amount: huge }),
+        transfer("1", { from: "GZZZ" }),
+        transfer("2", { from }),
+      ],
+      next_cursor: "",
+      decimals: 7,
+    });
+    let exported: Blob | undefined;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      exported = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    render(<ContractTokensPanel contractId="C1" />);
+    await screen.findByText("3 of 3 loaded transfers in export");
+    const section = within(transfersSection());
+    fireEvent.change(section.getByLabelText("Address"), {
+      target: { value: from },
+    });
+    expect(
+      section.getByText("2 of 3 loaded transfers in export")
+    ).toBeInTheDocument();
+    fireEvent.click(section.getByRole("button", { name: "Export CSV" }));
+
+    const csv = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(exported!);
+    });
+    const rows = csv
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split(","));
+    expect(rows.map((row) => row[7])).toEqual(["3", "2"]);
+    expect(rows[0][1]).toBe(from);
+    expect(rows[0][3]).toBe("17014118346046923173168730371588.4105727");
+    expect(rows[0][4]).toBe("hash3000000000");
+    expect(rows[0][8]).toBe(huge);
+
+    fireEvent.change(section.getByLabelText("Address"), {
+      target: { value: "NOMATCH" },
+    });
+    expect(section.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+    click.mockRestore();
+  });
+
   it("shows empty states", async () => {
     mockTransfers.mockResolvedValue({ transfers: [], next_cursor: "" });
     mockHolders.mockResolvedValue({ holders: [], next_cursor: "" });

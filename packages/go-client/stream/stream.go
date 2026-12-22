@@ -107,6 +107,13 @@ func (e *PermanentError) Error() string {
 	return fmt.Sprintf("go-client/stream: permanent HTTP %d: %s", e.StatusCode, e.Body)
 }
 
+// Stats is a read-only snapshot of stream delivery and reconnect counters.
+type Stats struct {
+	AcceptedEvents    uint64
+	SuppressedReplays uint64
+	ReconnectAttempts uint64
+}
+
 // Stream is a running subscription. Read from Events until it is closed; a
 // terminal failure is delivered on Errors. Close (or cancelling the context
 // passed to StreamEvents) stops the stream and closes both channels.
@@ -127,6 +134,20 @@ type Stream struct {
 	lastID string
 	seen   map[string]struct{}
 	order  []string
+
+	acceptedEvents    atomic.Uint64
+	suppressedReplays atomic.Uint64
+	reconnectAttempts atomic.Uint64
+}
+
+// Stats returns a concurrency-safe snapshot of the stream's delivery and
+// reconnect counters. It remains safe to call after the stream is closed.
+func (s *Stream) Stats() Stats {
+	return Stats{
+		AcceptedEvents:    s.acceptedEvents.Load(),
+		SuppressedReplays: s.suppressedReplays.Load(),
+		ReconnectAttempts: s.reconnectAttempts.Load(),
+	}
 }
 
 // StreamEvents connects to the Sorolens event stream and returns immediately.
@@ -224,6 +245,7 @@ func (s *Stream) run(ctx context.Context) {
 			s.deliverError(fmt.Errorf("go-client/stream: giving up after %d attempts: %w", attempt, err))
 			return
 		}
+		s.reconnectAttempts.Add(1)
 		if err != nil && s.opts.OnReconnect != nil {
 			s.opts.OnReconnect(attempt, err)
 		}
@@ -414,12 +436,14 @@ func (s *Stream) dispatch(name, id *string, data *strings.Builder) error {
 		return nil
 	}
 	if ev.ID != "" && s.alreadySeen(ev.ID) {
+		s.suppressedReplays.Add(1)
 		return nil
 	}
 	select {
 	case <-s.ctx.Done():
 		return context.Canceled
 	case s.events <- ev:
+		s.acceptedEvents.Add(1)
 	}
 	if ev.ID != "" {
 		s.remember(ev.ID)

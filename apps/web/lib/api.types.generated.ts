@@ -376,7 +376,9 @@ export interface paths {
      * List a contract's notes
      * @description Returns a contract's markdown notes, newest first. Notes are open to
      *     read like the rest of the v0.1 surface; a contract with no notes gets
-     *     an empty list rather than an error.
+     *     an empty list rather than an error. Passing format=markdown (or
+     *     accepting text/markdown) returns a plain Markdown export instead of
+     *     JSON while keeping the same order and verbatim note bodies.
      */
     get: operations["listContractNotes"];
     put?: never;
@@ -446,7 +448,7 @@ export interface paths {
     /**
      * Export contract events as CSV
      * @description Streams every matching event as CSV instead of paginating them, so a large contract can be handed to a spreadsheet or an analyst in one request. Rows are ordered by ledger ascending, then event id, and the file is deterministic for an unchanged store.
-     *     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The same `type`, `from` and `to` filters apply, but `topic` and `in_successful_call` are not supported here.
+     *     Unlike the JSON listing there is no cursor and no row cap: an export is meant to be complete. The same `type`, `from`, `to` and `in_successful_call` filters apply; `topic` is not supported here.
      *     The header row is always present, so an unknown contract yields a file with no data rows rather than a 404. Free-text columns are prefixed with an apostrophe when they start with a character a spreadsheet would treat as a formula.
      */
     get: operations["exportContractEventsCSV"];
@@ -983,7 +985,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get a group with its member contracts */
+    /**
+     * Get a group with its member contracts
+     * @description Returns the group and its member contracts. Pass `format=csv` or
+     *     `Accept: text/csv` to download the same membership as CSV, with one
+     *     row per member contract and a stable header.
+     */
     get: operations["getGroup"];
     put?: never;
     post?: never;
@@ -1569,7 +1576,7 @@ export interface paths {
     };
     /**
      * Inferred and declared event schemas for a contract (v2)
-     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs.
+     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
      */
     get: operations["v2ContractEventSchemas"];
     put?: never;
@@ -2040,6 +2047,7 @@ export interface paths {
       parameters: {
         query?: {
           query?: string;
+          scope?: "public" | "workspace";
         };
         header?: never;
         path?: never;
@@ -2054,6 +2062,7 @@ export interface paths {
           };
           content?: never;
         };
+        422: components["responses"]["InvalidInput"];
       };
     };
     put?: never;
@@ -2370,7 +2379,7 @@ export interface paths {
     };
     /**
      * Get transaction details
-     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash.
+     * @description Returns the invocation, all events, and cross-contract call trace for a transaction in a single response. Any component not yet indexed is omitted; a 404 is returned only when no data at all exists for the hash. With `summary=true` the response carries `tx_hash`, `ledger`, `status`, `network` and the `summary` counts, and omits `invocation`, `events` and `trace`.
      */
     get: operations["getTransaction"];
     put?: never;
@@ -2759,7 +2768,7 @@ export interface paths {
     };
     /**
      * Get a contract's parsed SEP-48 interface spec
-     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet.
+     * @description The interface spec extracted from the contract's `contractspecv0` Wasm custom section: every callable function with its argument and return type tree. Returns 404 both for an untracked contract and for a tracked contract whose spec has not been parsed yet. With `metadata=true` the response carries `contract_id`, `wasm_hash` and `parsed_at` only, and omits `spec`.
      */
     get: operations["getContractSpec"];
     put?: never;
@@ -2779,7 +2788,7 @@ export interface paths {
     };
     /**
      * Get inferred and declared event schemas for a contract
-     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs.
+     * @description Returns inferred event schemas observed from indexed events emitted by the contract, complemented by any declared SEP-48 interface specs. Pass `topic` to filter by an exact decoded topic name.
      */
     get: operations["getContractEventSchemas"];
     put?: never;
@@ -3720,6 +3729,11 @@ export interface components {
       tags: string[];
     };
     BatchContractsRequest: {
+      /**
+       * @description Validate and return eligible_ids and skipped_ids in request order without applying either action. Repeated IDs appear once; affected is zero.
+       * @default false
+       */
+      preview: boolean;
       /** @description Contract IDs to act on (at most 100; duplicates are ignored). */
       ids: string[];
       /**
@@ -3739,9 +3753,15 @@ export interface components {
       requested: number;
       /**
        * Format: int64
-       * @description Number of contracts actually changed (unknown IDs are ignored).
+       * @description Number of contracts actually changed (unknown IDs are ignored). Always zero in preview mode.
        */
       affected: number;
+      /** @description Present and true for a preview response. */
+      preview?: boolean;
+      /** @description Existing contract IDs eligible for the action, present in preview mode. Preserves first occurrence order. */
+      eligible_ids?: string[];
+      /** @description Unknown contract IDs skipped by the action, present in preview mode. Preserves first occurrence order. */
+      skipped_ids?: string[];
     };
     Event: {
       id: string;
@@ -3860,6 +3880,12 @@ export interface components {
       p95: number;
       /** Format: double */
       p99: number;
+      /**
+       * Format: int64
+       * @description Number of invocations in the window with a value for this metric, which the percentiles were computed from. 0 when there were none, in which case every percentile is 0 as well.
+       * @example 3
+       */
+      sample_count: number;
     };
     /** @description Per-invocation resource usage percentiles over the requested window. Returned by the contract stats endpoint; every value is 0 when the window has no invocations. */
     ResourcePercentiles: {
@@ -4696,6 +4722,11 @@ export interface components {
        *     Returns 0 when no health checks were recorded in the window.
        */
       uptime_pct: number;
+      /**
+       * Format: date-time
+       * @description Optional UTC endpoint timestamp used to anchor the window when specified.
+       */
+      as_of?: string;
     };
     ContractUpgrade: {
       contract_id: string;
@@ -4739,7 +4770,7 @@ export interface components {
       };
       /** Format: date-time */
       computed_at: string;
-      /** @description Recorded hourly snapshots, oldest first. Included when history_limit is requested. */
+      /** @description Recorded hourly snapshots, oldest first. Included when history_limit or history_since is requested. */
       history?: {
         /** Format: date-time */
         computed_at: string;
@@ -5919,7 +5950,10 @@ export interface operations {
   };
   listContractNotes: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Export format (default json). markdown returns one heading per note. */
+        format?: "json" | "markdown";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -5936,9 +5970,11 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ContractNoteList"];
+          "text/markdown": string;
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -6090,6 +6126,8 @@ export interface operations {
         from?: number;
         /** @description Upper ledger bound (inclusive). Must not be below `from`. */
         to?: number;
+        /** @description Filter by successful-call status, using the literal true or false. Omit for either status. */
+        in_successful_call?: boolean;
       };
       header?: never;
       path: {
@@ -6264,6 +6302,8 @@ export interface operations {
         durability?: "temporary" | "persistent" | "instance";
         /** @description Storage entry status filter. */
         status?: "live" | "archived" | "deleted";
+        /** @description Nonnegative ledger horizon. Selects live entries whose live_until_ledger is inclusively between the contract's last synced ledger and that ledger plus the horizon, before cursor pagination. Missing or zero synced ledger yields an empty page. Zero horizon selects entries expiring at the synced ledger. */
+        expiring_within?: number;
       };
       header?: never;
       path: {
@@ -7196,7 +7236,10 @@ export interface operations {
   };
   getGroup: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Response format. Accept: text/csv also selects CSV. */
+        format?: "json" | "csv";
+      };
       header: {
         /** @description Caller user ID. */
         "X-User-ID": components["parameters"]["UserIDHeader"];
@@ -7216,10 +7259,12 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["GroupDetail"];
+          "text/csv": string;
         };
       };
       401: components["responses"]["Unauthorized"];
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -8210,6 +8255,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: components["parameters"]["V2Limit"];
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -8230,6 +8277,7 @@ export interface operations {
         };
       };
       404: components["responses"]["Error"];
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
@@ -8344,7 +8392,10 @@ export interface operations {
   };
   v2ContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -8363,13 +8414,17 @@ export interface operations {
           "application/json": Record<string, never>;
         };
       };
+      422: components["responses"]["InvalidInput"];
       429: components["responses"]["RateLimited"];
       500: components["responses"]["InternalError"];
     };
   };
   v2ContractEventSchemas: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Exact decoded topic name to match against event schemas. */
+        topic?: string;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -9738,7 +9793,10 @@ export interface operations {
   };
   getTransaction: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         /** @description 64-character lowercase hex transaction hash. */
@@ -9763,6 +9821,14 @@ export interface operations {
             invocation?: components["schemas"]["Invocation"];
             events: components["schemas"]["Event"][];
             trace?: Record<string, never>;
+            /** @description Present only with `summary=true`. */
+            summary?: {
+              event_count: number;
+              /** @description 1 when the transaction's invocation is indexed, else 0. */
+              invocation_count: number;
+              /** @description Cross-contract call edges, the same as `trace.edge_count`. */
+              call_count: number;
+            };
           };
         };
       };
@@ -9773,7 +9839,10 @@ export interface operations {
   };
   getTransactionV2: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return activity counts instead of the invocation, events and trace. */
+        summary?: boolean;
+      };
       header?: never;
       path: {
         hash: string;
@@ -9888,6 +9957,8 @@ export interface operations {
         /** @description Upper ledger bound (inclusive). */
         to?: number;
         limit?: number;
+        /** @description Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase. */
+        tx_hash?: string;
       };
       header?: never;
       path: {
@@ -9936,6 +10007,8 @@ export interface operations {
       query?: {
         /** @description Network filter; empty means all networks. */
         network?: components["parameters"]["NetworkParam"];
+        /** @description Exact transaction hash match; case-insensitive hexadecimal input is normalized to lowercase. */
+        tx_hash?: string;
       };
       header?: never;
       path: {
@@ -10067,7 +10140,7 @@ export interface operations {
       /** @description Versioned contract snapshot export */
       200: {
         headers: {
-          /** @description attachment; filename="<contract_id>-snapshot.json" */
+          /** @description attachment; filename="<contract_id>-ledger-<ledger>-snapshot.json" (or "<contract_id>-snapshot.json" when ledger is unknown) */
           "Content-Disposition"?: string;
           /** @description gzip when the client advertises Accept-Encoding gzip. */
           "Content-Encoding"?: string;
@@ -10086,6 +10159,8 @@ export interface operations {
       query?: {
         /** @description Page size (default 50, clamped to 200). */
         limit?: number;
+        /** @description Optional 64-character hex Wasm hash filter matching the recorded new hash (to_hash). */
+        wasm_hash?: string;
       };
       header?: never;
       path: {
@@ -10108,14 +10183,17 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
   getContractHealthScore: {
     parameters: {
       query?: {
-        /** @description Maximum number of recorded hourly snapshots to return, oldest first. Omit to skip history. */
+        /** @description Maximum number of recorded hourly snapshots to return, oldest first. Omit together with history_since to skip history. */
         history_limit?: number;
+        /** @description Inclusive RFC 3339 computed-at cutoff, applied before history_limit. Requests history with a default limit of 24 when history_limit is omitted; the current score is unchanged. */
+        history_since?: string;
       };
       header?: never;
       path: {
@@ -10175,7 +10253,10 @@ export interface operations {
   };
   getContractGraph: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Limit edges to direct callers (incoming), direct callees (outgoing), or both (default). */
+        direction?: "incoming" | "outgoing" | "both";
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10204,6 +10285,7 @@ export interface operations {
         };
       };
       404: components["responses"]["NotFound"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -10285,7 +10367,10 @@ export interface operations {
   };
   getContractSpec: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only the contract ID, Wasm hash and parse time; omit the spec tree. */
+        metadata?: boolean;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10318,7 +10403,10 @@ export interface operations {
   };
   getContractEventSchemas: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Exact decoded topic name to match against event schemas. */
+        topic?: string;
+      };
       header?: never;
       path: {
         /** @description Contract ID (starts with C). */
@@ -10390,6 +10478,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Exact base64 storage key match. Omit or leave empty for all keys; cursor format is unchanged. */
+        key_xdr?: string;
       };
       header?: never;
       path: {
@@ -10470,6 +10560,8 @@ export interface operations {
       query?: {
         /** @description Time window over which to compute uptime (default 24h). */
         window?: "24h" | "7d" | "30d";
+        /** @description Optional RFC 3339 UTC endpoint for the window calculation (defaults to now). */
+        as_of?: string;
       };
       header?: never;
       path: {
@@ -10577,6 +10669,8 @@ export interface operations {
         /** @description Opaque pagination cursor from a previous response. */
         cursor?: components["parameters"]["Cursor"];
         limit?: number;
+        /** @description Narrows the page to one HTTP response class, or to deliveries with no response at all (a timeout or connection refusal). */
+        status_class?: "2xx" | "3xx" | "4xx" | "5xx" | "none";
       };
       header?: never;
       path: {
@@ -10601,6 +10695,7 @@ export interface operations {
       };
       401: components["responses"]["Unauthorized"];
       403: components["responses"]["ForbiddenRole"];
+      422: components["responses"]["InvalidInput"];
       500: components["responses"]["InternalError"];
     };
   };
@@ -10750,6 +10845,10 @@ export interface operations {
         cursor?: components["parameters"]["AlertCursor"];
         /** @description Maximum results to return (default 100). */
         limit?: number;
+        /** @description Inclusive lower ledger bound for the flat=true feed; must not exceed to. */
+        from?: number;
+        /** @description Inclusive upper ledger bound for the flat=true feed; must not precede from. */
+        to?: number;
       };
       header?: never;
       path?: never;
@@ -11359,6 +11458,8 @@ export interface operations {
       query?: {
         /** @description Number of trailing months to include (default 12). */
         months?: number;
+        /** @description Inclusive YYYY-MM month to end the history window at. */
+        through_month?: string;
       };
       header?: never;
       path: {

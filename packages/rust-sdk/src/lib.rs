@@ -169,9 +169,9 @@ pub use labels::{AccountLabel, CreateLabelRequest, CreateLabelScope, LabelsRespo
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use pagination::MAX_PAGE_SIZE;
 #[cfg(feature = "blocking")]
-pub use pagination::{ContractEventsIter, ContractInvocationsIter};
+pub use pagination::{ContractEventsIter, ContractInvocationsIter, ContractStorageIter};
 #[cfg(feature = "async")]
-pub use pagination::{ContractEventsStream, ContractInvocationsStream};
+pub use pagination::{ContractEventsStream, ContractInvocationsStream, ContractStorageStream};
 
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use reports::{
@@ -182,7 +182,7 @@ pub use search::{SearchContractsParams, SearchContractsResponse};
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use stats::{GetContractForecastParams, GetContractStatsParams};
 #[cfg(any(feature = "async", feature = "blocking"))]
-pub use storage::{GetContractSnapshotParams, ListContractStorageParams};
+pub use storage::{GetContractSnapshotParams, ListContractStorageParams, StorageLifetime};
 #[cfg(any(feature = "async", feature = "blocking"))]
 pub use watchdog::{
     GetWatchdogStatsParams, ListContractAlertsParams, ListContractHealthChecksParams,

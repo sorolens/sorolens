@@ -360,3 +360,59 @@ func TestRetry_OnRetryCallback(t *testing.T) {
 		t.Fatalf("onRetry calls = %d, want 2", got)
 	}
 }
+
+func TestRetryMaxTotalDelayBudget(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	var sleeps atomic.Int32
+	cfg := RetryConfig{
+		MaxRetries:     3,
+		InitialBackoff: 30 * time.Millisecond,
+		MaxBackoff:     100 * time.Millisecond,
+		BackoffFactor:  2.0,
+		MaxTotalDelay:  50 * time.Millisecond, // 30ms fits; 30ms + 60ms = 90ms > 50ms stops before 2nd sleep
+		RetryableStatusCodes: []int{
+			http.StatusServiceUnavailable,
+		},
+		OnRetry: func(attempt int, req *http.Request, resp *http.Response, err error, wait time.Duration) {
+			sleeps.Add(1)
+		},
+	}
+
+	rt := NewRetryRoundTripper(http.DefaultTransport, cfg)
+	httpClient := &http.Client{Transport: rt}
+
+	// First call: 1 initial attempt + 1 retry (30ms), then stops before 2nd sleep (60ms).
+	resp, err := httpClient.Get(srv.URL)
+	if err != nil {
+		t.Fatalf("first Get: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("first status = %d, want 503", resp.StatusCode)
+	}
+	if got := sleeps.Load(); got != 1 {
+		t.Fatalf("first sleeps = %d, want 1", got)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("first attempts = %d, want 2", got)
+	}
+
+	// Second call: independent budget, also gets 1 retry sleep.
+	resp2, err := httpClient.Get(srv.URL)
+	if err != nil {
+		t.Fatalf("second Get: %v", err)
+	}
+	_ = resp2.Body.Close()
+	if got := sleeps.Load(); got != 2 {
+		t.Fatalf("total sleeps after second call = %d, want 2", got)
+	}
+	if got := attempts.Load(); got != 4 {
+		t.Fatalf("total attempts after second call = %d, want 4", got)
+	}
+}

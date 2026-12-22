@@ -18,6 +18,7 @@ def _get_kwargs(
     *,
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
+    key_xdr: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -25,6 +26,8 @@ def _get_kwargs(
     params["cursor"] = cursor
 
     params["limit"] = limit
+
+    params["key_xdr"] = key_xdr
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -85,6 +88,7 @@ def sync_detailed(
     client: AuthenticatedClient,
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
+    key_xdr: str | Unset = UNSET,
 ) -> Response[Error | ListContractTtlHistoryResponse200]:
     """List TTL extension and restore operations for a contract
 
@@ -95,6 +99,7 @@ def sync_detailed(
         id (str):
         cursor (str | Unset):
         limit (int | Unset):  Default: 50.
+        key_xdr (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -108,6 +113,7 @@ def sync_detailed(
         id=id,
         cursor=cursor,
         limit=limit,
+        key_xdr=key_xdr,
     )
 
     response = client.get_httpx_client().request(
@@ -123,6 +129,7 @@ def sync(
     client: AuthenticatedClient,
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
+    key_xdr: str | Unset = UNSET,
 ) -> Error | ListContractTtlHistoryResponse200 | None:
     """List TTL extension and restore operations for a contract
 
@@ -133,6 +140,7 @@ def sync(
         id (str):
         cursor (str | Unset):
         limit (int | Unset):  Default: 50.
+        key_xdr (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -147,6 +155,7 @@ def sync(
         client=client,
         cursor=cursor,
         limit=limit,
+        key_xdr=key_xdr,
     ).parsed
 
 
@@ -156,6 +165,7 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
+    key_xdr: str | Unset = UNSET,
 ) -> Response[Error | ListContractTtlHistoryResponse200]:
     """List TTL extension and restore operations for a contract
 
@@ -166,6 +176,7 @@ async def asyncio_detailed(
         id (str):
         cursor (str | Unset):
         limit (int | Unset):  Default: 50.
+        key_xdr (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -179,6 +190,7 @@ async def asyncio_detailed(
         id=id,
         cursor=cursor,
         limit=limit,
+        key_xdr=key_xdr,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -192,6 +204,7 @@ async def asyncio(
     client: AuthenticatedClient,
     cursor: str | Unset = UNSET,
     limit: int | Unset = 50,
+    key_xdr: str | Unset = UNSET,
 ) -> Error | ListContractTtlHistoryResponse200 | None:
     """List TTL extension and restore operations for a contract
 
@@ -202,6 +215,7 @@ async def asyncio(
         id (str):
         cursor (str | Unset):
         limit (int | Unset):  Default: 50.
+        key_xdr (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -217,5 +231,6 @@ async def asyncio(
             client=client,
             cursor=cursor,
             limit=limit,
+            key_xdr=key_xdr,
         )
     ).parsed

@@ -100,11 +100,13 @@ export interface StorageResponse {
   next_cursor: string;
 }
 
-/** p50/p95/p99 of one per-invocation resource metric. */
+/** p50/p95/p99 of one per-invocation resource metric, and its sample count. */
 export interface PercentileValues {
   p50: number;
   p95: number;
   p99: number;
+  /** Observations in the window with a value for this metric; 0 when none. */
+  sample_count: number;
 }
 
 /** Resource usage percentiles over the requested stats window (issue #329). */
@@ -238,6 +240,7 @@ export interface ContractTagsResponse {
 export type BatchContractsAction = "untrack" | "tag";
 
 export interface BatchContractsRequest {
+  preview?: boolean;
   ids: string[];
   action: BatchContractsAction;
   // args.label is the tag to apply for action "tag".
@@ -245,6 +248,9 @@ export interface BatchContractsRequest {
 }
 
 export interface BatchContractsResponse {
+  preview?: boolean;
+  eligible_ids?: string[];
+  skipped_ids?: string[];
   action: BatchContractsAction;
   requested: number;
   affected: number;

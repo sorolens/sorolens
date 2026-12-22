@@ -97,6 +97,24 @@ main {
   color: var(--text-secondary);
 }
 
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.panel-header h2 {
+  margin: 0;
+}
+
+.selection-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .list {
   margin: 0;
   padding: 0;
@@ -110,18 +128,87 @@ main {
 
 .row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-card);
 }
 
+.row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-select {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.row-select:disabled {
+  cursor: progress;
+}
+
 .row code {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
+}
+
+.row-outcome {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-outcome[data-outcome="tracked"] {
+  color: var(--ok);
+}
+
+.row-outcome[data-outcome="already-tracked"] {
+  color: var(--text-secondary);
+}
+
+.row-outcome[data-outcome="failed"] {
+  color: var(--danger);
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.batch-bar .button.primary {
+  flex: 1;
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.batch-summary {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.batch-summary[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.batch-summary[data-tone="error"] {
+  color: var(--danger);
 }
 
 .badge {
@@ -202,6 +289,15 @@ main {
 .button.ghost {
   padding: 4px 8px;
   font-size: 12px;
+}
+
+.button.danger {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: var(--danger);
+}
+
+.button.danger:hover {
+  border-color: var(--danger);
 }
 
 .button.link {

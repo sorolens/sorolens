@@ -36,12 +36,19 @@ export interface ContractStatus {
 
 /** Shape returned by the watchdog alert endpoints. */
 export interface ContractAlert {
+  id?: string | number;
   contractId: string;
   severity: string;
   message: string;
   ledger: number;
   txHash: string;
   timestamp: string;
+}
+
+/** One page returned by `GET /api/v1/watchdog/contracts/{id}/alerts`. */
+export interface ContractAlertPage {
+  alerts: ContractAlert[];
+  nextCursor: string | null;
 }
 
 /** The fields needed to display a contract in an autocomplete choice. */
@@ -158,6 +165,31 @@ export class SorolensApi {
       creds
     );
     return (body.alerts ?? []).slice(0, capped).map(normalizeAlert);
+  }
+
+  /** `GET /api/v1/watchdog/contracts/{id}/alerts` — cursor-paginated, most recent first. */
+  async listAlertsPage(
+    id: string,
+    opts: { limit?: number; cursor?: string } = {},
+    creds: ApiCredentials = {}
+  ): Promise<ContractAlertPage> {
+    const capped = Math.min(Math.max(Math.floor(opts.limit ?? 5), 1), 500);
+    const params = new URLSearchParams({ limit: String(capped) });
+    if (opts.cursor) params.set("cursor", opts.cursor);
+    const body = await this.request<{
+      alerts?: RawAlert[];
+      next_cursor?: string;
+    }>(
+      "GET",
+      `/api/v1/watchdog/contracts/${encodeURIComponent(id)}/alerts?${params.toString()}`,
+      creds
+    );
+    const alerts = (body.alerts ?? []).slice(0, capped).map(normalizeAlert);
+    const nextCursor =
+      typeof body.next_cursor === "string" && body.next_cursor.trim() !== ""
+        ? body.next_cursor.trim()
+        : null;
+    return { alerts, nextCursor };
   }
 
   /** `GET /api/v1/watchlist` — the caller's watched contract ids. */
@@ -296,6 +328,7 @@ export class SorolensApi {
 }
 
 interface RawAlert {
+  id?: string | number;
   contract_id?: string;
   severity?: string;
   message?: string;
@@ -306,6 +339,7 @@ interface RawAlert {
 
 function normalizeAlert(a: RawAlert): ContractAlert {
   return {
+    ...(a.id !== undefined && a.id !== null ? { id: a.id } : {}),
     contractId: a.contract_id ?? "",
     severity: a.severity ?? "Info",
     message: a.message ?? "(no message)",

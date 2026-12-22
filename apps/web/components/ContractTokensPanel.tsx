@@ -132,6 +132,7 @@ function Filters({
   onAmount,
   onExport,
   exportDisabled,
+  exportSummary,
 }: {
   idPrefix: string;
   amountLabel: string;
@@ -142,6 +143,7 @@ function Filters({
   onAmount: (value: string) => void;
   onExport: () => void;
   exportDisabled: boolean;
+  exportSummary?: string;
 }) {
   return (
     <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -175,6 +177,14 @@ function Filters({
       >
         Export CSV
       </button>
+      {exportSummary && (
+        <p
+          aria-live="polite"
+          className="pb-1.5 text-xs text-[var(--color-text-secondary)]"
+        >
+          {exportSummary}
+        </p>
+      )}
       {amountInvalid && (
         <p role="alert" className="text-xs text-[var(--color-danger)]">
           Enter a valid amount.
@@ -277,6 +287,9 @@ function TransfersSection({ contractId }: { contractId: string }) {
             onAddress={setAddress}
             onAmount={setAmount}
             exportDisabled={visible.length === 0}
+            exportSummary={`${visible.length} of ${pages.rows.length} loaded ${
+              pages.rows.length === 1 ? "transfer" : "transfers"
+            } in export`}
             onExport={() =>
               downloadCsv(
                 `${contractId}-transfers.csv`,

@@ -72,13 +72,16 @@ export async function enqueueAlert(
   alert: Omit<QueuedAlert, "enqueuedAt" | "dismissed">
 ): Promise<void> {
   const db = await getDB();
-  const existing = await db.get(STORE, alert.id);
-  if (existing) return; // already queued
-  await db.put(STORE, {
-    ...alert,
-    enqueuedAt: new Date().toISOString(),
-    dismissed: false,
-  });
+  const tx = db.transaction(STORE, "readwrite");
+  const existing = await tx.store.get(alert.id);
+  if (!existing) {
+    await tx.store.put({
+      ...alert,
+      enqueuedAt: new Date().toISOString(),
+      dismissed: false,
+    });
+  }
+  await tx.done;
 }
 
 /** Return all non-dismissed alerts ordered newest-first. */
@@ -99,9 +102,12 @@ export async function getPendingCount(): Promise<number> {
 /** Mark an alert as dismissed (keeps it in IDB for history). */
 export async function dismissAlert(id: string): Promise<void> {
   const db = await getDB();
-  const alert = await db.get(STORE, id);
-  if (!alert) return;
-  await db.put(STORE, { ...alert, dismissed: true });
+  const tx = db.transaction(STORE, "readwrite");
+  const alert = await tx.store.get(id);
+  if (alert) {
+    await tx.store.put({ ...alert, dismissed: true });
+  }
+  await tx.done;
 }
 
 /** Dismiss all pending alerts at once. */

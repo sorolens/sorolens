@@ -113,19 +113,35 @@ func (e *Engine) EvaluatePass(ctx context.Context) error {
 		return contracts, nil
 	}
 
+	// Successful observation reads are shared inside this pass only. The key
+	// carries the actual window bounds plus contract and network, so other
+	// scopes and later passes still fetch independently.
+	cache := make(map[sampleKey][]Sample)
 	for _, r := range rules {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err := e.evaluateRule(ctx, r, loadContracts); err != nil {
+		if err := e.evaluateRule(ctx, r, loadContracts, cache); err != nil {
 			e.log.Error("rule evaluation failed", "rule_id", r.ID, "rule", r.Name, "err", err)
 		}
 	}
 	return nil
 }
 
+type sampleKey struct {
+	contractID string
+	network    string
+	from       time.Time
+	to         time.Time
+}
+
+type targetContract struct {
+	id      string
+	network string
+}
+
 // evaluateRule parses one rule and evaluates it against every target contract.
-func (e *Engine) evaluateRule(ctx context.Context, r Rule, loadContracts func() ([]Contract, error)) error {
+func (e *Engine) evaluateRule(ctx context.Context, r Rule, loadContracts func() ([]Contract, error), cache map[sampleKey][]Sample) error {
 	parsed, err := rulelang.Validate(r.Source)
 	if err != nil {
 		return fmt.Errorf("invalid stored rule: %w", err)
@@ -135,15 +151,27 @@ func (e *Engine) evaluateRule(ctx context.Context, r Rule, loadContracts func() 
 		window = DefaultWindow
 	}
 	now := e.now()
+	from := now.Add(-window)
 
 	targets, err := e.targets(ctx, r, parsed.ContractID, loadContracts)
 	if err != nil {
 		return err
 	}
-	for _, contractID := range targets {
-		samples, err := e.store.ContractMetricSamples(ctx, contractID, now.Add(-window), now)
-		if err != nil {
-			return fmt.Errorf("load samples for %s: %w", contractID, err)
+	for _, target := range targets {
+		key := sampleKey{
+			contractID: target.id,
+			network:    target.network,
+			from:       from,
+			to:         now,
+		}
+		samples, cached := cache[key]
+		if !cached {
+			samples, err = e.store.ContractMetricSamples(ctx, target.id, from, now)
+			if err != nil {
+				// Failures are not cached so a later rule or pass can retry.
+				return fmt.Errorf("load samples for %s: %w", target.id, err)
+			}
+			cache[key] = samples
 		}
 		res, err := rulelang.Evaluate(parsed, toWindow(now, samples))
 		if err != nil {
@@ -153,27 +181,27 @@ func (e *Engine) evaluateRule(ctx context.Context, r Rule, loadContracts func() 
 			continue
 		}
 		alert := Alert{
-			ContractID: contractID,
+			ContractID: target.id,
 			Severity:   severityOrDefault(r.Severity),
 			Message:    message(r, res),
 			Rule:       r.Name,
 			// A deterministic key means a rule that stays fired across passes
 			// collapses into one alert row rather than one per pass.
-			TxHash:    fmt.Sprintf("rule:%d:%s", r.ID, contractID),
+			TxHash:    fmt.Sprintf("rule:%d:%s", r.ID, target.id),
 			Timestamp: now,
 		}
 		if err := e.store.InsertAlert(ctx, alert); err != nil {
-			return fmt.Errorf("insert alert for %s: %w", contractID, err)
+			return fmt.Errorf("insert alert for %s: %w", target.id, err)
 		}
 		e.log.Info("rule fired",
-			"rule_id", r.ID, "rule", r.Name, "contract_id", contractID, "reason", res.Reason)
+			"rule_id", r.ID, "rule", r.Name, "contract_id", target.id, "reason", res.Reason)
 	}
 	return nil
 }
 
 // targets returns the contracts a rule applies to, honoring both the rule's
 // own `on contract` clause and its network scope.
-func (e *Engine) targets(ctx context.Context, r Rule, parsedContractID string, loadContracts func() ([]Contract, error)) ([]string, error) {
+func (e *Engine) targets(ctx context.Context, r Rule, parsedContractID string, loadContracts func() ([]Contract, error)) ([]targetContract, error) {
 	// The stored contract_id wins; a rule may also carry `on contract` in its
 	// source (they are normally the same value).
 	scope := r.ContractID
@@ -181,18 +209,18 @@ func (e *Engine) targets(ctx context.Context, r Rule, parsedContractID string, l
 		scope = parsedContractID
 	}
 	if scope != "" {
-		return []string{scope}, nil
+		return []targetContract{{id: scope, network: r.Network}}, nil
 	}
 	all, err := loadContracts()
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []targetContract
 	for _, c := range all {
 		if r.Network != "" && c.Network != r.Network {
 			continue
 		}
-		out = append(out, c.ID)
+		out = append(out, targetContract{id: c.ID, network: c.Network})
 	}
 	return out, nil
 }

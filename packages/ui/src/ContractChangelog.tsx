@@ -1,5 +1,5 @@
 /**
- * ContractChangelog – dashboard page component for the per-contract Wasm hash
+ * ContractChangelog �?" dashboard page component for the per-contract Wasm hash
  * changelog (issue #276).
  *
  * Route: /contracts/{id}/changelog
@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import { CopyButton } from "./CopyButton";
 
 /** Single changelog entry as returned by GET /contracts/{id}/changelog */
 export interface ContractVersionEntry {
@@ -110,6 +111,12 @@ export function ContractChangelog({
                 <dt>Full hash</dt>
                 <dd>
                   <code className="changelog-hash-full">{entry.wasm_hash}</code>
+                  {entry.wasm_hash ? (
+                    <CopyButton
+                      text={entry.wasm_hash}
+                      label={`Copy full Wasm hash ${shortHash(entry.wasm_hash)}`}
+                    />
+                  ) : null}
                 </dd>
 
                 <dt>First seen ledger</dt>

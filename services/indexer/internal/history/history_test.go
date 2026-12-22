@@ -49,10 +49,11 @@ func (f *fakeSource) Events(_ context.Context, q Query) ([]poller.Event, error) 
 // fakeStore keeps events by ID, the way the events table's primary key and
 // ON CONFLICT DO NOTHING do.
 type fakeStore struct {
-	target  Target
-	err     error
-	rows    map[string]poller.Event
-	commits int
+	target    Target
+	err       error
+	commitErr error
+	rows      map[string]poller.Event
+	commits   int
 }
 
 func (s *fakeStore) ImportTarget(context.Context, string) (Target, error) {
@@ -62,6 +63,9 @@ func (s *fakeStore) ImportTarget(context.Context, string) (Target, error) {
 func (s *fakeStore) CommitHistoryBatch(_ context.Context, events []poller.Event, invocations []poller.Invocation) ([]poller.FailedEvent, error) {
 	if len(invocations) != 0 {
 		return nil, fmt.Errorf("unexpected invocations")
+	}
+	if s.commitErr != nil {
+		return nil, s.commitErr
 	}
 	if s.rows == nil {
 		s.rows = map[string]poller.Event{}
@@ -182,6 +186,83 @@ func TestImportValidatesTheRequest(t *testing.T) {
 	st.err = errors.New("contract is not tracked")
 	if _, err := im.Import(context.Background(), Request{ContractID: contractID, FromLedger: 1, ToLedger: 2}); err == nil {
 		t.Fatal("an untracked contract was imported")
+	}
+}
+
+func TestImportReportsOnlyCommittedBatches(t *testing.T) {
+	src := &fakeSource{failAt: 3}
+	st := &fakeStore{target: Target{Network: "mainnet", RPCFloorLedger: 1400}}
+	var progress []Progress
+	im := &Importer{
+		Source: src, Store: st, BatchLedgers: 100,
+		Progress: func(p Progress) { progress = append(progress, p) },
+	}
+	res, err := im.Import(context.Background(),
+		Request{ContractID: contractID, FromLedger: 1001, ToLedger: 1500})
+	if err == nil {
+		t.Fatal("expected the third source query to fail")
+	}
+	if res.Batches != 2 || st.commits != 2 {
+		t.Fatalf("result = %+v, commits = %d, want 2", res, st.commits)
+	}
+	if len(progress) != 2 {
+		t.Fatalf("progress callbacks = %+v, want 2", progress)
+	}
+	first, second := progress[0], progress[1]
+	if first.ContractID != contractID || first.Network != "mainnet" || !first.Clipped {
+		t.Errorf("first progress = %+v", first)
+	}
+	if first.FromLedger != 1001 || first.ToLedger != 1100 || first.Batches != 1 || first.Events != 10 || first.BatchEvents != 10 {
+		t.Errorf("first progress = %+v", first)
+	}
+	if second.FromLedger != 1101 || second.ToLedger != 1200 || second.Batches != 2 || second.Events != 20 || second.BatchEvents != 10 {
+		t.Errorf("second progress = %+v", second)
+	}
+}
+
+func TestImportReportsClippedBoundsOnFinalBatch(t *testing.T) {
+	src := &fakeSource{}
+	st := &fakeStore{target: Target{Network: "mainnet", RPCFloorLedger: 1200}}
+	var progress []Progress
+	im := &Importer{
+		Source: src, Store: st, BatchLedgers: 100,
+		OnProgress: func(p Progress) { progress = append(progress, p) },
+	}
+	res, err := im.Import(context.Background(),
+		Request{ContractID: contractID, FromLedger: 1000, ToLedger: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Clipped || res.ToLedger != 1199 || len(progress) != 2 {
+		t.Fatalf("result = %+v, progress = %+v", res, progress)
+	}
+	if progress[1].ToLedger != 1199 || progress[1].FromLedger != 1100 || progress[1].Events != 20 {
+		t.Fatalf("last progress = %+v", progress[1])
+	}
+}
+
+func TestImportDoesNotReportSkippedOrFailedWrites(t *testing.T) {
+	var progress []Progress
+	im := &Importer{
+		Source: &fakeSource{}, BatchLedgers: 100,
+		Progress: func(p Progress) { progress = append(progress, p) },
+	}
+	im.Store = &fakeStore{target: Target{Network: "mainnet", RPCFloorLedger: 900}}
+	if res, err := im.Import(context.Background(),
+		Request{ContractID: contractID, FromLedger: 1000, ToLedger: 2000}); err != nil || !res.Skipped {
+		t.Fatalf("skipped import: result = %+v, err = %v", res, err)
+	}
+	if len(progress) != 0 {
+		t.Fatalf("skipped import reported progress: %+v", progress)
+	}
+
+	im.Store = &fakeStore{target: Target{Network: "mainnet"}, commitErr: errors.New("write failed")}
+	if _, err := im.Import(context.Background(),
+		Request{ContractID: contractID, FromLedger: 1, ToLedger: 100}); err == nil {
+		t.Fatal("expected commit failure")
+	}
+	if len(progress) != 0 {
+		t.Fatalf("failed commit reported progress: %+v", progress)
 	}
 }
 

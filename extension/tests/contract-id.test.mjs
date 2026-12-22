@@ -75,6 +75,50 @@ test("contractIdFromUrl reads explorer URLs", () => {
   assert.equal(contractIdFromUrl(""), null);
 });
 
+test("contractIdFromUrl resolves an ID whose initial C is percent-encoded in a query value", () => {
+  const encoded = `%43${VALID.slice(1)}`;
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?contract=${encoded}`),
+    VALID
+  );
+  // Only one ID is returned even when several parameters carry encoded IDs.
+  assert.equal(
+    contractIdFromUrl(
+      `https://explorer.example/lookup?a=${encoded}&b=%43${OTHER.slice(1)}`
+    ),
+    VALID
+  );
+  // An unencoded ID is matched first, before the decoded-query fallback.
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?a=${encoded}&b=${OTHER}`),
+    OTHER
+  );
+});
+
+test("contractIdFromUrl decodes a query value only once", () => {
+  const doubleEncoded = `%2543${VALID.slice(1)}`;
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?contract=${doubleEncoded}`),
+    null
+  );
+});
+
+test("contractIdFromUrl ignores malformed escapes and non-URL input in the fallback", () => {
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?contract=%4${VALID.slice(1)}`),
+    null
+  );
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?contract=%ZZ${VALID.slice(1)}`),
+    null
+  );
+  assert.equal(
+    contractIdFromUrl(`https://explorer.example/lookup?contract=C%E0%A4${VALID.slice(1)}`),
+    null
+  );
+  assert.equal(contractIdFromUrl("?contract=%43" + VALID.slice(1)), null);
+});
+
 test("shortenContractId keeps the head and tail", () => {
   assert.equal(
     shortenContractId(VALID),

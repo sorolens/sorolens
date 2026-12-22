@@ -17,11 +17,14 @@ def _get_kwargs(
     contract_id: str,
     *,
     months: int | Unset = UNSET,
+    through_month: str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
 
     params["months"] = months
+
+    params["through_month"] = through_month
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -81,12 +84,14 @@ def sync_detailed(
     *,
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
+    through_month: str | Unset = UNSET,
 ) -> Response[Error | GetContractReportHistoryResponse200]:
     """Get a contract's SLA history across months
 
     Args:
         contract_id (str):
         months (int | Unset):
+        through_month (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -99,6 +104,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         contract_id=contract_id,
         months=months,
+        through_month=through_month,
     )
 
     response = client.get_httpx_client().request(
@@ -113,12 +119,14 @@ def sync(
     *,
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
+    through_month: str | Unset = UNSET,
 ) -> Error | GetContractReportHistoryResponse200 | None:
     """Get a contract's SLA history across months
 
     Args:
         contract_id (str):
         months (int | Unset):
+        through_month (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -132,6 +140,7 @@ def sync(
         contract_id=contract_id,
         client=client,
         months=months,
+        through_month=through_month,
     ).parsed
 
 
@@ -140,12 +149,14 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
+    through_month: str | Unset = UNSET,
 ) -> Response[Error | GetContractReportHistoryResponse200]:
     """Get a contract's SLA history across months
 
     Args:
         contract_id (str):
         months (int | Unset):
+        through_month (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -158,6 +169,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         contract_id=contract_id,
         months=months,
+        through_month=through_month,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -170,12 +182,14 @@ async def asyncio(
     *,
     client: AuthenticatedClient | Client,
     months: int | Unset = UNSET,
+    through_month: str | Unset = UNSET,
 ) -> Error | GetContractReportHistoryResponse200 | None:
     """Get a contract's SLA history across months
 
     Args:
         contract_id (str):
         months (int | Unset):
+        through_month (str | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -190,5 +204,6 @@ async def asyncio(
             contract_id=contract_id,
             client=client,
             months=months,
+            through_month=through_month,
         )
     ).parsed

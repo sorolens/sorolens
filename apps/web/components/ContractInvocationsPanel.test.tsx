@@ -1,5 +1,6 @@
 import * as matchers from "@testing-library/jest-dom/matchers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -185,5 +186,75 @@ describe("ContractInvocationsPanel", () => {
         expect.objectContaining({ cursor: "page-2-cursor" })
       );
     });
+  });
+
+  it("ignores obsolete pages after the filter changes, including on retry", async () => {
+    const deferred = () => {
+      let resolve!: (value: unknown) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+    const row = (name: string): Invocation => ({
+      ...mockInvocationA,
+      tx_hash: name.padEnd(64, "0"),
+      function_name: name,
+    });
+    const oldPage = deferred();
+    const newContinuation = deferred();
+    mockGetContractInvocations
+      .mockResolvedValueOnce({
+        invocations: [row("old_first")],
+        next_cursor: "old-cursor",
+      })
+      .mockReturnValueOnce(oldPage.promise)
+      .mockResolvedValueOnce({
+        invocations: [row("new_first")],
+        next_cursor: "new-cursor",
+      })
+      .mockReturnValueOnce(newContinuation.promise)
+      .mockResolvedValueOnce({
+        invocations: [row("new_second")],
+        next_cursor: "",
+      });
+
+    render(<ContractInvocationsPanel contractId="C1" />);
+    fireEvent.click(await screen.findByTestId("load-more-invocations"));
+    fireEvent.change(screen.getByTestId("invocation-status-filter"), {
+      target: { value: "failed" },
+    });
+    await screen.findByText("new_first");
+
+    const loadMore = screen.getByTestId("load-more-invocations");
+    fireEvent.click(loadMore);
+    fireEvent.click(loadMore);
+    expect(mockGetContractInvocations).toHaveBeenCalledTimes(4);
+
+    await act(async () => {
+      oldPage.resolve({
+        invocations: [row("old_second")],
+        next_cursor: "stale-cursor",
+      });
+    });
+    expect(screen.queryByText("old_second")).not.toBeInTheDocument();
+    // The obsolete response must not release the current continuation.
+    expect(loadMore).toBeDisabled();
+
+    await act(async () => {
+      newContinuation.reject(new Error("boom"));
+    });
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    await screen.findByText("new_second");
+    expect(mockGetContractInvocations).toHaveBeenLastCalledWith(
+      "C1",
+      expect.objectContaining({ cursor: "new-cursor", status: "failed" })
+    );
+    expect(screen.getByText("new_first")).toBeInTheDocument();
+    expect(screen.queryByText("old_first")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("invocation-row")).toHaveLength(2);
   });
 });

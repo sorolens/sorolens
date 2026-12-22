@@ -14,6 +14,61 @@ export interface ContractPickerProps {
 }
 
 const PAGE_SIZE = 8;
+const CONTRACT_ID_RE = /^C[A-Z0-9]{55,57}$/;
+const CONTRACT_PATH_RE = /^\/(?:contracts|watchdog)\/([^/]+)\/?$/;
+const AUTHORITY_RE = /^(?:[a-z][a-z\d+.-]*:)?\/\//i;
+
+function isValidContractId(value: string): boolean {
+  return CONTRACT_ID_RE.test(value);
+}
+
+function isSorolensHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") {
+    return true;
+  }
+  if (
+    typeof window !== "undefined" &&
+    host === window.location.hostname.toLowerCase()
+  ) {
+    return true;
+  }
+  return /(^|\.)sorolens(?:[-.]|$)/.test(host);
+}
+
+function extractContractIdFromUrl(input: string): string | null {
+  const value = input.trim();
+  if (!value || (!value.startsWith("/") && !AUTHORITY_RE.test(value))) {
+    return null;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(
+      value,
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost"
+    );
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (AUTHORITY_RE.test(value) && !isSorolensHost(url.hostname)) return null;
+
+  const match = CONTRACT_PATH_RE.exec(url.pathname);
+  if (!match) return null;
+
+  let contractId: string;
+  try {
+    contractId = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+
+  return isValidContractId(contractId) ? contractId : null;
+}
 
 export function ContractPicker({
   value,
@@ -108,6 +163,19 @@ export function ContractPicker({
     setOpen(false);
   };
 
+  const handleSearchChange = (input: string) => {
+    const pastedId = extractContractIdFromUrl(input);
+    if (pastedId) {
+      setSearchQuery(pastedId);
+      onChange(pastedId);
+      return;
+    }
+
+    setSearchQuery(input);
+    const trimmed = input.trim().toUpperCase();
+    if (isValidContractId(trimmed)) onChange(trimmed);
+  };
+
   const filteredContracts = contracts.filter((c) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
@@ -118,6 +186,8 @@ export function ContractPicker({
   });
 
   const selectedContract = contracts.find((c) => c.contract_id === value);
+  const directId =
+    extractContractIdFromUrl(searchQuery) ?? searchQuery.trim().toUpperCase();
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -189,13 +259,7 @@ export function ContractPicker({
               type="text"
               data-testid="contract-picker-search"
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                // Also allow direct typing/pasting of contract ID into picker
-                if (e.target.value.trim().toUpperCase().startsWith("C")) {
-                  onChange(e.target.value.trim().toUpperCase());
-                }
-              }}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search by contract ID or name…"
               className="w-full rounded bg-[var(--color-bg-page)] px-3 py-1.5 text-xs text-[var(--color-text-primary)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
             />
@@ -231,16 +295,13 @@ export function ContractPicker({
                 {searchQuery ? (
                   <>
                     <p>No contracts match &ldquo;{searchQuery}&rdquo;</p>
-                    {searchQuery.trim().length >= 4 && (
+                    {directId.length >= 4 && (
                       <button
                         type="button"
-                        onClick={() =>
-                          handleSelect(searchQuery.trim().toUpperCase())
-                        }
+                        onClick={() => handleSelect(directId)}
                         className="mt-2 text-xs text-[var(--color-accent)] underline hover:opacity-80"
                       >
-                        Use &ldquo;{searchQuery.trim().toUpperCase()}&rdquo;
-                        directly
+                        Use &ldquo;{directId}&rdquo; directly
                       </button>
                     )}
                   </>

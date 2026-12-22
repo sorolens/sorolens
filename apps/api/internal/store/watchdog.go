@@ -47,10 +47,14 @@ const (
 
 var (
 	ErrInvalidTransition = errors.New("store: invalid alert state transition")
-	ErrAlertNotFound      = errors.New("store: alert not found")
+	ErrAlertNotFound     = errors.New("store: alert not found")
 )
 
 // ContractAlert is a single alert emitted for a monitored contract with lifecycle state.
+// AlertLedgerRange restricts the flat feed to inclusive nonzero ledger bounds.
+// Zero means the corresponding endpoint is unbounded.
+type AlertLedgerRange struct{ From, To uint32 }
+
 type ContractAlert struct {
 	ID                  int64
 	ContractID          string
@@ -82,9 +86,10 @@ type WatchdogStats struct {
 
 // UptimeResult holds the computed uptime percentage for a given time window.
 type UptimeResult struct {
-	ContractID string  `json:"contract_id"`
-	Window     string  `json:"window"`
-	Uptime     float64 `json:"uptime_pct"`
+	ContractID string     `json:"contract_id"`
+	Window     string     `json:"window"`
+	Uptime     float64    `json:"uptime_pct"`
+	AsOf       *time.Time `json:"as_of,omitempty"`
 }
 
 // ---- interface -------------------------------------------------------------
@@ -135,7 +140,7 @@ type WatchdogStore interface {
 	GetMonitoredContract(ctx context.Context, contractID string) (MonitoredContract, error)
 	ListHealthChecks(ctx context.Context, contractID string, limit int) ([]HealthCheck, error)
 	ListAlerts(ctx context.Context, contractID, severity, network, cursor string, limit int) ([]ContractAlert, string, error)
-	ListAlertsWithState(ctx context.Context, contractID, severity, network, state, cursor string, limit int) ([]ContractAlert, string, error)
+	ListAlertsWithState(ctx context.Context, contractID, severity, network, state, cursor string, limit int, ledgerRange ...AlertLedgerRange) ([]ContractAlert, string, error)
 	AcknowledgeAlert(ctx context.Context, id int64, user string) (ContractAlert, error)
 	SnoozeAlert(ctx context.Context, id int64, duration time.Duration, user string) (ContractAlert, error)
 	ResolveAlert(ctx context.Context, id int64, user string) (ContractAlert, error)
@@ -145,8 +150,9 @@ type WatchdogStore interface {
 	// GetContractUptime computes the uptime percentage for the given contract
 	// over the requested time window ("24h", "7d", or "30d"). Uptime is
 	// defined as the fraction of health-check timestamps within the window
-	// where the status was "Healthy".
-	GetContractUptime(ctx context.Context, contractID string, window string) (UptimeResult, error)
+	// where the status was "Healthy". An optional UTC as-of endpoint anchors
+	// the window to [asOf - window, asOf] instead of NOW().
+	GetContractUptime(ctx context.Context, contractID string, window string, asOf ...time.Time) (UptimeResult, error)
 }
 
 // ---- postgres implementation ----------------------------------------------
@@ -318,7 +324,12 @@ func (s *postgresStore) ListAlerts(ctx context.Context, contractID, severity, ne
 }
 
 // ListAlertsWithState returns one page of the alerts feed, newest first, with optional state filtering.
-func (s *postgresStore) ListAlertsWithState(ctx context.Context, contractID, severity, network, state, cursor string, limit int) ([]ContractAlert, string, error) {
+func (s *postgresStore) ListAlertsWithState(ctx context.Context, contractID, severity, network, state, cursor string, limit int, ledgerRange ...AlertLedgerRange) ([]ContractAlert, string, error) {
+	var bounds AlertLedgerRange
+	if len(ledgerRange) > 0 {
+		bounds = ledgerRange[0]
+	}
+
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -342,10 +353,12 @@ func (s *postgresStore) ListAlertsWithState(ctx context.Context, contractID, sev
 		  AND ($2 = '' OR a.severity = $2)
 		  AND ($3 = '' OR m.network = $3)
 		  AND ($4 = '' OR a.state = $4)
+		  AND ($9 = 0 OR a.ledger >= $9)
+		  AND ($10 = 0 OR a.ledger <= $10)
 		  AND (NOT $5 OR (a.timestamp, a.contract_id) < ($6::timestamptz, $7))
 		ORDER BY a.timestamp DESC, a.contract_id DESC
 		LIMIT $8`, contractID, severity, network, state,
-		hasCursor, cursorTS, cursorID, limit+1)
+		hasCursor, cursorTS, cursorID, limit+1, bounds.From, bounds.To)
 	if err != nil {
 		return nil, "", fmt.Errorf("list alerts: %w", err)
 	}
@@ -537,10 +550,18 @@ func windowDuration(window string) (string, bool) {
 	}
 }
 
-func (s *postgresStore) GetContractUptime(ctx context.Context, contractID string, window string) (UptimeResult, error) {
+func (s *postgresStore) GetContractUptime(ctx context.Context, contractID string, window string, asOf ...time.Time) (UptimeResult, error) {
 	interval, ok := windowDuration(window)
 	if !ok {
 		return UptimeResult{}, fmt.Errorf("invalid window %q: must be 24h, 7d, or 30d", window)
+	}
+
+	endpoint := time.Now().UTC()
+	var explicitAsOf *time.Time
+	if len(asOf) > 0 && !asOf[0].IsZero() {
+		utc := asOf[0].UTC()
+		endpoint = utc
+		explicitAsOf = &utc
 	}
 
 	row := s.pool.QueryRow(ctx, `
@@ -549,8 +570,9 @@ func (s *postgresStore) GetContractUptime(ctx context.Context, contractID string
 			COUNT(*)                                    AS total_count
 		FROM health_checks
 		WHERE contract_id = $1
-		  AND timestamp >= NOW() - $2::interval`,
-		contractID, interval)
+		  AND timestamp >= $2::timestamptz - $3::interval
+		  AND timestamp <= $2::timestamptz`,
+		contractID, endpoint, interval)
 
 	var healthyCount, totalCount int64
 	if err := row.Scan(&healthyCount, &totalCount); err != nil {
@@ -566,5 +588,6 @@ func (s *postgresStore) GetContractUptime(ctx context.Context, contractID string
 		ContractID: contractID,
 		Window:     window,
 		Uptime:     uptimePct,
+		AsOf:       explicitAsOf,
 	}, nil
 }

@@ -31,7 +31,7 @@ Each fixture is a JSON file placed in `tests/sdk-conformance/fixtures/` structur
 ## Scenarios Covered
 
 1. **Success Envelopes**: Basic single-entity retrieval, global stats, event queries, and interface specs.
-2. **Pagination**: Initial page with continuation cursor, subsequent page requests, empty lists (`[]` not `null`).
+2. **Pagination**: Initial page with continuation cursor, subsequent page requests, empty lists (`[]` not `null`), and a three-page sequence (`17`–`19`) with an empty middle page carrying a valid continuation cursor.
 3. **4xx Client Errors**: 400 Bad Request, 401 Unauthorized, 404 Not Found envelopes.
 4. **5xx Server Errors**: 500 Internal Error, 503 Service Unavailable envelopes.
 5. **Rate Limiting**: 429 Too Many Requests with `Retry-After` header extraction.

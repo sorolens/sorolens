@@ -8,7 +8,7 @@
  * focus.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 interface CopySnippetProps {
   /** Text placed in the clipboard, without line-number decoration. */
@@ -22,7 +22,10 @@ interface CopySnippetProps {
 export function CopySnippet({ code, label, language }: CopySnippetProps) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fallbackText = useRef<HTMLTextAreaElement | null>(null);
+  const fallbackId = useId();
 
   useEffect(
     () => () => {
@@ -34,12 +37,17 @@ export function CopySnippet({ code, label, language }: CopySnippetProps) {
   async function copy() {
     setError(null);
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("clipboard API unavailable");
+      }
       await navigator.clipboard.writeText(code);
       setCopied(true);
+      setFallback(false);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy to the clipboard.");
+      setFallback(true);
     }
   }
 
@@ -72,6 +80,34 @@ export function CopySnippet({ code, label, language }: CopySnippetProps) {
         >
           {error}
         </p>
+      )}
+      {fallback && (
+        <div className="border-t border-[var(--color-border)] px-3 py-3">
+          <label
+            htmlFor={fallbackId}
+            className="text-xs text-[var(--color-text-secondary)]"
+          >
+            Select the text below and copy it manually.
+          </label>
+          <textarea
+            id={fallbackId}
+            ref={fallbackText}
+            readOnly
+            value={code}
+            rows={Math.min(Math.max(code.split("\n").length, 2), 10)}
+            className="mt-1 w-full resize-y rounded-md border border-[var(--color-border)] bg-[var(--color-bg-page)] px-2 py-1.5 font-mono text-xs text-[var(--color-text-primary)]"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              fallbackText.current?.focus();
+              fallbackText.current?.select();
+            }}
+            className="mt-2 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-accent)]"
+          >
+            Select all
+          </button>
+        </div>
       )}
     </div>
   );

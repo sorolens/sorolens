@@ -106,3 +106,63 @@ test("streams SSE and skips replayed ids", async () => {
   assert.deepEqual(ids, ["1", "2", "3"]);
   assert.equal(aborted, true);
 });
+
+test("streamEvents cancels promptly during reconnect backoff without starting another fetch", async () => {
+  let fetches = 0;
+  const fetchImpl = async () => {
+    fetches += 1;
+    throw new Error("network down");
+  };
+
+  const controller = new AbortController();
+  const client = new SorolensClient({ baseUrl: "https://api.test", fetch: fetchImpl });
+
+  const start = Date.now();
+  const timer = setTimeout(() => controller.abort(), 25);
+  try {
+    for await (const _event of client.streamEvents({
+      signal: controller.signal,
+      initialBackoffMs: 10_000,
+      maxBackoffMs: 10_000,
+    })) {
+      // no events expected
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  const elapsed = Date.now() - start;
+
+  assert.equal(fetches, 1);
+  assert.ok(elapsed < 1000, `expected prompt abort, took ${elapsed}ms`);
+});
+
+test("getContractHealthScore encodes the contract path, forwards history_limit and keeps a zero score", async () => {
+  const urls = [];
+  const fixture = {
+    contract_id: "CABC/DEF 1",
+    score: 0,
+    components: { uptime: 0, error_rate: 0, performance: 0, storage_ttl: 0 },
+    computed_at: "2026-12-20T00:00:00Z",
+    history: [
+      { computed_at: "2026-12-19T22:00:00Z", score: 0 },
+      { computed_at: "2026-12-19T23:00:00Z", score: 12 },
+    ],
+  };
+  const fetchImpl = async (input) => {
+    urls.push(new URL(String(input)));
+    return json(fixture);
+  };
+
+  const client = new SorolensClient({ baseUrl: "https://api.test", fetch: fetchImpl });
+  const health = await client.getContractHealthScore("CABC/DEF 1", { historyLimit: 24 });
+
+  assert.equal(urls[0].pathname, "/api/v1/contracts/CABC%2FDEF%201/health-score");
+  assert.equal(urls[0].searchParams.get("history_limit"), "24");
+  assert.equal(health.score, 0);
+  assert.equal(health.components.uptime, 0);
+  assert.deepEqual(health.history, fixture.history);
+
+  await client.getContractHealthScore("CABC/DEF 1");
+  assert.equal(urls[1].searchParams.has("history_limit"), false);
+  assert.equal(urls[1].searchParams.has("history_since"), false);
+});

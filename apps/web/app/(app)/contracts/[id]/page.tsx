@@ -39,7 +39,10 @@ import { ResourceTrendChart } from "@/components/ResourceTrendChart";
 import { getResourceTrend } from "@/lib/resourceTrend";
 import { EventsTable } from "@/components/EventsTable";
 import { ErrorState, errorMessage } from "@/components/ErrorState";
-import { StoragePanel } from "@/components/StoragePanel";
+import {
+  StoragePanel,
+  normalizeStorageEntries,
+} from "@/components/StoragePanel";
 import { TTLPlannerPanel } from "@/components/TTLPlannerPanel";
 import { ContractNotesPanel } from "@/components/ContractNotesPanel";
 import { SnapshotPanel } from "@/components/SnapshotPanel";
@@ -672,6 +675,15 @@ function ContractDetailContent({ id }: { id: string }) {
           )}
         </section>
 
+        <section>
+          <h2 className="mb-4 text-xl font-semibold">Resource usage</h2>
+          {trendLoading ? (
+            <ChartSkeleton />
+          ) : (
+            <ResourceTrendChart data={trend} />
+          )}
+        </section>
+
         <ResourcePercentilesTable
           percentiles={stats?.resource_percentiles}
           invocationCount={stats?.window_invocation_count ?? 0}
@@ -792,28 +804,36 @@ function ContractDetailContent({ id }: { id: string }) {
               onRetry={() => setStorageReload((n) => n + 1)}
             />
           ) : (
-            <>
-              <StoragePanel
-                entries={storage}
-                currentLedger={stats?.last_synced_ledger ?? 0}
-                onLoadMore={handleLoadMoreStorage}
-                hasMore={storageHasMore}
-              />
-              <TTLPlannerPanel
-                entries={storage}
-                currentLedger={stats?.last_synced_ledger ?? 0}
-                network={contract?.network ?? ""}
-              />
-              {storageMoreError && (
-                <ErrorState
-                  compact
-                  className="mt-4"
-                  title="Couldn't load more storage entries."
-                  message={storageMoreError}
-                  onRetry={handleLoadMoreStorage}
-                />
-              )}
-            </>
+            (() => {
+              const normalizedStorage = normalizeStorageEntries(
+                storage,
+                stats?.last_synced_ledger
+              );
+              return (
+                <>
+                  <StoragePanel
+                    entries={normalizedStorage}
+                    currentLedger={stats?.last_synced_ledger ?? 0}
+                    onLoadMore={handleLoadMoreStorage}
+                    hasMore={storageHasMore}
+                  />
+                  <TTLPlannerPanel
+                    entries={normalizedStorage}
+                    currentLedger={stats?.last_synced_ledger ?? 0}
+                    network={contract?.network ?? ""}
+                  />
+                  {storageMoreError && (
+                    <ErrorState
+                      compact
+                      className="mt-4"
+                      title="Couldn't load more storage entries."
+                      message={storageMoreError}
+                      onRetry={handleLoadMoreStorage}
+                    />
+                  )}
+                </>
+              );
+            })()
           )}
         </section>
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sorolens/sorolens/apps/api/internal/store"
@@ -39,6 +40,22 @@ func (h *Handler) GetContractEventSchemas(w http.ResponseWriter, r *http.Request
 	}
 	if schemas == nil {
 		schemas = []store.ContractEventSchema{}
+	}
+
+	// Optional exact topic selector: EventName is the decoded first topic.
+	// Matching stays case-sensitive and leaves each schema object unchanged.
+	topic := strings.TrimSpace(r.URL.Query().Get("topic"))
+	if topic == "" {
+		topic = strings.TrimSpace(r.URL.Query().Get("event_name"))
+	}
+	if topic != "" {
+		filtered := make([]store.ContractEventSchema, 0)
+		for _, schema := range schemas {
+			if schema.EventName == topic {
+				filtered = append(filtered, schema)
+			}
+		}
+		schemas = filtered
 	}
 
 	resp := ContractEventSchemasResponse{

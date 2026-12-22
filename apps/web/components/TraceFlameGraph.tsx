@@ -1,5 +1,6 @@
 "use client";
 
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { TraceNode } from "@/lib/types";
 
 interface TraceFlameGraphProps {
@@ -66,14 +67,48 @@ const DEPTH_COLORS = [
   "bg-[var(--color-chart-7)]",
 ];
 
+/** Frames in the order they are drawn, each with its caller. */
+function flatten(
+  node: TraceNode,
+  parent: TraceNode | null = null
+): { node: TraceNode; parent: TraceNode | null }[] {
+  return [
+    { node, parent },
+    ...node.children.flatMap((child) => flatten(child, node)),
+  ];
+}
+
+function describeFrame(
+  node: TraceNode,
+  parent: TraceNode | null,
+  metric: Metric
+): string {
+  return [
+    `${frameLabel(node)}, span ${node.span_id}`,
+    node.contract_id && `contract ${node.contract_id}`,
+    metricLabel(node, metric),
+    parent
+      ? `called by ${frameLabel(parent)}, span ${parent.span_id}`
+      : "root frame",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 function FlameFrame({
   node,
   metric,
   max,
+  parent,
+  activeId,
+  onActivate,
 }: {
   node: TraceNode;
   metric: Metric;
   max: number;
+  parent: TraceNode | null;
+  activeId: string;
+  onActivate: (spanId: string) => void;
 }) {
   const value = metricValue(node, metric);
   // Keep a floor so a frame with zero attributed resources is still visible.
@@ -94,7 +129,14 @@ function FlameFrame({
         style={{ paddingLeft: `${node.depth * 16}px` }}
       >
         <div
-          className={`flex h-8 items-center gap-2 overflow-hidden rounded px-2 text-xs ${color} ${
+          role="treeitem"
+          aria-level={node.depth + 1}
+          aria-selected={node.span_id === activeId}
+          aria-label={describeFrame(node, parent, metric)}
+          tabIndex={node.span_id === activeId ? 0 : -1}
+          data-frame={node.span_id}
+          onFocus={() => onActivate(node.span_id)}
+          className={`focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] flex h-8 items-center gap-2 overflow-hidden rounded px-2 text-xs ${color} ${
             isRoot ? "ring-1 ring-[var(--color-warning)]/60" : ""
           }`}
           style={{ width: `${width}%` }}
@@ -121,6 +163,9 @@ function FlameFrame({
           node={child}
           metric={metric}
           max={max}
+          parent={node}
+          activeId={activeId}
+          onActivate={onActivate}
         />
       ))}
     </div>
@@ -139,6 +184,49 @@ export function TraceFlameGraph({
 }: TraceFlameGraphProps) {
   const metric = pickMetric(root);
   const max = maxMetric(root, metric);
+
+  // Roving tab stop: exactly one frame is tabbable. If the active span is not
+  // in a new trace, the root takes over.
+  const frames = flatten(root);
+  const [selectedId, setSelectedId] = useState(root.span_id);
+  const activeId = frames.some((f) => f.node.span_id === selectedId)
+    ? selectedId
+    : root.span_id;
+  const tree = useRef<HTMLDivElement>(null);
+  const hasFocus = useRef(false);
+
+  function focusFrame(spanId: string) {
+    Array.from(
+      tree.current?.querySelectorAll<HTMLElement>("[data-frame]") ?? []
+    )
+      .find((el) => el.dataset.frame === spanId)
+      ?.focus();
+  }
+
+  // A focused frame that disappears with the old trace drops focus to <body>.
+  useLayoutEffect(() => {
+    if (hasFocus.current && !tree.current?.contains(document.activeElement)) {
+      focusFrame(activeId);
+    }
+  }, [root, activeId]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = frames.findIndex((f) => f.node.span_id === activeId);
+    const { node, parent } = frames[index];
+    const targets: Record<string, TraceNode | null | undefined> = {
+      ArrowDown: frames[index + 1]?.node,
+      ArrowUp: frames[index - 1]?.node,
+      ArrowRight: node.children[0],
+      ArrowLeft: parent,
+      Home: frames[0].node,
+      End: frames[frames.length - 1].node,
+    };
+    if (!(event.key in targets)) return;
+    event.preventDefault();
+    const target = targets[event.key];
+    if (target) focusFrame(target.span_id);
+  }
 
   return (
     <div className="rounded-lg bg-[var(--color-bg-card)] p-4">
@@ -164,8 +252,29 @@ export function TraceFlameGraph({
           </span>
         )}
       </div>
-      <div data-testid="trace-flamegraph">
-        <FlameFrame node={root} metric={metric} max={max} />
+      <div
+        ref={tree}
+        role="tree"
+        aria-label="Call frames. Use arrow keys to move between frames."
+        data-testid="trace-flamegraph"
+        onKeyDown={handleKeyDown}
+        onFocus={() => {
+          hasFocus.current = true;
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            hasFocus.current = false;
+          }
+        }}
+      >
+        <FlameFrame
+          node={root}
+          metric={metric}
+          max={max}
+          parent={null}
+          activeId={activeId}
+          onActivate={setSelectedId}
+        />
       </div>
     </div>
   );

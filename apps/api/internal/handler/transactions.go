@@ -21,6 +21,23 @@ type transactionResponse struct {
 	Trace      *traceResponse      `json:"trace,omitempty"`
 }
 
+// transactionSummaryResponse is the body of
+// GET /api/v1/transactions/{hash}?summary=true.
+type transactionSummaryResponse struct {
+	TxHash  string                    `json:"tx_hash"`
+	Ledger  uint32                    `json:"ledger"`
+	Status  string                    `json:"status,omitempty"`
+	Network string                    `json:"network,omitempty"`
+	Summary transactionActivityCounts `json:"summary"`
+}
+
+// transactionActivityCounts counts what the detail response would contain.
+type transactionActivityCounts struct {
+	EventCount      int `json:"event_count"`
+	InvocationCount int `json:"invocation_count"`
+	CallCount       int `json:"call_count"`
+}
+
 // ledgerResponse is the body of GET /api/v1/ledgers/{sequence}.
 type ledgerResponse struct {
 	Sequence        uint32                            `json:"sequence"`
@@ -42,11 +59,23 @@ type contractActivitySummaryResponse struct {
 // It returns the invocation, all events, and cross-contract call trace for
 // the transaction in a single response. Any component that is not yet indexed
 // is omitted; a 404 is returned only when no data at all exists for the hash.
+// With summary=true the event, invocation and trace payloads are replaced by
+// their counts.
 func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
 	txHash := strings.ToLower(chi.URLParam(r, "hash"))
 	if !txHashRegex.MatchString(txHash) {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidInput, "invalid transaction hash")
 		return
+	}
+
+	summary := false
+	if raw := r.URL.Query().Get("summary"); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, CodeInvalidInput, "summary must be true or false")
+			return
+		}
+		summary = parsed
 	}
 
 	ctx := r.Context()
@@ -99,6 +128,21 @@ func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if summary {
+		counts := transactionActivityCounts{EventCount: len(resp.Events), CallCount: len(edges)}
+		if resp.Invocation != nil {
+			counts.InvocationCount = 1
+		}
+		writeJSON(w, http.StatusOK, transactionSummaryResponse{
+			TxHash:  resp.TxHash,
+			Ledger:  resp.Ledger,
+			Status:  resp.Status,
+			Network: resp.Network,
+			Summary: counts,
+		})
+		return
+	}
+
 	// Build call trace if edges or invocation exist.
 	root := &traceNode{SpanID: "0"}
 	if !missingInv {
@@ -108,28 +152,7 @@ func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
 		root.Mem = inv.MemByte
 		root.FeeShare = inv.ResourceFeeCharged
 	}
-	nodes := map[string]*traceNode{"0": root}
-	truncated := false
-	for _, e := range edges {
-		node := &traceNode{
-			SpanID:       e.ChildSpanID,
-			ParentSpanID: e.ParentSpanID,
-			ContractID:   e.CalleeContractID,
-			FunctionName: e.FunctionName,
-			CPU:          e.CPU,
-			Mem:          e.Mem,
-			FeeShare:     e.FeeShare,
-			Depth:        e.Depth,
-		}
-		nodes[e.ChildSpanID] = node
-		parent, ok := nodes[e.ParentSpanID]
-		if !ok {
-			truncated = true
-			root.Children = append(root.Children, node)
-			continue
-		}
-		parent.Children = append(parent.Children, node)
-	}
+	truncated := buildCallTree(root, edges)
 	if !missingInv || len(edges) > 0 {
 		trace := &traceResponse{
 			TxHash:    txHash,

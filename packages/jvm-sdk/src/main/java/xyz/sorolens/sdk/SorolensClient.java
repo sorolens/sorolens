@@ -126,6 +126,30 @@ public final class SorolensClient implements AutoCloseable {
         return new PageIterator<>(cursor -> listInvocations(contractId, cursor, limit));
     }
 
+    /** Lists storage entries for a contract with optional cursor, limit, network, and durability filters. */
+    public Page<JsonNode> listContractStorage(
+            String contractId,
+            String cursor,
+            Integer limit,
+            String network,
+            String durability) {
+        Map<String, String> query = new LinkedHashMap<>();
+        put(query, "cursor", cursor);
+        put(query, "limit", limit);
+        put(query, "network", network);
+        put(query, "durability", durability);
+        JsonNode body = request(
+                "GET", "/api/v1/contracts/" + encodePath(contractId) + "/storage", query);
+        return page(body, "storage");
+    }
+
+    /** Auto-paginating iterator over a contract's storage entries. */
+    public Iterable<JsonNode> storage(
+            String contractId, Integer limit, String network, String durability) {
+        return new PageIterator<>(
+                cursor -> listContractStorage(contractId, cursor, limit, network, durability));
+    }
+
     /**
      * Issue a request and return the parsed JSON body.
      *
@@ -177,13 +201,14 @@ public final class SorolensClient implements AutoCloseable {
     private JsonNode handle(HttpResponse<String> response) {
         int status = response.statusCode();
         String body = response.body() == null ? "" : response.body();
+        String requestId = response.headers().firstValue("X-Request-Id").orElse(null);
         if (status < 200 || status > 299) {
-            throw new SorolensException(status, errorMessage(status, body), body);
+            throw new SorolensException(status, errorMessage(status, body), body, requestId);
         }
         try {
             return body.isBlank() ? mapper.createObjectNode() : mapper.readTree(body);
         } catch (IOException e) {
-            throw new SorolensException(status, "invalid JSON response: " + e.getMessage(), body);
+            throw new SorolensException(status, "invalid JSON response: " + e.getMessage(), body, requestId);
         }
     }
 

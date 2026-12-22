@@ -1,4 +1,4 @@
-import type { PercentileValues, ResourcePercentiles } from "@/lib/types";
+import type { ResourcePercentiles } from "@/lib/types";
 
 interface Props {
   percentiles?: ResourcePercentiles;
@@ -17,7 +17,15 @@ const METRICS: {
   { key: "fee", label: "Fee", unit: "stroops" },
 ];
 
-const COLUMNS: (keyof PercentileValues)[] = ["p50", "p95", "p99"];
+type PercentileColumn = "p50" | "p95" | "p99";
+
+const COLUMNS: PercentileColumn[] = ["p50", "p95", "p99"];
+
+const COLUMN_GUIDE: Record<PercentileColumn, string> = {
+  p50: "50% of invocations at or below this value",
+  p95: "95% of invocations at or below this value",
+  p99: "99% of invocations at or below this value",
+};
 
 function formatValue(value: number): string {
   return Math.round(value).toLocaleString();
@@ -38,6 +46,11 @@ export function ResourcePercentilesTable({
       >
         Resource percentiles
       </h2>
+      <p className="mb-4 text-sm text-[var(--color-text-secondary)]">
+        Read each value in the unit shown on its row — instructions, bytes, or
+        stroops. A percentile is not an average or a maximum: for example, a p95
+        fee means 95% of invocations cost that many stroops or less.
+      </p>
       <div className="overflow-x-auto rounded-lg bg-[var(--color-bg-card)]">
         <table className="w-full text-sm">
           <caption className="sr-only">
@@ -54,7 +67,10 @@ export function ResourcePercentilesTable({
                   scope="col"
                   className="px-4 py-3 text-right font-medium"
                 >
-                  {column}
+                  <span className="block">{column}</span>
+                  <span className="block font-normal">
+                    {COLUMN_GUIDE[column]}
+                  </span>
                 </th>
               ))}
             </tr>

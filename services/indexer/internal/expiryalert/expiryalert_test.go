@@ -567,3 +567,120 @@ func TestSummaryReportsTruncationHonestly(t *testing.T) {
 		t.Fatalf("scan limit = %d, want the configured 3", store.seenLimit)
 	}
 }
+
+// ---- earliest expiry per durability class (issue #1044) --------------------
+
+// Mixed persistent and temporary entries must each show their own earliest
+// ledger in the stable persistent-before-temporary order, while the global
+// earliest and the truncation qualifier stay put.
+func TestSummaryShowsEarliestExpiryPerDurability(t *testing.T) {
+	store := newFakeStore(active("CA"))
+	store.entries["CA"] = []poller.ExpiringStorageEntry{
+		entry("p-early", "persistent", 1_000_100),
+		entry("t-early", "temporary", 1_000_250),
+		entry("p-late", "persistent", 1_000_400),
+	}
+	notifier := &fakeNotifier{}
+
+	r := newRunner(store, notifier, Config{ThresholdLedgers: 5_000})
+	if err := r.AlertExpiry(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.inserted) != 1 {
+		t.Fatalf("alerts = %d, want 1", len(store.inserted))
+	}
+	msg := store.inserted[0].Message
+
+	// The global deadline survives and remains the minimum across classes.
+	if !strings.Contains(msg, "earliest expiry at ledger 1000100") {
+		t.Fatalf("message %q missing the global earliest expiry", msg)
+	}
+	for _, want := range []string{
+		"persistent at ledger 1000100",
+		"temporary at ledger 1000250",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("message %q missing %q", msg, want)
+		}
+	}
+	// Stable order: persistent is reported before temporary.
+	if strings.Index(msg, "persistent at ledger") > strings.Index(msg, "temporary at ledger") {
+		t.Fatalf("message %q must list persistent before temporary", msg)
+	}
+	// Instance has no entries: no placeholder may be emitted for it.
+	if strings.Contains(msg, "instance") {
+		t.Fatalf("message %q must not mention durability classes with no entries", msg)
+	}
+}
+
+func TestSummaryPerDurabilityMinimumWithinClass(t *testing.T) {
+	store := newFakeStore(active("CA"))
+	// Entries are ordered by expiry; the per-class minimum must still be found
+	// even when a class's earliest entry is not the global earliest.
+	store.entries["CA"] = []poller.ExpiringStorageEntry{
+		entry("t-early", "temporary", 200),
+		entry("t-mid", "temporary", 350),
+		entry("p-early", "persistent", 500),
+	}
+	notifier := &fakeNotifier{}
+
+	r := newRunner(store, notifier, Config{ThresholdLedgers: 5_000})
+	if err := r.AlertExpiry(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	msg := store.inserted[0].Message
+	if !strings.Contains(msg, "earliest expiry at ledger 200") {
+		t.Fatalf("message %q missing the global earliest expiry", msg)
+	}
+	if !strings.Contains(msg, "temporary at ledger 200") || !strings.Contains(msg, "persistent at ledger 500") {
+		t.Fatalf("message %q must give each class its own earliest ledger", msg)
+	}
+	if strings.Contains(msg, "instance") {
+		t.Fatalf("message %q must not list an absent class", msg)
+	}
+}
+
+func TestSummaryOmitsPerDurabilityPlaceholders(t *testing.T) {
+	store := newFakeStore(active("CA"))
+	store.entries["CA"] = []poller.ExpiringStorageEntry{
+		entry("i1", "instance", 700),
+	}
+	notifier := &fakeNotifier{}
+
+	r := newRunner(store, notifier, Config{ThresholdLedgers: 5_000})
+	if err := r.AlertExpiry(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	msg := store.inserted[0].Message
+	if !strings.Contains(msg, "instance at ledger 700") {
+		t.Fatalf("message %q missing the instance earliest expiry", msg)
+	}
+	for _, absent := range []string{"persistent", "temporary"} {
+		if strings.Contains(msg, absent) {
+			t.Fatalf("message %q must not mention %s when it has no entries", msg, absent)
+		}
+	}
+}
+
+func TestSummaryPerDurabilityPreservesDedupKey(t *testing.T) {
+	// The message changed but the dedup key is a hash of the entry set, so an
+	// unchanged near-expiry set must still collapse to a single alert.
+	store := newFakeStore(active("CA"))
+	entries := []poller.ExpiringStorageEntry{
+		entry("k1", "persistent", 100),
+		entry("k2", "temporary", 200),
+	}
+	store.entries["CA"] = entries
+	notifier := &fakeNotifier{}
+	r := newRunner(store, notifier, Config{})
+
+	for pass := 1; pass <= 2; pass++ {
+		if err := r.AlertExpiry(context.Background()); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+	if len(store.inserted) != 1 || len(notifier.alerts) != 1 {
+		t.Fatalf("alerts inserted=%d notified=%d, want 1/1 for an unchanged entry set",
+			len(store.inserted), len(notifier.alerts))
+	}
+}
