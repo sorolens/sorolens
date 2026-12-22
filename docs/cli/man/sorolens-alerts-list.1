@@ -10,10 +10,14 @@ sorolens-alerts-list - List watchdog alerts
 
 
 .SH DESCRIPTION
-List watchdog alerts across monitored contracts, optionally filtered by severity.
+List watchdog alerts across monitored contracts, optionally filtered by severity or to a single contract.
 
 
 .SH OPTIONS
+\fB--contract\fP=""
+	Restrict alerts to a single contract ID
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for list
 
@@ -74,6 +78,9 @@ List watchdog alerts across monitored contracts, optionally filtered by severity
 
   # Filter by severity
   sorolens alerts list --severity critical
+
+  # Limit alerts to one contract
+  sorolens alerts list --contract <contract-id>
 
   # Limit number of alerts returned
   sorolens alerts list --limit 20

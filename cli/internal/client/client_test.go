@@ -225,6 +225,42 @@ func TestListAlertsSeverityFilter(t *testing.T) {
 	}
 }
 
+func TestListAlertsContractRoute(t *testing.T) {
+	const contractID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	wantPath := "/api/v1/watchdog/contracts/" + contractID + "/alerts"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != wantPath {
+			t.Errorf("path: got %q, want %q", r.URL.Path, wantPath)
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.URL.Query().Get("severity"); got != "Critical" {
+			t.Errorf("severity query param: got %q, want Critical", got)
+		}
+		if got := r.URL.Query().Get("limit"); got != "7" {
+			t.Errorf("limit query param: got %q, want 7", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(client.AlertsResponse{
+			Alerts: []client.ContractAlert{{ContractID: contractID, Severity: "Critical", Message: "ttl low"}},
+		})
+	}))
+	defer srv.Close()
+
+	c := client.New(srv.URL, 5*time.Second)
+	resp, err := c.ListAlerts(context.Background(), client.ListAlertsOpts{
+		ContractID: contractID,
+		Severity:   "Critical",
+		Limit:      7,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(resp.Alerts) != 1 || resp.Alerts[0].ContractID != contractID {
+		t.Fatalf("alerts = %+v, want one alert for %s", resp.Alerts, contractID)
+	}
+}
+
 func TestGetMonitoredContractHappyPath(t *testing.T) {
 	want := client.MonitoredContract{
 		ContractID:    "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",

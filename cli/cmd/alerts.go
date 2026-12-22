@@ -20,6 +20,9 @@ Sorolens watchdog system for monitored contracts.`,
   # Filter alerts by severity
   sorolens alerts list --severity critical
 
+  # Limit alerts to one contract
+  sorolens alerts list --contract <contract-id>
+
   # Output in machine-readable JSON format
   sorolens alerts list --json`,
 }
@@ -27,12 +30,15 @@ Sorolens watchdog system for monitored contracts.`,
 var alertsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List watchdog alerts",
-	Long:  `List watchdog alerts across monitored contracts, optionally filtered by severity.`,
+	Long:  `List watchdog alerts across monitored contracts, optionally filtered by severity or to a single contract.`,
 	Example: `  # List recent alerts
   sorolens alerts list
 
   # Filter by severity
   sorolens alerts list --severity critical
+
+  # Limit alerts to one contract
+  sorolens alerts list --contract <contract-id>
 
   # Limit number of alerts returned
   sorolens alerts list --limit 20
@@ -44,11 +50,13 @@ var alertsListCmd = &cobra.Command{
 }
 
 var (
+	alertsContract string
 	alertsSeverity string
 	alertsLimit    int
 )
 
 func init() {
+	alertsListCmd.Flags().StringVar(&alertsContract, "contract", "", "Restrict alerts to a single contract ID")
 	alertsListCmd.Flags().StringVarP(&alertsSeverity, "severity", "s", "", "Filter alerts by severity (e.g. critical, warning, info)")
 	alertsListCmd.Flags().IntVarP(&alertsLimit, "limit", "l", 50, "Maximum number of alerts to fetch")
 	alertsCmd.AddCommand(alertsListCmd)
@@ -60,6 +68,7 @@ func runAlertsList(cmd *cobra.Command, _ []string) error {
 		_ = os.Setenv("NO_COLOR", "1")
 	}
 
+	contractID, _ := cmd.Flags().GetString("contract")
 	severity, _ := cmd.Flags().GetString("severity")
 	limit, _ := cmd.Flags().GetInt("limit")
 
@@ -67,8 +76,9 @@ func runAlertsList(cmd *cobra.Command, _ []string) error {
 
 	stop := startSpinner("Fetching alerts...")
 	resp, err := c.ListAlerts(cmd.Context(), client.ListAlertsOpts{
-		Severity: severity,
-		Limit:    limit,
+		ContractID: contractID,
+		Severity:   severity,
+		Limit:      limit,
 	})
 	stop()
 
