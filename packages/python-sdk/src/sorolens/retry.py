@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -30,6 +31,18 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 DEFAULT_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+@dataclass(frozen=True)
+class RetryEvent:
+    """Details of a scheduled retry shared by sync and async transports."""
+
+    attempt: int
+    status_code: int
+    delay: float
+
+
+RetryObserver = Callable[[RetryEvent], None]
 
 
 @dataclass(frozen=True)
@@ -95,12 +108,14 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         policy: RetryPolicy | None = None,
         *,
         sleep: object | None = None,
+        on_retry: RetryObserver | None = None,
     ) -> None:
         self._transport = transport
         self._sync_transport: httpx.BaseTransport | None = None
         self._async_transport: httpx.AsyncBaseTransport | None = None
         self.policy = policy or DEFAULT_RETRY_POLICY
         self._sleep = sleep
+        self._on_retry = on_retry
 
     # -- sync ---------------------------------------------------------------
     def _sync(self) -> httpx.BaseTransport:
@@ -119,8 +134,11 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if not self._should_retry(request, response, attempt):
                 return response
             delay = self.policy.delay(attempt, response)
+            status_code = response.status_code
             response.close()
             attempt += 1
+            if self._on_retry is not None:
+                self._on_retry(RetryEvent(attempt=attempt, status_code=status_code, delay=delay))
             sleep(delay)
 
     # -- async --------------------------------------------------------------
@@ -139,8 +157,11 @@ class RetryTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if not self._should_retry(request, response, attempt):
                 return response
             delay = self.policy.delay(attempt, response)
+            status_code = response.status_code
             await response.aclose()
             attempt += 1
+            if self._on_retry is not None:
+                self._on_retry(RetryEvent(attempt=attempt, status_code=status_code, delay=delay))
             await asyncio.sleep(delay)
 
     # -- shared -------------------------------------------------------------

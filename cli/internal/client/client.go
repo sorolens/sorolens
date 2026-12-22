@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -450,6 +451,52 @@ func (c *Client) GetContractReport(ctx context.Context, contractID, month string
 	var out ContractReport
 	err := c.do(ctx, http.MethodGet, path, nil, &out)
 	return out, err
+}
+
+// GetContractReportPDF fetches a contract's monthly SLA report as raw PDF bytes.
+func (c *Client) GetContractReportPDF(ctx context.Context, contractID, month string) ([]byte, error) {
+	q := url.Values{}
+	if month != "" {
+		q.Set("month", month)
+	}
+	q.Set("format", "pdf")
+	path := "/api/v1/reports/" + contractID + "?" + q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/pdf")
+	if c.apiKey != "" {
+		req.Header.Set("X-API-Key", c.apiKey)
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var se SorolensError
+		if jsonErr := json.Unmarshal(raw, &se); jsonErr == nil && se.Message != "" {
+			return nil, &se
+		}
+		return nil, fmt.Errorf("unexpected status %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if !strings.HasPrefix(ct, "application/pdf") {
+		return nil, fmt.Errorf("unexpected content type %q: expected application/pdf", resp.Header.Get("Content-Type"))
+	}
+	return raw, nil
 }
 
 // GetContractSnapshot fetches the storage snapshot at a historical ledger.

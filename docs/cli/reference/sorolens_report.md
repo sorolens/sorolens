@@ -33,6 +33,7 @@ sorolens report [contract-id] [flags]
       --contract string   Contract ID (alternative to positional argument)
   -h, --help              help for report
       --month string      Reporting month in YYYY-MM format (UTC)
+      --out string        Write monthly SLA report as PDF to this file path
 ```
 
 ### Options inherited from parent commands
