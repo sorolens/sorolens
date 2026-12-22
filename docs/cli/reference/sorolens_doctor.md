@@ -58,4 +58,3 @@ sorolens doctor [flags]
 ### SEE ALSO
 
 * [sorolens](sorolens.md)	 - Sorolens - Soroban smart contract observability CLI
-
