@@ -16,6 +16,8 @@ const (
 	CodeUnsupportedMedia = "UNSUPPORTED_MEDIA_TYPE"
 	CodeUnauthorized     = "UNAUTHORIZED"
 	CodeConflict         = "CONFLICT"
+	// CodeServiceUnavailable is returned by /readyz when a dependency is down.
+	CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
 
 type errorBody struct {

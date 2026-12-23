@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -81,6 +80,13 @@ var routeScopes = map[string]string{
 	"GET /api/v1/dlq":               ScopeReadContracts,
 	"POST /api/v1/dlq/{id}/requeue": ScopeWriteContracts,
 
+	// Parked indexer transactions (issue #780): requeue is an operator action.
+	"POST /api/v1/indexer/parked/requeue": ScopeAdmin,
+
+	// Storage diff (issue #783) and dry-run simulation (issue #782).
+	"GET /api/v1/contracts/{id}/storage/diff":          ScopeReadContracts,
+	"POST /api/v1/contracts/{id}/invocations/simulate": ScopeWriteContracts,
+
 	"POST /api/v1/watched-accounts":        ScopeWriteContracts,
 	"GET /api/v1/watched-accounts":         ScopeReadContracts,
 	"DELETE /api/v1/watched-accounts/{id}": ScopeWriteContracts,
@@ -110,10 +116,10 @@ var routeScopes = map[string]string{
 	"GET /api/v1/watchdog/contracts/{id}/alerts": ScopeReadWatchdog,
 
 	// Alert escalation policies (issue #791).
-	"GET /api/v1/escalation-policies":        ScopeReadContracts,
-	"POST /api/v1/escalation-policies":       ScopeWriteContracts,
-	"GET /api/v1/escalation-policies/{id}":   ScopeReadContracts,
-	"PUT /api/v1/escalation-policies/{id}":   ScopeWriteContracts,
+	"GET /api/v1/escalation-policies":         ScopeReadContracts,
+	"POST /api/v1/escalation-policies":        ScopeWriteContracts,
+	"GET /api/v1/escalation-policies/{id}":    ScopeReadContracts,
+	"PUT /api/v1/escalation-policies/{id}":    ScopeWriteContracts,
 	"DELETE /api/v1/escalation-policies/{id}": ScopeWriteContracts,
 
 	// TTL history (issue #804).
@@ -231,15 +237,11 @@ func RequireScopes(logger *slog.Logger) func(http.Handler) http.Handler {
 					if logger != nil {
 						logger.Debug("scope middleware: invalid credential", "path", r.URL.Path)
 					}
-					writeScopeError(w, http.StatusUnauthorized, map[string]string{
-						"error": "invalid API key",
-					})
+					writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "invalid API key")
 					return
 				}
 				if hasScopeRule && required == ScopeAdmin {
-					writeScopeError(w, http.StatusUnauthorized, map[string]string{
-						"error": "authentication required",
-					})
+					writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "authentication required")
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -255,10 +257,7 @@ func RequireScopes(logger *slog.Logger) func(http.Handler) http.Handler {
 				return
 			}
 
-			writeScopeError(w, http.StatusForbidden, map[string]string{
-				"error":    "missing scope",
-				"required": required,
-			})
+			writeError(w, r, http.StatusForbidden, codeForbidden, "missing scope: "+required)
 		})
 	}
 }
@@ -280,10 +279,4 @@ func extractAPIKey(r *http.Request) string {
 		}
 	}
 	return strings.TrimSpace(r.URL.Query().Get("api_key"))
-}
-
-func writeScopeError(w http.ResponseWriter, status int, body map[string]string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

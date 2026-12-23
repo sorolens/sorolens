@@ -26,6 +26,11 @@ def _parse_response(
         response_200 = response.text
         return response_200
 
+    if response.status_code == 403:
+        response_403 = Error.from_dict(response.json())
+
+        return response_403
+
     if response.status_code == 429:
         response_429 = Error.from_dict(response.json())
 
@@ -59,6 +64,12 @@ def sync_detailed(
     or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
     runtime and process metrics.
 
+    Gated by default (issue #775): the caller must be an admin (admin
+    user or `admin:*` API key) or present `Authorization: Bearer
+    <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+    caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+    authentication, or `METRICS_PORT` to expose it on a private listener.
+
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
@@ -87,6 +98,12 @@ def sync(
     or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
     runtime and process metrics.
 
+    Gated by default (issue #775): the caller must be an admin (admin
+    user or `admin:*` API key) or present `Authorization: Bearer
+    <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+    caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+    authentication, or `METRICS_PORT` to expose it on a private listener.
+
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
@@ -110,6 +127,12 @@ async def asyncio_detailed(
     `sorolens_api_cache_requests_total{namespace,result}` (result is `hit`
     or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
     runtime and process metrics.
+
+    Gated by default (issue #775): the caller must be an admin (admin
+    user or `admin:*` API key) or present `Authorization: Bearer
+    <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+    caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+    authentication, or `METRICS_PORT` to expose it on a private listener.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -136,6 +159,12 @@ async def asyncio(
     `sorolens_api_cache_requests_total{namespace,result}` (result is `hit`
     or `miss`) and `sorolens_api_cache_purges_total{namespace}`, plus Go
     runtime and process metrics.
+
+    Gated by default (issue #775): the caller must be an admin (admin
+    user or `admin:*` API key) or present `Authorization: Bearer
+    <METRICS_TOKEN>` when the server sets `METRICS_TOKEN`. Every other
+    caller gets 403. Set `METRICS_PUBLIC=true` to serve it without
+    authentication, or `METRICS_PORT` to expose it on a private listener.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

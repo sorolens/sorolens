@@ -19,7 +19,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-trend-1",
 			ContractID:         resourceTrendContractID,
-			LedgerClosedAt:     now.Add(-2 * time.Hour),
+			LedgerClosedAt:     now.Add(-2 * time.Second),
 			CPUInsn:            1000,
 			MemByte:            200,
 			ResourceFeeCharged: 100,
@@ -27,7 +27,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-trend-2",
 			ContractID:         resourceTrendContractID,
-			LedgerClosedAt:     now.Add(-1 * time.Hour),
+			LedgerClosedAt:     now.Add(-1 * time.Second),
 			CPUInsn:            3000,
 			MemByte:            400,
 			ResourceFeeCharged: 300,
@@ -43,7 +43,7 @@ func TestContractResourceTrendReturnsDailyAveragesInOneRequest(t *testing.T) {
 		{
 			TxHash:             "tx-other-contract",
 			ContractID:         "C_OTHER",
-			LedgerClosedAt:     now.Add(-1 * time.Hour),
+			LedgerClosedAt:     now.Add(-1 * time.Second),
 			CPUInsn:            9999,
 			MemByte:            9999,
 			ResourceFeeCharged: 9999,

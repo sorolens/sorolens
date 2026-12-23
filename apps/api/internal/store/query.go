@@ -42,6 +42,7 @@ type FullStore interface {
 	ContractVerificationStore
 	LabelStore
 	FailedEventStore
+	ParkedTransactionStore
 	AlertRuleStore
 	WatchedAccountStore
 	AuditStore

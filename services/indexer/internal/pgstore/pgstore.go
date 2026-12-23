@@ -419,6 +419,65 @@ type execer interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
 
+// InsertParkedTransaction records a transaction whose fetch failed after
+// retries (issue #780). Re-parking the same transaction refreshes the error,
+// bumps the attempt count and clears any pending requeue.
+func (s *Store) InsertParkedTransaction(ctx context.Context, network, contractID, txHash, errMsg string) error {
+	now := time.Now().UTC()
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO parked_transactions
+			(network, contract_id, tx_hash, error_message, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$5)
+		ON CONFLICT (network, tx_hash) DO UPDATE SET
+			contract_id   = EXCLUDED.contract_id,
+			error_message = EXCLUDED.error_message,
+			attempts      = parked_transactions.attempts + 1,
+			requeued_at   = NULL,
+			updated_at    = EXCLUDED.updated_at`,
+		networkOrDefault(network), contractID, txHash, errMsg, now,
+	)
+	if err != nil {
+		return fmt.Errorf("insert parked transaction: %w", err)
+	}
+	return nil
+}
+
+// ListRequeuedParkedTransactions returns the parked transactions of a
+// contract that were requeued, oldest requeue first.
+func (s *Store) ListRequeuedParkedTransactions(ctx context.Context, contractID string, limit int) ([]poller.ParkedTransaction, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT network, contract_id, tx_hash, error_message
+		FROM parked_transactions
+		WHERE contract_id = $1 AND requeued_at IS NOT NULL
+		ORDER BY requeued_at, id
+		LIMIT $2`, contractID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list requeued parked transactions: %w", err)
+	}
+	defer rows.Close()
+	var out []poller.ParkedTransaction
+	for rows.Next() {
+		var pt poller.ParkedTransaction
+		if err := rows.Scan(&pt.Network, &pt.ContractID, &pt.TxHash, &pt.ErrorMessage); err != nil {
+			return nil, fmt.Errorf("scan parked transaction: %w", err)
+		}
+		out = append(out, pt)
+	}
+	return out, rows.Err()
+}
+
+// ResolveParkedTransaction deletes a parked transaction after its invocation
+// was stored.
+func (s *Store) ResolveParkedTransaction(ctx context.Context, network, txHash string) error {
+	if _, err := s.pool.Exec(ctx,
+		`DELETE FROM parked_transactions WHERE network = $1 AND tx_hash = $2`,
+		networkOrDefault(network), txHash,
+	); err != nil {
+		return fmt.Errorf("resolve parked transaction: %w", err)
+	}
+	return nil
+}
+
 // InsertFailedEvent parks an event in the dead-letter queue, replacing an
 // earlier failure of the same event.
 func (s *Store) InsertFailedEvent(ctx context.Context, fe poller.FailedEvent) error {

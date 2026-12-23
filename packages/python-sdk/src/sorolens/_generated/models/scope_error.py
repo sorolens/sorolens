@@ -1,38 +1,39 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Self, TypeVar
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
+
+if TYPE_CHECKING:
+    from ..models.scope_error_error import ScopeErrorError
+
 
 T = TypeVar("T", bound="ScopeError")
 
 
 @_attrs_define
 class ScopeError:
-    """
-    Attributes:
-        error (str):
-        required (str):
+    """Missing-scope rejection (issue #775), in the standard error envelope with code FORBIDDEN; the message names the
+    required scope.
+
+        Attributes:
+            error (ScopeErrorError):
     """
 
-    error: str
-    required: str
+    error: ScopeErrorError
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        error = self.error
-
-        required = self.required
+        error = self.error.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
                 "error": error,
-                "required": required,
             }
         )
 
@@ -40,14 +41,13 @@ class ScopeError:
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
-        d = dict(src_dict)
-        error = d.pop("error")
+        from ..models.scope_error_error import ScopeErrorError
 
-        required = d.pop("required")
+        d = dict(src_dict)
+        error = ScopeErrorError.from_dict(d.pop("error"))
 
         scope_error = cls(
             error=error,
-            required=required,
         )
 
         scope_error.additional_properties = d

@@ -1,43 +1,39 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Self, TypeVar
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from typing_extensions import Self
+
+if TYPE_CHECKING:
+    from ..models.role_error_error import RoleErrorError
+
 
 T = TypeVar("T", bound="RoleError")
 
 
 @_attrs_define
 class RoleError:
-    """
-    Attributes:
-        error (str):
-        required (str):
-        role (str):
+    """Role rejection (issue #775), in the standard error envelope with code FORBIDDEN, or UNAUTHORIZED when no identity
+    was presented.
+
+        Attributes:
+            error (RoleErrorError):
     """
 
-    error: str
-    required: str
-    role: str
+    error: RoleErrorError
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        error = self.error
-
-        required = self.required
-
-        role = self.role
+        error = self.error.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
                 "error": error,
-                "required": required,
-                "role": role,
             }
         )
 
@@ -45,17 +41,13 @@ class RoleError:
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
+        from ..models.role_error_error import RoleErrorError
+
         d = dict(src_dict)
-        error = d.pop("error")
-
-        required = d.pop("required")
-
-        role = d.pop("role")
+        error = RoleErrorError.from_dict(d.pop("error"))
 
         role_error = cls(
             error=error,
-            required=required,
-            role=role,
         )
 
         role_error.additional_properties = d

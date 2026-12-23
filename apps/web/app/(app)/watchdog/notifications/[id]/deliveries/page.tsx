@@ -17,15 +17,15 @@ import type { WebhookDelivery } from "@/lib/types";
 // ---- status badge ----------------------------------------------------------
 
 const STATUS_CLASSES: Record<string, string> = {
-  delivered:
-    "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
-  failed: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
-  pending:
-    "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200",
+  delivered: "bg-[var(--color-safe-bg)] text-[var(--color-safe-text)]",
+  failed: "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]",
+  pending: "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]",
 };
 
 function StatusBadge({ status }: { status: string }) {
-  const cls = STATUS_CLASSES[status] ?? "bg-gray-100 text-gray-800";
+  const cls =
+    STATUS_CLASSES[status] ??
+    "bg-[var(--color-bg)] text-[var(--color-text-primary)]";
   return (
     <span
       className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ${cls}`}
@@ -113,7 +113,11 @@ function DeliveryDrawer({
             Loading…
           </div>
         )}
-        {error && <div className="p-6 text-sm text-red-500">{error}</div>}
+        {error && (
+          <div className="p-6 text-sm text-[var(--color-danger-text)]">
+            {error}
+          </div>
+        )}
         {delivery && (
           <div className="space-y-6 p-6">
             {/* Summary row */}
@@ -168,7 +172,7 @@ function DeliveryDrawer({
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-[var(--color-text-secondary)]">
                   Last error
                 </h3>
-                <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
+                <p className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
                   {delivery.last_error}
                 </p>
               </div>
@@ -294,7 +298,7 @@ export default function DeliveriesPage() {
       </div>
 
       {loadError && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+        <div className="mb-4 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-4 text-sm text-[var(--color-danger-text)]">
           {loadError}
         </div>
       )}

@@ -76,8 +76,8 @@ func TestResponseCacheOnContractRoutes(t *testing.T) {
 		t.Fatalf("forbidden write purged the cache: %q", got)
 	}
 
-	// Hit/miss counters are exported on /metrics.
-	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	// Hit/miss counters are exported on /metrics (admin-gated, issue #775).
+	req := withTestIdentity(httptest.NewRequest(http.MethodGet, "/metrics", nil), adminUser)
 	mw := httptest.NewRecorder()
 	srv.ServeHTTP(mw, req)
 	body := mw.Body.String()

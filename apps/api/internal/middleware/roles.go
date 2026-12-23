@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 
@@ -55,19 +54,18 @@ func requireRole(logger *slog.Logger, minRole string, unauthStatus int) func(htt
 				if logger != nil {
 					logger.Debug("role middleware: no identity", "path", r.URL.Path)
 				}
-				writeRoleError(w, unauthStatus, map[string]string{
-					"error": "authentication required",
-				})
+				code := codeUnauthorized
+				if unauthStatus == http.StatusForbidden {
+					code = codeForbidden
+				}
+				writeError(w, r, unauthStatus, code, "authentication required")
 				return
 			}
 
 			if id.UserID != "" {
 				if store.RoleRank(id.Role) < store.RoleRank(minRole) {
-					writeRoleError(w, http.StatusForbidden, map[string]string{
-						"error":    "insufficient role",
-						"required": minRole,
-						"role":     id.Role,
-					})
+					writeError(w, r, http.StatusForbidden, codeForbidden,
+						"insufficient role: requires "+minRole+", have "+id.Role)
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -82,16 +80,7 @@ func requireRole(logger *slog.Logger, minRole string, unauthStatus int) func(htt
 			}
 
 			// A valid credential that is not tied to a user cannot act as one.
-			writeRoleError(w, http.StatusForbidden, map[string]string{
-				"error":    "insufficient role",
-				"required": minRole,
-			})
+			writeError(w, r, http.StatusForbidden, codeForbidden, "insufficient role: requires "+minRole)
 		})
 	}
-}
-
-func writeRoleError(w http.ResponseWriter, status int, body map[string]string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

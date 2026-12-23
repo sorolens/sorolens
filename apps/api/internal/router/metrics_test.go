@@ -59,7 +59,7 @@ var requiredMetrics = []string{
 func scrapeMetrics(t *testing.T, srv http.Handler) string {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	srv.ServeHTTP(rr, metricsRequest())
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /metrics: got status %d, want 200", rr.Code)
 	}
@@ -102,7 +102,7 @@ func TestMetricsEndpointExposesPrometheusExposition(t *testing.T) {
 	}
 
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	srv.ServeHTTP(rr, metricsRequest())
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /metrics: got status %d, want 200", rr.Code)
@@ -213,7 +213,7 @@ func TestMetricsEndpointIsUnauthenticated(t *testing.T) {
 	srv := newMetricsTestRouter()
 
 	rr := httptest.NewRecorder()
-	srv.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	srv.ServeHTTP(rr, metricsRequest())
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /metrics without credentials: got status %d, want 200", rr.Code)

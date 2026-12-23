@@ -292,7 +292,13 @@ def handler(request: httpx.Request) -> httpx.Response:
     if method == "DELETE" and path == "/api/v1/watchdog/subscriptions/forbidden":
         return httpx.Response(
             403,
-            json={"error": "Forbidden", "required": "admin", "role": "contributor"},
+            json={
+                "error": {
+                    "code": "FORBIDDEN",
+                    "message": "insufficient role: requires admin, have contributor",
+                    "request_id": "req-1",
+                }
+            },
         )
     if method == "GET" and path == "/api/v1/alerts-broken":
         return httpx.Response(500, json={"error": "boom"})

@@ -31,16 +31,17 @@ type Recorder struct {
 	headLedger        *prometheus.GaugeVec
 	lastIndexedLedger *prometheus.GaugeVec
 
-	eventsProcessed *prometheus.CounterVec
-	rpcErrors       *prometheus.CounterVec
-	dlqSize         *prometheus.GaugeVec
-	runDuration     *prometheus.HistogramVec
+	eventsProcessed    *prometheus.CounterVec
+	rpcErrors          *prometheus.CounterVec
+	dlqSize            *prometheus.GaugeVec
+	runDuration        *prometheus.HistogramVec
+	parkedTransactions *prometheus.CounterVec
 
 	// lastSuccessfulPassTimestamp is a single low-cardinality Unix timestamp
 	// gauge recording when the indexer last completed a pass successfully.
 	// It carries no labels (in particular no contract ID) so the series stays
 	// bounded regardless of how many contracts are tracked.
-	lastSuccessfulPassTimestamp         prometheus.Gauge
+	lastSuccessfulPassTimestamp        prometheus.Gauge
 	lastSuccessfulPass                 prometheus.Gauge
 	lastSuccessTimestamp               prometheus.Gauge
 	lastSuccess                        prometheus.Gauge
@@ -109,6 +110,12 @@ func New() *Recorder {
 			Help:      "Duration of a full indexer pass in seconds, by run mode.",
 			Buckets:   []float64{0.5, 1, 2.5, 5, 10, 30, 60, 120, 270, 300},
 		}, []string{"mode"}),
+		parkedTransactions: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "indexer",
+			Name:      "parked_transactions_total",
+			Help:      "Total number of transactions parked after exhausted retries, by network.",
+		}, []string{"network"}),
 	}
 	// lastSuccessfulPassTimestampGauge is a single low-cardinality Unix
 	// timestamp gauge with no labels. One instance is shared across the
@@ -140,6 +147,7 @@ func New() *Recorder {
 		r.rpcErrors,
 		r.dlqSize,
 		r.runDuration,
+		r.parkedTransactions,
 		r.lastSuccessfulPassTimestamp,
 	)
 	return r
@@ -194,6 +202,14 @@ func (r *Recorder) ObserveRunDuration(mode string, seconds float64) {
 		return
 	}
 	r.runDuration.WithLabelValues(mode).Observe(seconds)
+}
+
+// AddParkedTransaction records a parked transaction for a network.
+func (r *Recorder) AddParkedTransaction(network string) {
+	if r == nil {
+		return
+	}
+	r.parkedTransactions.WithLabelValues(network).Inc()
 }
 
 // toUnixTimestamp converts a value passed to one of the successful-pass

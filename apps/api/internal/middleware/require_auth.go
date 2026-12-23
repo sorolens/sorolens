@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -23,7 +22,9 @@ func RequireAuthMode(enabled bool, logger *slog.Logger) func(http.Handler) http.
 				next.ServeHTTP(w, r)
 				return
 			}
-			if r.Method == http.MethodOptions || isHealthEndpoint(r.URL.Path) {
+			// /metrics is skipped because MetricsAuth gates it on its own and
+			// accepts a scrape token that is not an API key.
+			if r.Method == http.MethodOptions || isHealthEndpoint(r.URL.Path) || r.URL.Path == "/metrics" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -33,21 +34,13 @@ func RequireAuthMode(enabled bool, logger *slog.Logger) func(http.Handler) http.
 					if logger != nil {
 						logger.Debug("require-auth mode: invalid credential", "path", r.URL.Path)
 					}
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusUnauthorized)
-					_ = json.NewEncoder(w).Encode(map[string]string{
-						"error": "invalid API key",
-					})
+					writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "invalid API key")
 					return
 				}
 				if logger != nil {
 					logger.Debug("require-auth mode: unauthenticated request rejected", "path", r.URL.Path)
 				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(map[string]string{
-					"error": "authentication required",
-				})
+				writeError(w, r, http.StatusUnauthorized, codeUnauthorized, "authentication required")
 				return
 			}
 			next.ServeHTTP(w, r)
